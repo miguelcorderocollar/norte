@@ -113,3 +113,19 @@ Small, easy to undo: 7-field card, 7-day default expiry, 5 open cards per projec
 ## Where the rest is
 
 [RESEARCH.md](RESEARCH.md) · [OPTIONS.md](OPTIONS.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [PLAN.md](PLAN.md) · diagrams: [components](diagrams/components.svg), [sequence](diagrams/sequence.svg), [phone](diagrams/phone.svg)
+
+## After you answer
+
+**Is this the last round?** If you take the recommendations, yes until the probe ends: one week of building and use, then **one short round of 1–2 decisions** based on the pickup numbers.
+
+- **If 1B, 2B, 3A (or "all yours"):** I build the one-week probe. No questions until it ends. Then 1–2 decisions: go on to the v0 app, or switch to push-first if pickup is under 80%. Decisions 4–8 don't block the probe; they apply from Phase 2.
+- **If 1A:** Norte becomes a live-session tool, which Happy and Codex mobile already do. One more decision: adopt one of them or build a thin layer on top. Probably no building.
+- **If 1C:** Norte starts running agents. One research round on sandboxes and credentials per machine, then about 3 decisions (which hosts, where agents run, what they may do).
+- **If 2A:** no extra round. The probe runs with the skill only and will show whether that's enough.
+- **If 2C:** one research round on waking each host (T3 threads, hooks, MCP Tasks), then about 2 decisions on which hosts come first.
+- **If 3B:** I start the v0 app straight away. Decisions 4–6 then apply immediately. No questions until a first usable version (~4 weeks).
+- **If 3C:** no more rounds. I write a short setup guide for Happy or Codex mobile plus Linear, and Norte stops here.
+- **If 4B:** one factual question (which box), no new round. **If 4C:** I'll push back once, because a sleeping laptop breaks the core use case.
+- **If 5B:** one more decision: an Apple developer account (~$99/year) and the app-store route.
+- **Other answers to 6, 7 or 8:** these are settings. No new round.
+- **iPhone or Android:** with an iPhone in the EU, if push fails during the probe, one decision follows: native app or live without push.
