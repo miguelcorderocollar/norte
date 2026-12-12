@@ -1,0 +1,115 @@
+# Decisions for Miguel
+
+**Bottom line:** build Norte as a **mailbox addressed to the work**, not to the agent. Start with a **one-week probe** that tests the riskiest part: does an answer reach a *later* agent that never asked? Only then build the phone app.
+
+**What I need from you:** reply like `1B 2B 3A 4A 5A 6B 7B 8A`, or "all yours". And tell me **iPhone or Android**.
+**If you don't answer:** I go with every recommendation below.
+
+| # | Decision | My pick | Default |
+|---|---|---|---|
+| 1 | Where an answer goes when the asker is gone | **B** mailbox for the work | B |
+| 2 | How agents reliably get answers | **B** skill + hook + piggyback | B |
+| 3 | What to do first | **A** one-week probe | A |
+| 4 | Where it runs | **A** Cloudflare | A, free tier |
+| 5 | Phone app | **A** web app on Home Screen | A |
+| 6 | Voice | **B** voice notes, transcribed | B |
+| 7 | Notifications | **B** 2 calm digests a day | B |
+| 8 | Mood | **A** fixed list, agents fill it | A |
+
+---
+
+## 1. Where does an answer go when the agent that asked is gone?
+
+- **A.** Only to the live session (like Happy, Codex mobile). Answers die with the process.
+- **B. ✅ To the *work*.** The card is stored and addressed to project + branch/thread. Whoever works there next picks it up. Every card says what the agent does if nobody answers.
+- **C.** Norte relaunches an agent to act on the answer.
+
+**Why B:** it's the only option that survives a sleeping laptop and a closed session without Norte running agents.
+**Strongest case against:** if nobody ever returns to that project, the answer just sits. VISION.md says the loop should close "by itself". Only C does that fully.
+**If wrong:** the probe shows it within a week. Adding a "wake the T3 thread" adapter on top costs days. *Hard to undo later: the card model depends on this.*
+
+## 2. How do agents reliably get answers back?
+
+- **A.** The skill only: agents check at coordination points (what VISION.md says).
+- **B. ✅ Skill + automatic start hook + answers attached to every Norte reply.** Push adapters later, where needed.
+- **C.** Push first: wake agents through T3 threads, PR comments, MCP Tasks.
+
+**Why B:** models skip instructions. Hooks and piggybacking turn the habit into a mechanism.
+**Strongest case against:** this goes against "discipline on their side is what makes this reliable". Hooks are per host, so there's some per-tool setup VISION.md wanted to avoid.
+**If wrong:** if pickup is still low, move to C. The probe measures it.
+
+## 3. What to do first
+
+- **A. ✅ One-week probe:** 3 MCP tools, a store, the skill, an ugly answer page. Measure pickup on 2 real projects.
+- **B.** Build the v0 phone app straight away (~4 weeks).
+- **C.** Don't build. Use Happy or Codex mobile for live sessions and Linear for durable questions.
+
+**Why A:** it tests the one thing that could change the architecture, for about a week of effort.
+**Strongest case against:** a probe without the nice app won't tell you if you'll *enjoy* it, and enjoyment is half the vision.
+**If wrong:** you lose a week, not a month. C stays open: Happy and Codex mobile already cover the live case well.
+
+## 4. Where it runs (costs money, needs an account)
+
+- **A. ✅ Cloudflare** (Workers + D1 + R2 + Access). Likely free tier.
+- **B.** A small VPS or home server, SQLite, Tailscale. ~€5/month, you look after it.
+- **C.** The laptop. Free, but it sleeps, which breaks the whole idea.
+
+**Why A:** always on, nothing to patch, login and transcription built in.
+**Strongest case against:** you're tied to Cloudflare's runtime, and it's harder to debug than a box you can SSH into. If you already have a VPS, B costs nothing extra.
+**If wrong:** data is SQLite either way. Moving is an export plus a weekend.
+
+## 5. Phone app
+
+- **A. ✅ Web app on the Home Screen (PWA).** Ships in days; push works on Android, and on iPhone once added to the Home Screen.
+- **B.** Native app (Expo). Best push and mic, weeks of work, app store accounts.
+- **C.** Telegram or WhatsApp bot. Voice and push for free, but it's a chat, and VISION.md says no chat.
+
+**Why A:** fastest way to the real experience.
+**Strongest case against:** on an iPhone in the EU, web push may be unreliable (one unverified source). If so, B.
+**If wrong:** the server doesn't change; only the client is rewritten.
+
+## 6. Voice
+
+- **A.** Keyboard dictation only. Free and private, but it doesn't feel like WhatsApp.
+- **B. ✅ Hold-to-talk voice notes**, transcribed on the server, audio kept 30 days. Typing always works too.
+- **C.** Live voice conversation (like Happy). Expensive, and a conversation isn't a 40-second answer.
+
+**Why B:** it's the "answered by voice from the sofa" moment in VISION.md.
+**Strongest case against:** your voice leaves the phone to a transcription model. A is fully private.
+**If wrong:** switch the transcription model, or drop to A. One setting.
+
+## 7. Notifications
+
+- **A.** Ping on every card.
+- **B. ✅ Two calm digests a day (09:00, 19:00).** Interrupts only for blocking cards in projects you mark "interrupt me". No unread counts, ever.
+- **C.** Never push. You open it when you feel like it.
+
+**Why B:** research on notifications: batching 3 times a day improved mood and focus; hourly didn't help; *no* notifications raised anxiety ([RESEARCH §7](RESEARCH.md#7-research-on-attention-interruptions-and-approvals)).
+**Strongest case against:** a blocking question can wait up to 12 hours. With many agents, that's idle work.
+**If wrong:** change the times or mark more projects "interrupt me". Settings, not code.
+
+## 8. "Meet me in my mood"
+
+- **A. ✅ A small fixed list that agents fill in:** project (automatic), kind (your five: architecture, design & UI, ideas, code, practical), effort (tap, a minute, real thinking). The app opens with 3–5 doors. See the [mockup](diagrams/phone.svg).
+- **B.** You tag and file things yourself.
+- **C.** AI groups tonight's cards into themes.
+
+**Why A:** nothing for you to maintain, and predictable.
+**Strongest case against:** five kinds may feel coarse, and agents will mislabel some. C feels more like "meeting you where you are".
+**If wrong:** add C on top later. The labels stay useful either way.
+
+---
+
+## Calls I made myself
+
+Small, easy to undo: 7-field card, 7-day default expiry, 5 open cards per project, offers are cards, one follow-up per card, TypeScript, private repo. Full list and assumptions: [ASSUMPTIONS.md](ASSUMPTIONS.md).
+
+## What I checked and what I didn't
+
+- **Verified:** what each existing tool does and its status (`agent-inbox` archived Sep 2026, Conductor joining Meta Nov 2026, Vibe Kanban community-run since Apr 2026, Happy 25.1k stars). MCP Tasks can hold a question durably. Research on notification batching.
+- **Assumed:** you're the only user, in Spain, 5–30 cards a day, agents on a sleeping laptop plus an always-on box.
+- **Not checked:** iPhone web push in the EU today; which hosts besides Claude Code have start hooks.
+
+## Where the rest is
+
+[RESEARCH.md](RESEARCH.md) · [OPTIONS.md](OPTIONS.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [PLAN.md](PLAN.md) · diagrams: [components](diagrams/components.svg), [sequence](diagrams/sequence.svg), [phone](diagrams/phone.svg)
