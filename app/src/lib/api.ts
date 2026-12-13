@@ -1,15 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import type {
-  Answer,
-  Card,
-  CardEvent,
-  FeedbackItem,
-  FeedbackStatus,
-  FeedbackThread,
-  HomeSummary,
-  Project,
-  Settings,
-} from "@shared/model"
+import { useMutation, useQuery, useQueryClient, type QueryClient, type QueryKey } from "@tanstack/react-query"
+import type { Answer, Card, CardEvent, FeedbackItem, FeedbackStatus, FeedbackThread, HomeSummary, Project, Settings } from "@shared/model"
+import { useNavigate } from "react-router"
+import { toast } from "@/components/ui/toast"
+import { clearDraft, setDraft, type Draft } from "./drafts"
+import type { VoiceCall, VoiceUsageToday } from "@shared/voice"
 
 export class ApiError extends Error {
   status: number
@@ -23,7 +17,10 @@ export async function api<T>(path: string, init?: RequestInit & { json?: unknown
   const { json, ...rest } = init ?? {}
   const res = await fetch(`/api${path}`, {
     ...rest,
-    headers: { ...(json !== undefined ? { "Content-Type": "application/json" } : {}), ...rest.headers },
+    headers: {
+      ...(json !== undefined ? { "Content-Type": "application/json" } : {}),
+      ...rest.headers,
+    },
     body: json !== undefined ? JSON.stringify(json) : rest.body,
   })
   const data = await res.json().catch(() => null)
@@ -36,6 +33,7 @@ export type Me = {
   dev: boolean
   push: { configured: boolean; publicKey: string | null; devices: number }
   transcription: boolean
+  voiceCalls: boolean
 }
 
 export type CardQuery = {
@@ -50,7 +48,7 @@ export type CardQuery = {
   limit?: number
 }
 
-function qs(q: CardQuery) {
+export function qs(q: CardQuery) {
   const p = new URLSearchParams()
   if (q.status?.length) p.set("status", q.status.join(","))
   if (q.project) p.set("project", q.project)
@@ -73,84 +71,504 @@ export const useMe = () =>
   })
 export const useHome = () => useQuery({ queryKey: ["home"], queryFn: () => api<HomeSummary>("/home") })
 export const useCards = (q: CardQuery, opts?: { enabled?: boolean }) =>
-  useQuery({ queryKey: ["cards", q], queryFn: () => api<Card[]>(`/cards?${qs(q)}`), ...opts })
+  useQuery({
+    queryKey: ["cards", q],
+    queryFn: () => api<Card[]>(`/cards?${qs(q)}`),
+    ...opts,
+  })
 export const useCard = (id: number) =>
-  useQuery({ queryKey: ["card", id], queryFn: () => api<{ card: Card; events: CardEvent[] }>(`/cards/${id}`) })
-export const useProjects = () => useQuery({ queryKey: ["projects"], queryFn: () => api<Project[]>("/projects") })
-export const useProject = (id: string) => useQuery({ queryKey: ["project", id], queryFn: () => api<Project>(`/projects/${id}`) })
+  useQuery({
+    queryKey: ["card", id],
+    queryFn: () => api<{ card: Card; events: CardEvent[] }>(`/cards/${id}`),
+  })
+export const useProjects = () =>
+  useQuery({
+    queryKey: ["projects"],
+    queryFn: () => api<Project[]>("/projects"),
+  })
+export const useProject = (id: string) =>
+  useQuery({
+    queryKey: ["project", id],
+    queryFn: () => api<Project>(`/projects/${id}`),
+  })
 export const useThreads = (project?: string) =>
-  useQuery({ queryKey: ["threads", project ?? null], queryFn: () => api<FeedbackThread[]>(`/feedback${project ? `?project=${project}` : ""}`) })
+  useQuery({
+    queryKey: ["threads", project ?? null],
+    queryFn: () => api<FeedbackThread[]>(`/feedback${project ? `?project=${project}` : ""}`),
+  })
 export const useThread = (id: number) =>
-  useQuery({ queryKey: ["thread", id], queryFn: () => api<{ thread: FeedbackThread; items: FeedbackItem[] }>(`/feedback/${id}`) })
-export const useSettings = () => useQuery({ queryKey: ["settings"], queryFn: () => api<Settings>("/settings") })
+  useQuery({
+    queryKey: ["thread", id],
+    queryFn: () => api<{ thread: FeedbackThread; items: FeedbackItem[] }>(`/feedback/${id}`),
+  })
+export const useSettings = () =>
+  useQuery({
+    queryKey: ["settings"],
+    queryFn: () => api<Settings>("/settings"),
+  })
+export const useVoiceUsage = () => useQuery({ queryKey: ["voice", "usage"], queryFn: () => api<VoiceUsageToday>("/voice/usage"), staleTime: 5_000 })
+export const useVoiceCalls = () => useQuery({ queryKey: ["voice", "calls"], queryFn: () => api<VoiceCall[]>("/voice/calls") })
 
-/** After any change, refresh everything that might show it. Cheap at this scale. */
-export function useRefresh() {
+// ---------- optimistic mutations ----------
+//
+// Every action updates the screen at once, then syncs in the background.
+// The pattern is TanStack Query's "optimistic updates via the cache":
+//   onMutate  - cancel in-flight fetches, snapshot what we're about to touch, apply the change
+//   onError   - put the snapshot back and say what happened
+//   onSettled - refetch, so the server stays the source of truth
+// https://tanstack.com/query/v5/docs/framework/react/guides/optimistic-updates
+
+type Snapshot = [QueryKey, unknown][]
+type Undo = (qc: QueryClient) => void
+
+type OptimisticOptions<V, R> = {
+  mutationFn: (v: V) => Promise<R>
+  /** Query-key prefixes this action changes. Without `apply` returning its own undo, they are snapshotted and restored on failure. */
+  touches: QueryKey[] | ((v: V) => QueryKey[])
+  /** Apply the expected result to the cache. May return a precise undo (so a failure only reverts this action's own change). */
+  apply: (qc: QueryClient, v: V) => void | Undo
+  /** Toast title when the server says no. */
+  failTitle: string
+  /** Prefixes to refetch afterwards. Default: what the action touches. */
+  refresh?: QueryKey[] | ((v: V) => QueryKey[])
+  onFail?: (e: Error, v: V) => void
+  onOk?: (v: V) => void
+  /** A button on the failure toast, e.g. "Open". */
+  failAction?: (v: V) => { label: string; onClick: () => void } | undefined
+}
+
+const keysOf = <V>(k: QueryKey[] | ((v: V) => QueryKey[]), v: V) => (typeof k === "function" ? k(v) : k)
+
+/** One helper for every mutation, so each is optimistic with rollback in the same way. */
+export function useOptimistic<V, R = unknown>(o: OptimisticOptions<V, R>) {
   const qc = useQueryClient()
-  return () => qc.invalidateQueries()
+  return useMutation<R, Error, V, { undo: Undo }>({
+    mutationFn: o.mutationFn,
+    onMutate: async (v) => {
+      const touches = keysOf(o.touches, v)
+      await Promise.all(touches.map((queryKey) => qc.cancelQueries({ queryKey })))
+      const snapshot: Snapshot = touches.flatMap((queryKey) => qc.getQueriesData({ queryKey }))
+      const undo = o.apply(qc, v)
+      return {
+        undo:
+          undo ??
+          ((c) => {
+            for (const [key, data] of snapshot) c.setQueryData(key, data)
+          }),
+      }
+    },
+    onSuccess: (_d, v) => o.onOk?.(v),
+    onError: (e, v, ctx) => {
+      ctx?.undo(qc)
+      const action = o.failAction?.(v)
+      toast.add({
+        title: o.failTitle,
+        description: e.message,
+        type: "error",
+        ...(action && { actionProps: { children: action.label, onClick: action.onClick } }),
+      })
+      o.onFail?.(e, v)
+    },
+    onSettled: (_d, _e, v) => Promise.all(keysOf(o.refresh ?? o.touches, v).map((queryKey) => qc.invalidateQueries({ queryKey }))),
+  })
+}
+
+let tempId = -1
+const nextTempId = () => tempId--
+
+const cardKeys = (id: number): QueryKey[] => [["cards"], ["card", id], ["home"], ["projects"], ["project"]]
+
+/** Does a card still belong in a list that was fetched with these filters? Mirrors the server. */
+function belongs(card: Card, q: CardQuery) {
+  if (q.status?.length && !q.status.includes(card.status)) return false
+  if (!q.deferred && card.deferredUntil && card.deferredUntil > Date.now()) return false
+  return true
+}
+
+/** Change one card everywhere it's shown: its page, every list (leaving the ones it no longer fits), the home counts. */
+function patchCard(qc: QueryClient, id: number, fn: (c: Card) => Card, event?: { type: string; body: string | null }): Undo {
+  let before: Card | undefined
+  let after: Card | undefined
+  let eventId: number | undefined
+  const inLists: [QueryKey, number][] = []
+  qc.setQueriesData<{ card: Card; events: CardEvent[] }>({ queryKey: ["card", id] }, (d) => {
+    if (!d) return d
+    before = d.card
+    after = fn(d.card)
+    eventId = event ? nextTempId() : undefined
+    const events = event
+      ? [
+          ...d.events,
+          {
+            id: eventId!,
+            cardId: id,
+            at: Date.now(),
+            actor: "me" as const,
+            actorName: null,
+            ...event,
+          },
+        ]
+      : d.events
+    return { card: after, events }
+  })
+  for (const [key, list] of qc.getQueriesData<Card[]>({
+    queryKey: ["cards"],
+  })) {
+    const index = list?.findIndex((c) => c.id === id) ?? -1
+    if (index < 0) continue
+    inLists.push([key, index])
+    const q = (key[1] ?? {}) as CardQuery
+    qc.setQueryData<Card[]>(
+      key,
+      list!.flatMap((c) => {
+        if (c.id !== id) return [c]
+        before ??= c
+        const next = fn(c)
+        after ??= next
+        return belongs(next, q) ? [next] : []
+      })
+    )
+  }
+  // Home counts: a card that stops waiting (or goes to sleep) is one fewer waiting.
+  if (before && after) {
+    const was = before.status === "waiting" && !(before.deferredUntil && before.deferredUntil > Date.now())
+    const is = after.status === "waiting" && !(after.deferredUntil && after.deferredUntil > Date.now())
+    if (was && !is) {
+      const c = before
+      qc.setQueryData<HomeSummary>(
+        ["home"],
+        (h) =>
+          h && {
+            ...h,
+            waiting: Math.max(0, h.waiting - 1),
+            quick: Math.max(0, h.quick - (c.effort === "tap" ? 1 : 0)),
+            blocking: Math.max(0, h.blocking - (c.blocking ? 1 : 0)),
+            projects: h.projects.map((p) => (p.id === c.projectId ? { ...p, waiting: Math.max(0, p.waiting - 1) } : p)),
+            kinds: h.kinds.map((k) => (k.kind === c.kind ? { ...k, waiting: Math.max(0, k.waiting - 1) } : k)).filter((k) => k.waiting > 0),
+            answeredNotPickedUp: h.answeredNotPickedUp + (after!.status === "answered" ? 1 : 0),
+          }
+      )
+    }
+  }
+
+  // Undo touches only this card: other actions that landed meanwhile keep their results.
+  return (c) => {
+    if (!before) return
+    const original = before
+    c.setQueryData<{ card: Card; events: CardEvent[] }>(["card", id], (d) => d && { card: original, events: d.events.filter((e) => e.id !== eventId) })
+    for (const [key, index] of inLists) {
+      c.setQueryData<Card[]>(key, (list) => {
+        if (!list) return list
+        if (list.some((x) => x.id === id)) return list.map((x) => (x.id === id ? original : x))
+        const next = [...list]
+        next.splice(Math.min(index, next.length), 0, original)
+        return next
+      })
+    }
+    c.invalidateQueries({ queryKey: ["home"] })
+  }
+}
+
+const startedAt = new WeakMap<object, number>()
+const succeededAt = new Map<number, number>()
+
+function useCardMutation<V extends { id: number }>(
+  failTitle: string,
+  path: string,
+  body: (v: V) => unknown,
+  patch: (c: Card, v: V) => Card,
+  event?: (v: V) => { type: string; body: string | null },
+  draft?: (v: V) => Draft | undefined
+) {
+  const navigate = useNavigate()
+  return useOptimistic<V, Card>({
+    failTitle,
+    touches: (v) => cardKeys(v.id),
+    mutationFn: (v) => api<Card>(`/cards/${v.id}/${path}`, { method: "POST", json: body(v) }),
+    apply: (qc, v) => {
+      startedAt.set(v, Date.now())
+      return patchCard(qc, v.id, (c) => patch(c, v), event?.(v))
+    },
+    // A success clears the card's draft, wherever it was sent from, so a stale one never refills the box.
+    onOk: (v) => {
+      if (path !== "note") succeededAt.set(v.id, Date.now())
+      clearDraft(v.id)
+    },
+    // Don't pull you back: keep what you typed for this card, send it to the back of the queue, and offer a way to it.
+    // Unless a later send for the same card already went through: then the failed one is moot.
+    onFail: (_e, v) => {
+      if ((succeededAt.get(v.id) ?? 0) < (startedAt.get(v) ?? 0)) setDraft(v.id, draft?.(v) ?? {}, path !== "note")
+    },
+    failAction: (v) => ({ label: "Open", onClick: () => navigate(`/cards/${v.id}`) }),
+  })
 }
 
 export function useCardActions() {
-  const refresh = useRefresh()
-  const opts = { onSuccess: refresh }
   return {
-    answer: useMutation({ mutationFn: (v: { id: number; answer: Answer }) => api<Card>(`/cards/${v.id}/answer`, { method: "POST", json: v.answer }), ...opts }),
-    decline: useMutation({ mutationFn: (v: { id: number; reason?: string }) => api<Card>(`/cards/${v.id}/decline`, { method: "POST", json: { reason: v.reason } }), ...opts }),
-    defer: useMutation({ mutationFn: (v: { id: number; until: number }) => api<Card>(`/cards/${v.id}/defer`, { method: "POST", json: { until: v.until } }), ...opts }),
-    moreInfo: useMutation({
-      mutationFn: (v: { id: number; question: string; via: "text" | "voice" }) =>
-        api<Card>(`/cards/${v.id}/more-info`, { method: "POST", json: { question: v.question, via: v.via } }),
-      ...opts,
-    }),
-    note: useMutation({ mutationFn: (v: { id: number; body: string }) => api<Card>(`/cards/${v.id}/note`, { method: "POST", json: { body: v.body } }), ...opts }),
+    answer: useCardMutation<{ id: number; answer: Answer }>(
+      "Your answer didn't go through",
+      "answer",
+      (v) => v.answer,
+      (c, v) => ({
+        ...c,
+        status: "answered",
+        answer: v.answer,
+        answeredAt: Date.now(),
+        declineReason: null,
+        deferredUntil: null,
+      }),
+      (v) => ({
+        type: "answered",
+        body: [v.answer.choice && `Chose: ${v.answer.choice}`, v.answer.text].filter(Boolean).join("\n"),
+      }),
+      (v) => ({ mode: "reply", picked: v.answer.choice ?? null, text: v.answer.via === "tap" ? undefined : v.answer.text })
+    ),
+    decline: useCardMutation<{ id: number; reason?: string }>(
+      "Couldn't decline it",
+      "decline",
+      (v) => ({ reason: v.reason }),
+      (c, v) => ({
+        ...c,
+        status: "declined",
+        declineReason: v.reason?.trim() || null,
+        answeredAt: Date.now(),
+        deferredUntil: null,
+      }),
+      (v) => ({ type: "declined", body: v.reason?.trim() || null })
+    ),
+    defer: useCardMutation<{ id: number; until: number }>(
+      "Couldn't snooze it",
+      "defer",
+      (v) => ({ until: v.until }),
+      (c, v) => ({ ...c, deferredUntil: v.until })
+    ),
+    moreInfo: useCardMutation<{
+      id: number
+      question: string
+      via: "text" | "voice"
+    }>(
+      "Couldn't ask for more",
+      "more-info",
+      (v) => ({ question: v.question, via: v.via }),
+      (c, v) => ({
+        ...c,
+        status: "needs_info",
+        deferredUntil: null,
+        followups: [...c.followups, { q: v.question.trim(), askedAt: Date.now(), via: v.via }],
+      }),
+      (v) => ({ type: "more_info_requested", body: v.question.trim() }),
+      (v) => ({ mode: "ask", text: v.question })
+    ),
+    note: useCardMutation<{ id: number; body: string }>(
+      "Your note didn't go through",
+      "note",
+      (v) => ({ body: v.body }),
+      (c) => c,
+      (v) => ({ type: "note", body: v.body }),
+      (v) => ({ mode: "note", text: v.body })
+    ),
   }
 }
 
 export function useFeedbackActions() {
-  const qc = useQueryClient()
-  const refresh = useRefresh()
-  const opts = { onSuccess: refresh }
+  const FB: QueryKey[] = [["threads"], ["thread"], ["home"]]
+  const patchThread = (qc: QueryClient, id: number, fn: (t: FeedbackThread) => FeedbackThread) => {
+    qc.setQueriesData<FeedbackThread[]>({ queryKey: ["threads"] }, (l) => l?.map((t) => (t.id === id ? fn(t) : t)))
+    qc.setQueryData<{ thread: FeedbackThread; items: FeedbackItem[] }>(["thread", id], (d) => d && { ...d, thread: fn(d.thread) })
+  }
+  const patchItem = (qc: QueryClient, itemId: number, fn: (i: FeedbackItem) => FeedbackItem) =>
+    qc.setQueriesData<{ thread: FeedbackThread; items: FeedbackItem[] }>({ queryKey: ["thread"] }, (d) => d && { ...d, items: d.items.map((i) => (i.id === itemId ? fn(i) : i)) })
+
   return {
-    createThread: useMutation({
-      mutationFn: (v: { title: string; description?: string; project?: string }) => api<{ thread: FeedbackThread }>("/feedback", { method: "POST", json: v }),
-      ...opts,
+    createThread: useOptimistic<{ title: string; description?: string; project?: string }, { thread: FeedbackThread }>({
+      failTitle: "Couldn't start the thread",
+      touches: [["threads"]],
+      mutationFn: (v) => api("/feedback", { method: "POST", json: v }),
+      apply: (qc, v) => {
+        const t = Date.now()
+        const projectName = qc.getQueryData<Project[]>(["projects"])?.find((p) => p.id === v.project)?.name ?? null
+        const thread: FeedbackThread = {
+          id: nextTempId(),
+          projectId: v.project ?? null,
+          projectName,
+          title: v.title.trim(),
+          description: v.description ?? null,
+          status: "open",
+          createdAt: t,
+          updatedAt: t,
+          itemCount: 0,
+          unseenByAgent: 0,
+          unseenByMe: 0,
+        }
+        qc.setQueriesData<FeedbackThread[]>({ queryKey: ["threads"] }, (l) => (l ? [thread, ...l] : l))
+      },
     }),
-    updateThread: useMutation({
-      mutationFn: (v: { id: number; status?: "open" | "closed"; title?: string; description?: string }) =>
-        api(`/feedback/${v.id}`, { method: "PATCH", json: v }),
-      ...opts,
+    updateThread: useOptimistic<{
+      id: number
+      status?: "open" | "closed"
+      title?: string
+      description?: string
+    }>({
+      failTitle: "Couldn't update the thread",
+      touches: FB,
+      mutationFn: (v) => api(`/feedback/${v.id}`, { method: "PATCH", json: v }),
+      apply: (qc, v) =>
+        patchThread(qc, v.id, (t) => ({
+          ...t,
+          ...(v.status && { status: v.status }),
+          ...(v.title && { title: v.title }),
+          ...(v.description !== undefined && { description: v.description }),
+        })),
     }),
-    addItem: useMutation({ mutationFn: (v: { threadId: number; body: string }) => api(`/feedback/${v.threadId}/items`, { method: "POST", json: { body: v.body } }), ...opts }),
-    updateItem: useMutation({
-      mutationFn: (v: { id: number; body?: string; status?: FeedbackStatus; note?: string }) => api(`/feedback/items/${v.id}`, { method: "PATCH", json: v }),
-      ...opts,
+    addItem: useOptimistic<{ threadId: number; body: string }>({
+      failTitle: "Your note didn't go through",
+      touches: FB,
+      mutationFn: (v) =>
+        api(`/feedback/${v.threadId}/items`, {
+          method: "POST",
+          json: { body: v.body },
+        }),
+      apply: (qc, v) => {
+        const t = Date.now()
+        const item: FeedbackItem = {
+          id: nextTempId(),
+          threadId: v.threadId,
+          author: "me",
+          authorName: null,
+          body: v.body.trim(),
+          links: [],
+          status: "new",
+          seenByAgentAt: null,
+          seenByMeAt: t,
+          createdAt: t,
+          updatedAt: t,
+          comments: [],
+        }
+        qc.setQueryData<{ thread: FeedbackThread; items: FeedbackItem[] }>(
+          ["thread", v.threadId],
+          (d) =>
+            d && {
+              thread: { ...d.thread, itemCount: d.thread.itemCount + 1 },
+              items: [...d.items, item],
+            }
+        )
+      },
     }),
-    comment: useMutation({ mutationFn: (v: { itemId: number; body: string }) => api(`/feedback/items/${v.itemId}/comments`, { method: "POST", json: { body: v.body } }), ...opts }),
-    // Don't refetch the open thread: its "new" highlights should last for this visit.
-    seen: useMutation({
-      mutationFn: (threadId: number) => api(`/feedback/${threadId}/seen`, { method: "POST" }),
-      onSuccess: () => Promise.all([qc.invalidateQueries({ queryKey: ["home"] }), qc.invalidateQueries({ queryKey: ["threads"] })]),
+    updateItem: useOptimistic<{
+      id: number
+      body?: string
+      status?: FeedbackStatus
+      note?: string
+    }>({
+      failTitle: "Couldn't change the status",
+      touches: FB,
+      mutationFn: (v) => api(`/feedback/items/${v.id}`, { method: "PATCH", json: v }),
+      apply: (qc, v) => {
+        patchItem(qc, v.id, (i) => ({
+          ...i,
+          ...(v.body && { body: v.body }),
+          ...(v.status && { status: v.status }),
+        }))
+      },
+    }),
+    comment: useOptimistic<{ itemId: number; body: string }>({
+      failTitle: "Your comment didn't go through",
+      touches: FB,
+      mutationFn: (v) =>
+        api(`/feedback/items/${v.itemId}/comments`, {
+          method: "POST",
+          json: { body: v.body },
+        }),
+      apply: (qc, v) => {
+        const t = Date.now()
+        patchItem(qc, v.itemId, (i) => ({
+          ...i,
+          comments: [
+            ...i.comments,
+            {
+              id: nextTempId(),
+              itemId: i.id,
+              author: "me",
+              authorName: null,
+              body: v.body.trim(),
+              seenByAgentAt: null,
+              seenByMeAt: t,
+              createdAt: t,
+            },
+          ],
+        }))
+      },
+    }),
+    // Marks things as read. Don't refetch the open thread: its "new" highlights should last for this visit.
+    seen: useOptimistic<number>({
+      failTitle: "Couldn't mark it as seen",
+      touches: [["home"], ["threads"]],
+      mutationFn: (threadId) => api(`/feedback/${threadId}/seen`, { method: "POST" }),
+      apply: (qc, id) => {
+        const was = qc.getQueryData<FeedbackThread[]>(["threads", null])?.find((t) => t.id === id)?.unseenByMe ?? 0
+        qc.setQueriesData<FeedbackThread[]>({ queryKey: ["threads"] }, (l) => l?.map((t) => (t.id === id ? { ...t, unseenByMe: 0 } : t)))
+        if (was)
+          qc.setQueryData<HomeSummary>(
+            ["home"],
+            (h) =>
+              h && {
+                ...h,
+                feedbackUnseenByMe: Math.max(0, h.feedbackUnseenByMe - was),
+              }
+          )
+      },
+      refresh: [["home"], ["threads"]],
     }),
   }
 }
 
 export function useSaveSettings() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: (patch: Partial<Settings>) => api<Settings>("/settings", { method: "PATCH", json: patch }),
-    onSuccess: (s) => qc.setQueryData(["settings"], s),
+  return useOptimistic<Partial<Settings>, Settings>({
+    failTitle: "Setting not saved",
+    touches: [["settings"]],
+    mutationFn: (patch) => api<Settings>("/settings", { method: "PATCH", json: patch }),
+    apply: (qc, patch) => {
+      const old = qc.getQueryData<Settings>(["settings"])
+      qc.setQueryData<Settings>(["settings"], (s) => s && { ...s, ...patch })
+      // Undo only the keys this change touched.
+      return (c) => c.setQueryData<Settings>(["settings"], (s) => s && old && { ...s, ...Object.fromEntries(Object.keys(patch).map((k) => [k, old[k as keyof Settings]])) })
+    },
   })
 }
 
 export function useSaveProject() {
-  const refresh = useRefresh()
-  return useMutation({
-    mutationFn: (v: { id: string; interrupt?: boolean; budget?: number | null; name?: string; description?: string | null; repoUrl?: string | null }) =>
-      api<Project>(`/projects/${v.id}`, { method: "PATCH", json: v }),
-    onSuccess: refresh,
+  return useOptimistic<
+    {
+      id: string
+      interrupt?: boolean
+      budget?: number | null
+      name?: string
+      description?: string | null
+      repoUrl?: string | null
+    },
+    Project
+  >({
+    failTitle: "Project not saved",
+    touches: [["project"], ["projects"]],
+    mutationFn: (v) => api<Project>(`/projects/${v.id}`, { method: "PATCH", json: v }),
+    apply: (qc, v) => {
+      const { id, ...patch } = v
+      const merge = (p: Project) =>
+        ({
+          ...p,
+          ...Object.fromEntries(Object.entries(patch).filter(([, x]) => x !== undefined)),
+        }) as Project
+      qc.setQueryData<Project>(["project", id], (p) => p && merge(p))
+      qc.setQueryData<Project[]>(["projects"], (l) => l?.map((p) => (p.id === id ? merge(p) : p)))
+    },
+    refresh: [["project"], ["projects"]],
   })
 }
 
 export async function transcribeAudio(blob: Blob) {
-  return api<{ text: string }>("/transcribe", { method: "POST", body: blob, headers: { "Content-Type": blob.type || "audio/webm" } })
+  return api<{ text: string }>("/transcribe", {
+    method: "POST",
+    body: blob,
+    headers: { "Content-Type": blob.type || "audio/webm" },
+  })
 }

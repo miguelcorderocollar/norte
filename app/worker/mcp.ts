@@ -33,9 +33,7 @@ import {
 import type { Env } from "./env"
 import {
   addComment,
-  addItem,
   addItemLink,
-  createThread,
   feedbackPendingForAgent,
   getThread,
   listThreads,
@@ -44,7 +42,7 @@ import {
 } from "./feedback"
 import { notifyOnAsk } from "./notify"
 import { slugify } from "./util"
-import { LINK_KINDS, LINK_PROVIDERS, LINK_STATES, linkLabel, normalizeLink, normalizeLinks, type Link } from "@shared/links"
+import { LINK_KINDS, LINK_PROVIDERS, LINK_STATES, linkIdentity, linkLabel, normalizeLink, type Link } from "@shared/links"
 
 const INSTRUCTIONS = `Norte is where things that need Miguel wait for him. He answers from his phone, often hours or days later.
 - Never block on Norte. Ask, then carry on with other work or use your default.
@@ -53,7 +51,8 @@ const INSTRUCTIONS = `Norte is where things that need Miguel wait for him. He an
 - If Miguel asks for more context on a card, \`check\` shows his question. Answer it with \`add_context\`; the card goes back to him.
 - Call \`check\` at coordination points: at the start of a session, before planning the next chunk, before spawning agents, every so often in long work, and whenever Miguel says "check the answers".
 - After acting on an answer, call \`ack\` with one line on what you did.
-- Feedback threads hold Miguel's longer feedback. Read them with \`feedback_read\`, mark what you've seen, reply, and set statuses as you address items.
+- Feedback threads hold Miguel's longer feedback. Read them with \`feedback_read\`, mark what you've seen, reply, and set statuses as you address items. Threads are Miguel's space: agents don't add items there; to ask him something, use \`ask\`.
+- In choices, name who acts ("Miguel merges" / "Agent merges"), never "I" or "you": he reads them out of context.
 - Don't put secrets or large code in cards. Summarise and link.`
 
 /** Status words for agents: STATUS_LABEL is written for Miguel ("Waiting on you"). */
@@ -358,7 +357,7 @@ If Miguel already declined or answered something similar, you get that back inst
     "link",
     {
       title: "Link a card or feedback item to an issue or PR",
-      description: `Attach one link to a card or a feedback item, in any status, without rewriting it. Use it when work leads to an issue or PR (\`link card_id=12 url=<PR url> state=open\`), and again to update the state (same URL: nothing is duplicated). Miguel sees a small chip with the key and state; agents later see it in \`check\`, \`get_card\` and \`feedback_read\`. Pass exactly one of card_id or feedback_item_id. ${LINKS_HELP}`,
+      description: `Attach one link to a card or a feedback item, in any status, without rewriting it. Use it when work leads to an issue or PR (\`link card_id=12 url=<PR url> state=open\`), and again to update the state (same target, even by a different URL form: it updates, nothing is duplicated). Re-linking keeps what you don't send: the key, title and state stay, and the reply shows the result. State can't be cleared, only changed. Miguel sees a small chip with the key and state; agents later see it in \`check\`, \`get_card\` and \`feedback_read\`. Pass exactly one of card_id or feedback_item_id. ${LINKS_HELP}`,
       inputSchema: {
         card_id: z.number().int().optional(),
         feedback_item_id: z.number().int().optional(),
@@ -374,10 +373,11 @@ If Miguel already declined or answered something similar, you get that back inst
       if (!link) return text("Not linked: url must be an http(s) URL.")
       if (card_id !== undefined) {
         const c = await addCardLink(env, card_id, link, who(agent))
-        return text(c ? `Linked ${linkText(link)} to card #${card_id}.` : `Card #${card_id} not found.`)
+        const merged = c?.links.find((x) => linkIdentity(x) === linkIdentity(link)) ?? link
+        return text(c ? `Linked ${linkText(merged)} to card #${card_id}.` : `Card #${card_id} not found.`)
       }
-      const ok = await addItemLink(env, feedback_item_id!, link)
-      return text(ok ? `Linked ${linkText(link)} to feedback item ${feedback_item_id}.` : `Feedback item ${feedback_item_id} not found.`)
+      const merged = await addItemLink(env, feedback_item_id!, link)
+      return text(merged ? `Linked ${linkText(merged)} to feedback item ${feedback_item_id}.` : `Feedback item ${feedback_item_id} not found.`)
     },
   )
 
@@ -422,16 +422,18 @@ If Miguel already declined or answered something similar, you get that back inst
     {
       title: "Answer Miguel's request for more context",
       description:
-        "When Miguel taps 'Ask for more' on a card, it shows in `check` with his question. Answer it here: plain words, what he needs to decide. Optionally replace the card's details. The card goes back to him as waiting.",
+        "When Miguel taps 'Ask for more' on a card, it shows in `check` with his question. Answer it here: plain words, what he needs to decide. Optionally replace the card's details, and update your pick (`recommended`, `choices`) if your answer changed it. The card goes back to him as waiting.",
       inputSchema: {
         card_id: z.number().int(),
         answer: z.string().min(3).max(4000).describe("Your answer to his question"),
         details: z.string().max(6000).optional().describe("Replace the second-level context, if it should change"),
+        recommended: z.string().max(80).optional().describe("Your pick, if your answer changed it. Replaces the card's 'agent's pick' and shows on the card."),
+        choices: z.array(z.string().max(80)).max(6).optional().describe("Replace the choices, if they changed. Send the full list."),
         agent: z.string().optional(),
       },
     },
-    async ({ card_id, answer, details, agent }) => {
-      const c = await addContext(env, card_id, { answer, details }, who(agent))
+    async ({ card_id, answer, details, recommended, choices, agent }) => {
+      const c = await addContext(env, card_id, { answer, details, recommended, choices }, who(agent))
       if (!c) return text(`Card #${card_id} not found.`)
       return text(`Added. #${c.id} is back with Miguel (${AGENT_STATUS[c.status]}). Carry on; don't wait.${await footer(env, c.projectId)}`)
     },
@@ -552,36 +554,6 @@ If Miguel already declined or answered something similar, you get that back inst
     async ({ item_id, status, note, agent }) => {
       await setItemStatus(env, item_id, status, "agent", note, who(agent))
       return text(`Item ${item_id} → ${status}.`)
-    },
-  )
-
-  server.registerTool(
-    "feedback_add",
-    {
-      title: "Add to or open a feedback thread",
-      description:
-        "Open a new thread asking Miguel for feedback on something (pass title), or add an item to an existing thread (pass thread_id). Use sparingly.",
-      inputSchema: {
-        thread_id: z.number().int().optional(),
-        title: z.string().optional(),
-        description: z.string().optional(),
-        project: z.string().optional(),
-        body: z.string().optional().describe("Item text to add"),
-        links: z.array(linkInput).max(6).optional().describe(`Links on the new item. ${LINKS_HELP}`),
-        agent: z.string().optional(),
-      },
-    },
-    async ({ thread_id, title, description, project, body, links, agent }) => {
-      let id = thread_id
-      if (!id) {
-        if (!title) return text("Pass thread_id or a title for a new thread.")
-        id = (await createThread(env, { title, description, project })).thread.id
-      }
-      if (body) {
-        const itemId = await addItem(env, id, body, "agent", who(agent))
-        for (const l of normalizeLinks(links)) await addItemLink(env, itemId, l)
-      }
-      return text(`Thread #${id} updated.`)
     },
   )
 

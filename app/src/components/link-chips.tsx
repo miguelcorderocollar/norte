@@ -32,7 +32,18 @@ export function LinkChips({ links, className }: { links: Link[]; className?: str
   if (!links.length) return null
   return (
     <div className={cn("flex flex-wrap gap-1.5", className)}>
-      {links.map((l) => (
+      {links.map((l) =>
+        l.invalid ? (
+          // An old row with a bad URL: shown as text, never as a link.
+          <span
+            key={l.url}
+            title="Not a web link"
+            className="inline-flex h-7 max-w-full items-center gap-1.5 rounded-full border border-dashed bg-card px-2.5 text-xs text-muted-foreground"
+          >
+            <Icon icon={LinkSquare02Icon} size={13} className="shrink-0" />
+            <span className="truncate">{l.title ?? l.url}</span>
+          </span>
+        ) : (
         <a
           key={l.url}
           href={l.url}
@@ -45,7 +56,8 @@ export function LinkChips({ links, className }: { links: Link[]; className?: str
           <span className="truncate font-medium">{linkLabel(l)}</span>
           {l.state && <span className={cn("shrink-0", STATE_STYLE[l.state])}>{l.state}</span>}
         </a>
-      ))}
+        ),
+      )}
     </div>
   )
 }

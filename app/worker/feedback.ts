@@ -1,5 +1,5 @@
 import type { FeedbackComment, FeedbackItem, FeedbackStatus, FeedbackThread } from "@shared/model"
-import { mergeLinks, normalizeLinks, type Link } from "@shared/links"
+import { linkIdentity, mergeLinks, readLinks, type Link } from "@shared/links"
 import { upsertProject } from "./cards"
 import { PERSON, type Env } from "./env"
 import { now, parseJson } from "./util"
@@ -85,7 +85,7 @@ export async function getThread(env: Env, id: number) {
     createdAt: i.created_at as number,
     updatedAt: i.updated_at as number,
     comments: byItem.get(i.id as number) ?? [],
-    links: normalizeLinks(parseJson<unknown>(i.links, [])),
+    links: readLinks(parseJson<unknown>(i.links, [])),
   }))
   return { thread, items: list }
 }
@@ -129,14 +129,14 @@ export async function addItem(env: Env, threadId: number, body: string, author: 
   return res.meta.last_row_id as number
 }
 
-/** Add one link to a feedback item without touching its text or status. Returns false if the item doesn't exist. */
+/** Add one link to a feedback item without touching its text or status. Returns the link as stored (merged), or null if the item doesn't exist. */
 export async function addItemLink(env: Env, itemId: number, link: Link) {
   const row = await env.DB.prepare(`SELECT links, thread_id FROM feedback_items WHERE id = ?`).bind(itemId).first<{ links: string; thread_id: number }>()
-  if (!row) return false
-  const links = mergeLinks(normalizeLinks(parseJson<unknown>(row.links, [])), [link])
+  if (!row) return null
+  const links = mergeLinks(readLinks(parseJson<unknown>(row.links, [])), [link])
   await env.DB.prepare(`UPDATE feedback_items SET links = ?, updated_at = ? WHERE id = ?`).bind(JSON.stringify(links), now(), itemId).run()
   await touchThread(env, row.thread_id)
-  return true
+  return links.find((x) => linkIdentity(x) === linkIdentity(link)) ?? link
 }
 
 export async function editItem(env: Env, itemId: number, body: string) {

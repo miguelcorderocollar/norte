@@ -39,7 +39,8 @@ Using Norte through the MCP (asking, checking, answering, feedback) is normal us
 - **Issues** for every piece of work, idea and bug, labelled by type (`type:feature`, `type:chore`, `type:research`, `bug`), area (`area:*`) and state (`needs-triage`, `ready-for-agent`, `ready-for-human`, `idea`).
 - **Project board:** "Norte Roadmap" (Todo, In Progress, Done). Add every issue to it and keep the status current.
 - **One issue = one branch = one PR.** Branch names: `<type>/<issue#>-<slug>`, for example `feat/12-tracker-links`. PR bodies say what changed, how it was checked (one evidence row per acceptance criterion), and `Closes #n` only when every criterion is proven (otherwise `Refs #n`).
-- **Don't merge a PR you wrote.** A fresh reviewer (never the author) reviews it; Miguel or the coordinator merges.
+- **Iterate fast.** Shipping a working app matters more than polish right now (Miguel, 2026-12-13). One light review by a fresh agent (not the author) for anything non-trivial, focused on security, money, data loss and broken core flows; skip edge-case hunting. Small, obvious changes can merge on the coordinator's own read. Medium leftovers become follow-up issues, not more review rounds.
+- **Merging and deploying.** The coordinator merges reviewed PRs into `main` (by SHA, after the gate) and deploys `main` to production after each merge (`cd app && npm run deploy`), then notes the deploy on the PR. Changing secrets, deleting data or anything that costs money still needs Miguel's yes.
 - **Link the work.** Cards and feedback items that lead to an issue or PR should link to it (see the tracker-links issue). Keep the link model provider-agnostic: GitHub now, Linear possible later.
 
 Parallel work with subagents follows Miguel's agent-coordination skill (`~/dev/personal-skills/plugins/agent-workflows/skills/agent-coordination/SKILL.md`): one coordinator, worktrees per ticket, at most three in flight, review then gate then merge by SHA.

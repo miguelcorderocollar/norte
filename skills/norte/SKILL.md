@@ -80,7 +80,7 @@ Outcomes:
 - **declined**: drop it. Don't re-ask unless something big changed.
 - **defaulted**: go ahead with your default, then `ack`.
 
-**Miguel wants more context.** If he taps "Ask for more", `check` lists the card under "Miguel needs more context" with his question. If it's about your work, answer it with `add_context` in plain words; you can also replace `details`. The card goes back to him. If you can't answer, say what you'd need. Don't leave it silent.
+**Miguel wants more context.** If he taps "Ask for more", `check` lists the card under "Miguel needs more context" with his question. If it's about your work, answer it with `add_context` in plain words; you can also replace `details`. If your answer changes your pick, pass `recommended` (and `choices` if they changed); the card shows the new pick and notes the change. The card goes back to him. If you can't answer, say what you'd need. Don't leave it silent.
 
 **Link the work.** When a card or a feedback item leads to an issue or PR, call `link` (`card_id` or `feedback_item_id`, the URL, and `state` open / merged / closed if you know it). It works on a card in any status, so do it when you open the PR, and again when it merges (same URL: it updates, it doesn't duplicate). Miguel sees where his answer went, and the next agent can find the card behind a PR.
 
@@ -96,7 +96,7 @@ Miguel keeps long-running feedback threads ("Norte v0, first week"). `check` tel
 4. Use `feedback_reply` to ask a short question or explain a `wont_do`.
 5. Don't mark something addressed until it's merged or otherwise really done.
 
-Only use `feedback_add` to open a thread when you want his feedback on something he'll use over days.
+Threads are Miguel's space: you reply and set statuses, but you don't add items or open threads. If you want his view on something, `ask` him with a card.
 
 ## Don'ts
 
