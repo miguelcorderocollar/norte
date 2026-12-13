@@ -58,7 +58,7 @@ function GroupHeader({ by, group }: { by: Group; group: { key: string; cards: Ca
 }
 
 /** Everything, with filters: when you want to choose for yourself rather than take a door. */
-export function BrowsePage() {
+export function CardsPage() {
   const [params, setParams] = useSearchParams()
   const tab = (params.get("tab") as Tab) || "waiting"
   const project = params.get("project") ?? ""
@@ -97,7 +97,7 @@ export function BrowsePage() {
 
   return (
     <div className="flex flex-col gap-5">
-      <PageHeader title="Browse" />
+      <PageHeader title="Cards" />
 
       <Tabs value={tab} onValueChange={(v) => set("tab", v === "waiting" ? null : String(v))}>
         <TabsList className="w-full">
@@ -195,7 +195,7 @@ export function BrowsePage() {
             <section key={g.key} className="flex flex-col gap-2">
               <GroupHeader by={group} group={g} />
               {g.cards.map((c) => (
-                <CardRow key={c.id} card={c} quickSnooze hideProject={group === "project"} />
+                <CardRow key={c.id} card={c} quickSnooze hideProject={group === "project"} hidePriority={group === "priority"} />
               ))}
             </section>
           ))}

@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
-import { listConnections, revokeConnection, sweepUnusedClients, verifyConnection } from "./connections"
+import { effectiveScopes, listConnections, revokeConnection, sweepUnusedClients, verifyConnection } from "./connections"
 import type { Env } from "./env"
 import { fakeD1 } from "./test/fake-d1"
 
@@ -34,7 +34,7 @@ describe("connected apps (#85)", () => {
     const { env, db, client, consent } = setup()
     client("a", "Claude")
     consent("a", "read")
-    expect(await verifyConnection(env, "a", "u1")).toBe("Claude")
+    expect(await verifyConnection(env, "a", "u1")).toEqual({ name: "Claude", scopes: ["read"] })
     const first = (db.prepare(`SELECT last_used_at t FROM mcp_client_use WHERE client_id = 'a'`).get() as { t: number }).t
     await verifyConnection(env, "a", "u1")
     expect((db.prepare(`SELECT last_used_at t FROM mcp_client_use WHERE client_id = 'a'`).get() as { t: number }).t).toBe(first)
@@ -60,7 +60,7 @@ describe("connected apps (#85)", () => {
     await revokeConnection(env, "a")
     expect(db.prepare(`SELECT clientId FROM "oauthRefreshToken"`).all()).toEqual([{ clientId: "b" }])
     expect(db.prepare(`SELECT clientId FROM "oauthAccessToken"`).all()).toEqual([{ clientId: "b" }])
-    expect(await verifyConnection(env, "b", "u1")).toBe("ChatGPT")
+    expect((await verifyConnection(env, "b", "u1"))?.name).toBe("ChatGPT")
   })
 
   it("sweeps clients that registered but were never approved, after a day", async () => {
@@ -91,5 +91,25 @@ describe("connected apps (#85)", () => {
     expect((await listConnections(env))[0].lastUsedAt).toBeNull()
     await verifyConnection(env, "revoked-used", "u1")
     expect((await listConnections(env))[0].lastUsedAt).not.toBeNull()
+  })
+
+  it("narrows an old token to the scopes of a reconnect with fewer scopes", async () => {
+    const { env, client, consent } = setup()
+    client("a", "Claude")
+    consent("a", '["read","write","feedback","offline_access"]')
+    // The token Claude got first. It keeps this claim until it expires.
+    const oldToken = "read write feedback offline_access"
+    expect(effectiveScopes(oldToken, (await verifyConnection(env, "a", "u1"))!.scopes)).toEqual(new Set(["read", "write", "feedback", "offline_access"]))
+    await revokeConnection(env, "a")
+    consent("a", '["read","offline_access"]')
+    const now = effectiveScopes(oldToken, (await verifyConnection(env, "a", "u1"))!.scopes)
+    expect(now).toEqual(new Set(["read", "offline_access"]))
+    expect(now.has("feedback")).toBe(false)
+    expect(now.has("write")).toBe(false)
+  })
+
+  it("never grants a scope the token didn't carry", () => {
+    expect(effectiveScopes("read", ["read", "write", "feedback"])).toEqual(new Set(["read"]))
+    expect(effectiveScopes(undefined, ["read"])).toEqual(new Set())
   })
 })

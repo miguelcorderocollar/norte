@@ -64,18 +64,27 @@ export async function revokeConnection(env: Env, clientId: string): Promise<bool
 }
 
 /**
- * Is this token's app still connected? Returns the app's name, or null once the person revoked it
- * (or the user is gone). Also records "last used", at most once a minute.
+ * What a call may do: only scopes that are both in the token and in the consent as it stands now.
+ * A token minted before Miguel reconnected with fewer scopes keeps its old claim, so the claim alone isn't enough.
  */
-export async function verifyConnection(env: Env, clientId: string, userId: string): Promise<string | null> {
+export function effectiveScopes(tokenScope: unknown, consentScopes: readonly string[]): Set<string> {
+  const granted = new Set(consentScopes)
+  return new Set(String(tokenScope ?? "").split(/\s+/).filter((s) => s && granted.has(s)))
+}
+
+/**
+ * Is this token's app still connected? Returns the app's name and the scopes Miguel granted it now,
+ * or null once he revoked it (or the user is gone). Also records "last used", at most once a minute.
+ */
+export async function verifyConnection(env: Env, clientId: string, userId: string): Promise<{ name: string; scopes: string[] } | null> {
   const r = await env.DB.prepare(
-    `SELECT o.name AS name FROM oauthConsent c
+    `SELECT o.name AS name, c.scopes AS scopes FROM oauthConsent c
        JOIN oauthClient o ON o.clientId = c.clientId
        JOIN "user" u ON u.id = c.userId
       WHERE c.clientId = ? AND c.userId = ? AND COALESCE(o.disabled, 0) = 0 LIMIT 1`,
   )
     .bind(clientId, userId)
-    .first<{ name: string | null }>()
+    .first<{ name: string | null; scopes: unknown }>()
   if (!r) return null
   const t = now()
   await env.DB.prepare(
@@ -84,7 +93,7 @@ export async function verifyConnection(env: Env, clientId: string, userId: strin
   )
     .bind(clientId, t, t - TOUCH_EVERY_MS)
     .run()
-  return r.name?.trim() || "An app"
+  return { name: r.name?.trim() || "An app", scopes: list(r.scopes) }
 }
 
 /**

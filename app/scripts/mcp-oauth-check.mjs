@@ -1,6 +1,7 @@
 // Walks the whole MCP OAuth flow against a running Norte, the way Claude.ai does:
 // discovery, dynamic client registration, sign in, authorize with PKCE, consent, token, then a tool call.
-// Then it refreshes, revokes the connection, and checks the revoked token is refused.
+// Then it refreshes, revokes the connection, checks the revoked token is refused, and reconnects with
+// fewer scopes to check an old token is narrowed.
 //
 // Usage (local, DEV_MODE=false in .dev.vars, ALLOWED_EMAILS=tester@example.com):
 //   npm run dev -- --port 5199 > dev.log 2>&1 &
@@ -165,6 +166,18 @@ const refreshAfter = await fetch(asm.token_endpoint, {
 })
 ok(refreshAfter.status >= 400, "the revoked refresh token is refused", String(refreshAfter.status))
 ok(!(await (await call(`${base}/api/connections`)).json()).some((c) => c.id === reg.client_id), "the connection is gone from the list")
+
+// 11. Reconnect with fewer scopes: the old token (read + write) is narrowed to what's granted now (read)
+res = await call(`${asm.authorization_endpoint}?${q}`)
+const again = await where(res)
+const againQuery = new URL(again, base).search.slice(1)
+res = await call(`${issuer.origin}/api/auth/oauth2/consent`, json({ accept: true, scope: "read offline_access", oauth_query: againQuery }))
+ok(!!(await res.json()).url, "reconnected with read only")
+const oldRead = await rpc(refreshed.access_token, "tools/call", { name: "check", arguments: {} }, 6)
+ok(oldRead.status === 200 && !oldRead.body?.result?.isError, "the old token still reads after the reconnect", JSON.stringify(oldRead.body).slice(0, 200))
+const oldWrite = await rpc(refreshed.access_token, "tools/call", { name: "ask", arguments: { project: "oauth-check", ask: "Should this work?", why: "testing", default_action: "nothing", kind: "ideas", effort: "tap" } }, 7)
+ok(oldWrite.body?.result?.isError === true && /\\"write\\" scope/.test(JSON.stringify(oldWrite.body)), "the old token can't write any more: the reconnect narrowed it", JSON.stringify(oldWrite.body).slice(0, 200))
+await call(`${base}/api/connections/${reg.client_id}`, { method: "DELETE", headers: { origin: base } })
 
 console.log(failed ? `\n${failed} check(s) failed` : "\nAll checks passed")
 process.exit(failed ? 1 : 0)

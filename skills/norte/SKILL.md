@@ -98,7 +98,9 @@ Every Norte reply may end with a 📬 line. If it says answers or feedback are w
 For each answer:
 1. Make sure it's for your work: same branch, thread or plan. If not, leave it for the agent that owns it.
 2. Act on it. Answers can be free text or voice-transcribed; read them generously.
-3. Call `ack` with one line on what you did. He sees it on the card.
+3. Call `ack` with one line on what you did. He sees it on the card. Several answers: one `ack` call (up to 15) with `cards: [{ card_id, what_i_did }]` (a top-level `what_i_did` is the default for items without their own). Each card gets its own result line, so one bad id doesn't fail the rest.
+
+If `check` is long, pass `compact: true` for one line per card (id, title, his answer), then `get_card` for the ones you need in full. `list_cards` takes `compact` too.
 
 Outcomes:
 - **declined**: drop it. Don't re-ask unless something big changed.
@@ -113,14 +115,14 @@ Outcomes:
 - **From feedback:** when a card comes out of a feedback item, pass `from_feedback: [item ids]` to `ask`. Miguel sees the card on the item, so he knows it was created.
 - **Later:** `link` accepts `url: card:12` or `url: feedback:7` with `relation` follows / from_feedback / related. Use `related` for cards about the same thing. One card can have many relations.
 
-If a waiting card becomes moot, `withdraw` it. If you learn something that changes it, `update_card`.
+If a waiting card becomes moot, `withdraw` it. If you learn something that changes it, `update_card`. It can also fix the `ask` (title), `why` and `details` while the card is still waiting; the change is logged in its history. After he answers, the ask is fixed.
 
-## Feedback threads
+## Notes (feedback)
 
-Miguel keeps long-running feedback threads ("Norte v0, first week"). `check` tells you when there's something new.
+Miguel calls them **notes** in the app (the Notes tab; the Cards tab lists cards). The tools keep the older name, `feedback_*`. Notes live in threads. Every project has a **General** thread, and quick notes land there unless a topic thread fits. He also keeps topic threads ("Norte v0, first week"). `check` tells you when there's something new.
 
 1. `feedback_read` the thread. New items are marked [NEW]. Reading marks them seen, so he can tell you've read them.
-2. For each item you'll handle, set `feedback_status` to `in_progress`, then `addressed`. A short `note` (commit, PR, file) shows as one muted line under the status; it does **not** post a comment, so Miguel isn't pinged for every status change. Use `feedback_reply` for a real reply. When you create a card from an item, pass `from_feedback` to `ask`: the linked card is how he knows it was picked up.
+2. For each item you'll handle, set `feedback_status` to `in_progress`, then `addressed`. For several items (up to 15) use one call: `items: [{ item_id, status, note?, link?, link_state? }]`; each gets its own result and a bad id doesn't stop the rest. A short `note` (commit, PR, file) shows as one muted line under the status; it does **not** post a comment, so Miguel isn't pinged for every status change. Use `feedback_reply` for a real reply. When you create a card from an item, pass `from_feedback` to `ask`: the linked card is how he knows it was picked up.
 3. When the item leads to an issue or PR, pass `link` (the URL, plus `link_state` open / merged / closed if you know it) in the same `feedback_status` call: with `in_progress` once the issue or PR exists, and again with `addressed` (`link_state: merged`). Miguel sees the status and the chips at a glance. The separate `link` tool does the same for a card or when you aren't changing status.
 4. Use `feedback_reply` to ask a short question or explain a `wont_do`.
 5. Don't mark something addressed until it's merged or otherwise really done.

@@ -197,7 +197,7 @@ export class CallTools {
     }
   }
 
-  /** The thread feedback goes into: the one named, else the most recent open thread of the project. Never creates one. */
+  /** The thread feedback goes into: the one named, else the project's General thread. Never creates one. */
   private async feedbackThread(threadId: number, project: string): Promise<FeedbackThread> {
     const threads = await api<FeedbackThread[]>("/feedback")
     if (threadId) {
@@ -208,7 +208,8 @@ export class CallTools {
     }
     const p = project.trim().toLowerCase()
     const open = threads.filter((t) => t.status === "open").sort((x, y) => y.updatedAt - x.updatedAt)
-    const found = p ? open.find((t) => t.projectId?.toLowerCase() === p) ?? open.find((t) => t.projectName?.toLowerCase().includes(p)) : open[0]
+    const inProject = (t: FeedbackThread) => (t.projectId?.toLowerCase() === p ? 0 : t.projectName?.toLowerCase().includes(p) ? 1 : 2)
+    const found = p ? open.filter((t) => inProject(t) < 2).sort((x, y) => inProject(x) - inProject(y) || Number(y.isGeneral) - Number(x.isGeneral))[0] : open[0]
     if (!found) throw new Error(p ? `There is no open feedback thread for ${project}. Tell Miguel that, and don't make one.` : "There is no open feedback thread. Tell Miguel that, and don't make one.")
     return found
   }

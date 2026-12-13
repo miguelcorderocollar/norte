@@ -80,7 +80,7 @@ describe("feedback scope (#85)", () => {
     const { client } = await withData(["read"])
     expect(text(await client.callTool({ name: "check", arguments: {} }))).not.toMatch(/feedback|zebra thread/i)
     const fb = await withData(["read", "feedback"])
-    expect(text(await fb.client.callTool({ name: "check", arguments: {} }))).toContain("New feedback")
+    expect(text(await fb.client.callTool({ name: "check", arguments: {} }))).toMatch(/New notes|New feedback/)
   })
 
   it("search leaves feedback out without the scope, and finds it with the scope", async () => {
@@ -119,5 +119,28 @@ describe("feedback scope (#85)", () => {
     const ok = await withData(["read", "write", "feedback"])
     const linked = (await ok.client.callTool({ name: "link", arguments: { feedback_item_id: ok.itemId, url: "https://github.com/a/b/issues/1" } })) as Res
     expect(linked.isError).toBeFalsy()
+  })
+
+  it("narrowed scopes refuse feedback tools even for an old token (reconnect with read only)", async () => {
+    // index.ts hands buildServer effectiveScopes(token, consent): an old full token after a read-only reconnect.
+    const { effectiveScopes } = await import("./connections")
+    const { client } = await withData([...effectiveScopes("read write feedback offline_access", ["read", "offline_access"])])
+    const r = (await client.callTool({ name: "feedback_threads", arguments: {} })) as Res
+    expect(r.isError).toBe(true)
+    expect(text(r)).toContain('"feedback" scope')
+    expect(((await client.callTool({ name: "ask", arguments: { project: "p", ask: "One more?", why: "needed", default_action: "skip", kind: "ideas", effort: "tap" } })) as Res).isError).toBe(true)
+    expect(((await client.callTool({ name: "check", arguments: {} })) as Res).isError).toBeFalsy()
+  })
+
+  it("write without read confirms with the number and doesn't print the card", async () => {
+    const { client, env } = await withData(["write"])
+    const r = (await client.callTool({ name: "update_card", arguments: { card_id: 2, details: "more" } })) as Res
+    expect(text(r)).toBe("Updated #2.")
+    // An answered card that matches: the reply names it but doesn't show Miguel's answer.
+    const { answerCard } = await import("./cards")
+    await answerCard(env, 2, { text: "secret answer", via: "text" })
+    const dup = (await client.callTool({ name: "ask", arguments: { project: "p", ask: "Pick a zebra?", why: "needed", default_action: "skip", kind: "ideas", effort: "tap" } })) as Res
+    expect(text(dup)).toContain('#2 (reading it needs the "read" scope)')
+    expect(text(dup)).not.toContain("secret answer")
   })
 })

@@ -45,7 +45,7 @@ export function CardPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <Button variant="ghost" size="sm" className="-ml-2 self-start" onClick={() => (history.length > 1 ? navigate(-1) : navigate("/browse"))}>
+      <Button variant="ghost" size="sm" className="-ml-2 self-start" onClick={() => (history.length > 1 ? navigate(-1) : navigate("/cards"))}>
         <Icon icon={ArrowLeft01Icon} data-icon="inline-start" />
         Back
       </Button>

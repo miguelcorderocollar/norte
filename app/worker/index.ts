@@ -1,13 +1,14 @@
 import { Hono, type Context, type Next } from "hono"
 import { requireMcpAuth } from "@better-auth/mcp"
 import { getAuth, mcpResource } from "./auth"
-import { listConnections, revokeConnection, sweepUnusedClients, verifyConnection } from "./connections"
-import { MCP_SCOPE_IDS, PRIORITY_IDS, SEARCH_TYPES, normalizeKind, type Answer, type Priority, type FeedbackStatus, type SearchType, type Settings } from "@shared/model"
+import { effectiveScopes, listConnections, revokeConnection, sweepUnusedClients, verifyConnection } from "./connections"
+import { MCP_SCOPE_IDS, NOTE_TAGS, PRIORITY_IDS, isNoteTag, SEARCH_TYPES, normalizeKind, type Answer, type Priority, type FeedbackStatus, type SearchType, type Settings } from "@shared/model"
 import {
   addMyNote,
   removeMyNote,
   requestMoreInfo,
   answerCard,
+  replayConflict,
   declineCard,
   deferCard,
   parseProjectPatch,
@@ -33,6 +34,7 @@ import {
   listThreads,
   markSeenByMe,
   setItemStatus,
+  setItemTag,
   setItemTitle,
   updateThread,
 } from "./feedback"
@@ -54,6 +56,7 @@ import { createToken, getSettings, listTokens, revokeToken, saveSettings, verify
 import { transcribe } from "./transcribe"
 import { addQuickItem, itemPlacement, moveItem, routeQuickItem } from "./routing"
 import { autoTitleItem, autoTitleThread, backfillTitles } from "./titles"
+import { autoTagItem, backfillTags } from "./tags"
 import { createVoiceSession, endVoiceCall, listVoiceCalls, recordVoiceAction, removeVoiceAction, voiceUsage } from "./voice"
 
 /** What the voice agent can say when a card isn't open any more. */
@@ -110,16 +113,17 @@ app.all("/mcp", async (c) => {
     async (req, claims) => {
       const clientId = typeof claims.azp === "string" ? claims.azp : ""
       const userId = typeof claims.sub === "string" ? claims.sub : ""
-      const name = clientId && userId ? await verifyConnection(c.env, clientId, userId) : null
-      if (!name) {
+      const conn = clientId && userId ? await verifyConnection(c.env, clientId, userId) : null
+      if (!conn) {
         // Revoked in Settings, or the person is gone. The token itself may still be valid for a while.
+        const resource = new URL(mcpResource(c.env, origin))
         return Response.json({ jsonrpc: "2.0", error: { code: -32001, message: "This connection was revoked. Connect Norte again." }, id: null }, {
           status: 401,
-          headers: { "WWW-Authenticate": `Bearer error="invalid_token", error_description="revoked", resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp"` },
+          headers: { "WWW-Authenticate": `Bearer error="invalid_token", error_description="revoked", resource_metadata="${resource.origin}/.well-known/oauth-protected-resource${resource.pathname}"` },
         })
       }
-      const scopes = new Set(String(claims.scope ?? "").split(/\s+/).filter(Boolean))
-      return handleMcp(req, c.env, { name, scopes }, c.executionCtx as ExecutionContext)
+      // Token scopes narrowed to what the consent holds now: reconnecting with fewer scopes narrows old tokens too.
+      return handleMcp(req, c.env, { name: conn.name, scopes: effectiveScopes(claims.scope, conn.scopes) }, c.executionCtx as ExecutionContext)
     },
     { resource: mcpResource(c.env, origin), challengeScopes: MCP_SCOPE_IDS },
   )
@@ -173,9 +177,13 @@ api.get("/cards/:id", async (c) => {
 })
 
 api.post("/cards/:id/answer", async (c) => {
-  const body = await c.req.json<Answer>()
+  const body = await c.req.json<Answer & { replay?: boolean }>()
   if (!body.choice && !body.text) return c.json({ error: "Empty answer" }, 400)
   // A call acts without a read-back, so it never overwrites a decision that was already made.
+  if (body.replay) {
+    const conflict = await replayConflict(c.env, id(c))
+    if (conflict) return c.json({ error: conflict }, 409)
+  }
   if (body.via === "call") {
     const cur = await getCard(c.env, id(c))
     if (cur && cur.status !== "waiting" && cur.status !== "needs_info") return c.json({ error: notOpenMessage(cur.status) }, 409)
@@ -183,7 +191,11 @@ api.post("/cards/:id/answer", async (c) => {
   return c.json(await answerCard(c.env, id(c), { choice: body.choice, text: body.text?.trim() || undefined, via: body.via ?? "text" }))
 })
 api.post("/cards/:id/decline", async (c) => {
-  const { reason, via } = await c.req.json<{ reason?: string; via?: "call" }>()
+  const { reason, via, replay } = await c.req.json<{ reason?: string; via?: "call"; replay?: boolean }>()
+  if (replay) {
+    const conflict = await replayConflict(c.env, id(c))
+    if (conflict) return c.json({ error: conflict }, 409)
+  }
   if (via === "call") {
     const cur = await getCard(c.env, id(c))
     if (cur && cur.status !== "waiting") return c.json({ error: notOpenMessage(cur.status) }, 409)
@@ -196,7 +208,11 @@ api.post("/cards/:id/undo-answer", async (c) => {
   return res.ok ? c.json(res.card) : c.json({ error: res.error }, res.status as 404 | 409)
 })
 api.post("/cards/:id/defer", async (c) => {
-  const { until } = await c.req.json<{ until: number | null }>()
+  const { until, replay } = await c.req.json<{ until: number | null; replay?: boolean }>()
+  if (replay) {
+    const conflict = await replayConflict(c.env, id(c))
+    if (conflict) return c.json({ error: conflict }, 409)
+  }
   return c.json(await deferCard(c.env, id(c), until))
 })
 api.post("/cards/:id/priority", async (c) => {
@@ -264,7 +280,10 @@ api.post("/feedback/quick", async (c) => {
   if (!body?.trim()) return c.json({ error: "Nothing to file" }, 400)
   const { itemId, threadId, created } = await addQuickItem(c.env, body, clientId)
   // A repeat of a request that already worked (a Retry after a lost answer) is not filed or routed twice.
-  if (created) c.executionCtx.waitUntil(routeQuickItem(c.env, itemId))
+  if (created) {
+    c.executionCtx.waitUntil(routeQuickItem(c.env, itemId))
+    c.executionCtx.waitUntil(autoTagItem(c.env, itemId).catch(() => {}))
+  }
   return c.json({ itemId, threadId })
 })
 api.get("/feedback/items/:id/placement", async (c) => {
@@ -289,6 +308,7 @@ api.post("/feedback/:id/items", async (c) => {
   const { body } = await c.req.json<{ body: string }>()
   const itemId = await addItem(c.env, id(c), body, "me")
   c.executionCtx.waitUntil(autoTitleItem(c.env, itemId))
+  c.executionCtx.waitUntil(autoTagItem(c.env, itemId).catch(() => {}))
   return c.json({ ...(await getThread(c.env, id(c))), itemId })
 })
 api.delete("/feedback/items/:id", async (c) => c.json({ ok: await deleteMyItem(c.env, id(c)) }))
@@ -297,10 +317,16 @@ api.post("/feedback/:id/seen", async (c) => {
   return c.json({ ok: true })
 })
 api.patch("/feedback/items/:id", async (c) => {
-  const body = await c.req.json<{ body?: string; title?: string; status?: FeedbackStatus; note?: string }>()
+  const body = await c.req.json<{ body?: string; title?: string; status?: FeedbackStatus; note?: string; tag?: string | null }>()
   if (body.body) {
     await editItem(c.env, id(c), body.body)
     c.executionCtx.waitUntil(autoTitleItem(c.env, id(c)))
+    c.executionCtx.waitUntil(autoTagItem(c.env, id(c)).catch(() => {}))
+  }
+  // Set or clear the tag by hand (null clears). A manual tag, even a cleared one, is never overwritten.
+  if (body.tag !== undefined) {
+    if (body.tag !== null && !isNoteTag(body.tag)) return c.json({ error: `Tag must be one of ${NOTE_TAGS.join(", ")}, or null` }, 400)
+    await setItemTag(c.env, id(c), body.tag)
   }
   if (body.title !== undefined && (await setItemTitle(c.env, id(c), body.title))) c.executionCtx.waitUntil(autoTitleItem(c.env, id(c)))
   if (body.status) await setItemStatus(c.env, id(c), body.status, "me", body.note)
@@ -378,6 +404,11 @@ api.post("/dev/seed", async (c) => (isDev(c.env) ? c.json(await seed(c.env, c.re
 api.post("/dev/backfill-titles", async (c) => {
   if (!isDev(c.env) && c.env.TITLE_BACKFILL !== "true") return c.json({ error: "dev only" }, 403)
   return c.json(await backfillTitles(c.env, { limit: Number(c.req.query("limit")) || undefined, after: Number(c.req.query("after")) || undefined }))
+})
+// Backfill note tags with Jev, a few per call: POST until `next` is null, passing it back as ?after=. Same gate as titles.
+api.post("/dev/backfill-tags", async (c) => {
+  if (!isDev(c.env) && c.env.TITLE_BACKFILL !== "true") return c.json({ error: "dev only" }, 403)
+  return c.json(await backfillTags(c.env, { limit: Number(c.req.query("limit")) || undefined, after: Number(c.req.query("after")) || undefined }))
 })
 api.post("/dev/seed-calls", async (c) => (isDev(c.env) ? c.json(await seedCalls(c.env)) : c.json({ error: "dev only" }, 403)))
 

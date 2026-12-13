@@ -29,7 +29,7 @@ import {
   type ProjectStage,
 } from "@shared/model"
 import {
-  ackCard,
+  ackCards,
   addCardLink,
   addEvent,
   addContext,
@@ -54,7 +54,7 @@ import {
   getThread,
   listThreads,
   markSeenByAgent,
-  setItemStatus,
+  setItemStatuses,
 } from "./feedback"
 import { notifyOnAsk } from "./notify"
 import { search } from "./search"
@@ -69,8 +69,8 @@ const INSTRUCTIONS = `Norte is where things that need Miguel wait for him. He an
 - Give two levels of context: a short \`why\` he reads first, and \`details\` he opens only if he needs them. Details are cheap for you to write now and expensive to reconstruct later.
 - If Miguel asks for more context on a card, \`check\` shows his question. Answer it with \`add_context\`; the card goes back to him.
 - Call \`check\` at coordination points: at the start of a session, before planning the next chunk, before spawning agents, every so often in long work, and whenever Miguel says "check the answers".
-- After acting on an answer, call \`ack\` with one line on what you did.
-- Feedback threads hold Miguel's longer feedback. Read them with \`feedback_read\`, mark what you've seen, reply, and set statuses as you address items. When an item leads to an issue or PR, pass \`link\` to \`feedback_status\` (in_progress when you start, addressed when it ships) so Miguel sees where it went. Threads are Miguel's space: agents don't add items there; to ask him something, use \`ask\`.
+- After acting on an answer, call \`ack\` with one line on what you did. To ack several cards, or set several note statuses, send them in one call (\`cards\` on \`ack\`, \`items\` on \`feedback_status\`, up to 15): each one gets its own result and a bad id doesn't stop the rest. \`check\` and \`list_cards\` take \`compact: true\` for one line per card; \`get_card\` has the full text.
+- Notes (called feedback in the tools, \`feedback_*\`) are Miguel's notes to agents, in threads. In the app they're the Notes tab, and the Cards tab lists cards. Every project has a General thread; quick notes land there. Read them with \`feedback_read\`, mark what you've seen, reply, and set statuses as you address items. When an item leads to an issue or PR, pass \`link\` to \`feedback_status\` (in_progress when you start, addressed when it ships) so Miguel sees where it went. Threads are Miguel's space: agents don't add items there; to ask him something, use \`ask\`.
 - Cards are questions, offers, approvals or tasks. A task is a to-do only Miguel can do ("Test push on your phone"): he taps Done or Can't do (with an optional note) or snoozes it. Read the outcome with \`check\` like any answer.
 - In choices, name who acts ("Miguel merges" / "Agent merges"), never "I" or "you": he reads them out of context.
 - Follow the project's stage, guidelines and "agents may" toggles. \`check\` shows them once, and \`projects\` lists them. A toggle that is off means ask with a card first. Building: decide anything easy to change later yourself. Live: ask before user-facing changes, data migrations and anything risky. Cards are for money, secrets, data, taste and hard-to-undo choices.
@@ -163,6 +163,30 @@ const linkInput = z
 /** Quick notes land in the Inbox until they are filed to a project. Agents see them, marked, since the feedback is for them. */
 const INBOX_NOTE = " (Inbox: not filed to a project yet)"
 
+/** One line for a card: id, project, title and what Miguel said. For `compact` replies; `get_card` has the rest. */
+export function cardLine(c: Card) {
+  const a = c.answer
+  let tail: string
+  if (c.status === "answered" || c.status === "picked_up") tail = [a?.choice && `chose "${a.choice}"`, a?.text && `said "${a.text}"`].filter(Boolean).join(" and ") || "answered"
+  else if (c.status === "declined") tail = `declined${c.declineReason ? `: ${c.declineReason}` : ""}`
+  else if (c.status === "defaulted") tail = `no answer, default: ${c.defaultAction}`
+  else if (c.status === "needs_info") tail = `asks: ${c.followups.findLast((f) => !f.a)?.q ?? "for more context"}`
+  else tail = AGENT_STATUS[c.status]
+  if (c.type === "task" && a?.choice === TASK_DONE) tail = "done"
+  if (c.type === "task" && a?.choice === TASK_CANT) tail = `can't do${a.text ? `: ${a.text}` : ""}`
+  return `#${c.id} [${c.projectId}] ${c.ask} → ${tail.replace(/\s+/g, " ")}`
+}
+
+/** Per-item results for a batch. Every item reports on its own; the call only fails when all of them do. */
+function batchReply(lines: { ok: boolean; line: string }[], extra = "") {
+  const bad = lines.filter((l) => !l.ok).length
+  const head = lines.length > 1 ? `${lines.length - bad} of ${lines.length} done${bad ? `, ${bad} failed` : ""}.\n` : ""
+  return { ...text(head + lines.map((l) => l.line).join("\n") + extra), ...(bad === lines.length ? { isError: true } : {}) }
+}
+
+/** D1's free plan allows about 50 queries per request. A batch item costs about 2, plus the shared reads. */
+export const BATCH_MAX = 15
+
 const text = (t: string) => ({ content: [{ type: "text" as const, text: t }] })
 
 /** Who is calling: a machine with a bearer key (every scope) or an app signed in with OAuth (the scopes Miguel approved). */
@@ -177,6 +201,8 @@ export function buildServer(env: Env, client: McpClient, ctx: ExecutionContext) 
   // Feedback is its own scope. Without it, a connection sees no feedback anywhere: not in `check`, the
   // 📬 footer, search, or the relation lines on a card, and can't point a card or a link at a feedback item.
   const canFeedback = client.scopes.has("feedback")
+  // Write without read: write tools confirm with the card number and don't print the card back.
+  const canRead = client.scopes.has("read")
   const foot = (project?: string) => footer(env, project, canFeedback)
   const show = (c: Card, detail = false) => cardText(canFeedback ? c : { ...c, relations: (c.relations ?? []).filter((r) => r.other.type === "card") }, detail)
   const needsFeedback = (what: string) => `This connection can't ${what}: it needs the "feedback" scope, and Miguel didn't grant it. Disconnect Norte in your app and connect it again, and tick "feedback" when asked. Nothing was changed.`
@@ -294,10 +320,10 @@ If Miguel already declined or answered something similar, you get that back inst
           msg = `A similar card is already waiting: #${r.card.id} "${r.card.ask}". Your ask was added to it. Carry on.`
           break
         case "declined_before":
-          msg = `Miguel already said no to something similar:\n${show(r.card, true)}\nDon't ask again. Use your judgement or the default. If it's genuinely different, ask again with force=true.`
+          msg = `Miguel already said no to something similar:\n${canRead ? show(r.card, true) : `#${r.card.id} (reading it needs the "read" scope)`}\nDon't ask again. Use your judgement or the default. If it's genuinely different, ask again with force=true.`
           break
         case "answered_before":
-          msg = `Miguel already answered something similar:\n${show(r.card, true)}\nUse that answer. If it's genuinely different, ask again with force=true.`
+          msg = `Miguel already answered something similar:\n${canRead ? show(r.card, true) : `#${r.card.id} (reading it needs the "read" scope)`}\nUse that answer. If it's genuinely different, ask again with force=true.`
           break
       }
       return text(msg + (r.outcome === "created" ? (r.relationErrors?.length ? `\nNot related: ${r.relationErrors.join(" ")}` : "") + actorWarning(choices) + taskChoicesWarning(a.type, a.choices) + stageWarning(stage, a.kind, a.effort) : "") + (await foot(a.project)))
@@ -309,28 +335,29 @@ If Miguel already declined or answered something similar, you get that back inst
     {
       title: "Check for Miguel's answers",
       description:
-        "Get answers to act on, plus declined/defaulted outcomes and new feedback. Call at the start of a session, before planning, before spawning agents, every so often in long work, and when Miguel says 'check the answers'. Answered cards stay listed until you `ack` them.",
+        "Get answers to act on, plus declined/defaulted outcomes and new notes (feedback). Call at the start of a session, before planning, before spawning agents, every so often in long work, and when Miguel says 'check the answers'. Answered cards stay listed until you `ack` them.",
       inputSchema: {
         project: z.string().optional().describe("Limit to one project (recommended). Omit to see everything."),
         agent: z.string().optional().describe("Your harness/agent name, for the history"),
+        compact: z.boolean().default(false).describe("One line per card (id, title, what Miguel said) instead of the full text. Use `get_card` for the details of one."),
       },
       annotations: { readOnlyHint: false, idempotentHint: true },
     },
-    async ({ project, agent }) => {
+    async ({ project, agent, compact }) => {
       const r = await checkForAgent(env, project, who(agent))
       const fb = canFeedback ? await feedbackPendingForAgent(env, project ? slugify(project) : undefined) : []
       await withRelations(env, [...r.answered, ...r.outcomes, ...r.needsInfo])
       const parts: string[] = []
       const guide = project ? await guidelinesForCheck(env, slugify(project), who(agent)) : ""
       if (guide) parts.push(guide)
-      if (r.answered.length) parts.push(`## Answers to act on (${r.answered.length})\n\n${r.answered.map((c) => show(c, true)).join("\n\n")}`)
-      if (r.outcomes.length) parts.push(`## Outcomes (${r.outcomes.length})\n\n${r.outcomes.map((c) => show(c, true)).join("\n\n")}`)
+      if (r.answered.length) parts.push(`## Answers to act on (${r.answered.length})\n\n${r.answered.map((c) => (compact ? cardLine(c) : show(c, true))).join(compact ? "\n" : "\n\n")}`)
+      if (r.outcomes.length) parts.push(`## Outcomes (${r.outcomes.length})\n\n${r.outcomes.map((c) => (compact ? cardLine(c) : show(c, true))).join(compact ? "\n" : "\n\n")}`)
       if (r.needsInfo.length)
         parts.push(
-          `## Miguel needs more context (${r.needsInfo.length})\n\nAnswer his question with \`add_context\` if the card is about your work. The card goes back to him.\n\n${r.needsInfo.map((c) => show(c)).join("\n\n")}`,
+          `## Miguel needs more context (${r.needsInfo.length})\n\nAnswer his question with \`add_context\` if the card is about your work. The card goes back to him.\n\n${r.needsInfo.map((c) => (compact ? cardLine(c) : show(c))).join(compact ? "\n" : "\n\n")}`,
         )
       if (fb.length)
-        parts.push(`## New feedback\n\n${fb.map((t) => `Thread #${t.id} "${t.title}"${t.isInbox ? INBOX_NOTE : ""}: ${t.unseenByAgent} new item(s)/comment(s). Read with feedback_read.`).join("\n")}`)
+        parts.push(`## New notes (feedback)\n\n${fb.map((t) => `Thread #${t.id} "${t.title}"${t.isInbox ? INBOX_NOTE : ""}: ${t.unseenByAgent} new item(s)/comment(s). Read with feedback_read.`).join("\n")}`)
       if (!parts.length) parts.push("Nothing new from Miguel.")
       parts.push(
         `Still waiting on Miguel: ${r.waiting} card(s).${r.answered.length ? "\nAfter acting on an answer, call `ack` with one line on what you did. If an answer isn't for your work (different branch/thread), leave it for the right agent." : ""}`,
@@ -343,17 +370,30 @@ If Miguel already declined or answered something similar, you get that back inst
     "ack",
     {
       title: "Say you acted on an answer",
-      description: "Mark an answered or defaulted card as picked up, with one line on what you did. Miguel sees it on the card.",
+      description:
+        "Mark an answered or defaulted card as picked up, with one line on what you did. Miguel sees it on the card. One card: `card_id` + `what_i_did`. Several: `cards: [{ card_id, what_i_did? }]`, where an item without its own `what_i_did` uses the top-level one. Each card gets its own result line; a card that isn't found doesn't stop the others. At most 15 per call.",
       inputSchema: {
-        card_id: z.number().int(),
-        what_i_did: z.string().min(3).max(500),
+        card_id: z.number().int().optional(),
+        what_i_did: z.string().min(3).max(500).optional().describe("One line on what you did. With `cards`, the default for items that don't have their own."),
+        cards: z.array(z.object({ card_id: z.number().int(), what_i_did: z.string().min(3).max(500).optional() })).min(1).max(BATCH_MAX).optional(),
         agent: z.string().optional(),
       },
     },
-    async ({ card_id, what_i_did, agent }) => {
-      const c = await ackCard(env, card_id, what_i_did, who(agent))
-      if (!c) return text(`Card #${card_id} not found.`)
-      return text(`#${c.id} marked picked up.${await foot(c.projectId)}`)
+    async ({ card_id, what_i_did, cards, agent }) => {
+      const items = [...(card_id !== undefined ? [{ card_id, what_i_did }] : []), ...(cards ?? [])]
+      if (!items.length) return { ...text("Pass `card_id` and `what_i_did`, or `cards: [{ card_id, what_i_did }]`."), isError: true }
+      if (items.length > BATCH_MAX) return { ...text(`Too many cards: ${items.length}. Send at most ${BATCH_MAX} per call; nothing was acked.`), isError: true }
+      const lines: { ok: boolean; line: string }[] = []
+      const todo: { id: number; note: string }[] = []
+      for (const it of items) {
+        const note = it.what_i_did ?? what_i_did
+        if (note) todo.push({ id: it.card_id, note })
+        else lines.push({ ok: false, line: `#${it.card_id}: not acked, say what you did (\`what_i_did\`).` })
+      }
+      const r = todo.length ? await ackCards(env, todo, who(agent)) : { results: [], projects: [] as string[] }
+      for (const x of r.results) lines.push(x.ok ? { ok: true, line: `#${x.id} marked picked up.` } : { ok: false, line: x.error === "not found" ? `#${x.id}: not found.` : `#${x.id}: failed (${x.error}), not applied.` })
+      const projects = new Set(r.projects)
+      return batchReply(lines, await foot(projects.size === 1 ? [...projects][0] : undefined))
     },
   )
 
@@ -390,10 +430,11 @@ If Miguel already declined or answered something similar, you get that back inst
         priority: z.array(z.enum(PRIORITY_IDS)).optional().describe("Only these priorities"),
         query: z.string().optional().describe("Search text in ask/why/answer"),
         limit: z.number().int().min(1).max(100).default(30),
+        compact: z.boolean().default(false).describe("One line per card instead of the full text. Use `get_card` for one card's details."),
       },
       annotations: { readOnlyHint: true },
     },
-    async ({ project, status, kind, priority, query, limit }) => {
+    async ({ project, status, kind, priority, query, limit, compact }) => {
       const cards = await listCards(env, {
         projectId: project ? slugify(project) : undefined,
         status: status ?? ["waiting"],
@@ -404,7 +445,7 @@ If Miguel already declined or answered something similar, you get that back inst
         limit,
         includeDeferred: true,
       })
-      return text(cards.length ? cards.map((c) => show(c)).join("\n\n") : "No cards match.")
+      return text(cards.length ? (compact ? cards.map(cardLine).join("\n") : cards.map((c) => show(c)).join("\n\n")) : "No cards match.")
     },
   )
 
@@ -413,7 +454,7 @@ If Miguel already declined or answered something similar, you get that back inst
     {
       title: "Search everything",
       description:
-        "Full-text search over cards (ask, why, details, answers, follow-ups), feedback (threads, items, comments) and projects. Best matches first, grouped by type, with a snippet around the match. Use it to find an earlier decision or a feedback note; then `get_card` or `feedback_read` with the id. Words match as whole words (stemmed), the last one as a prefix.",
+        "Full-text search over cards (ask, why, details, answers, follow-ups), notes, called feedback here (threads, items, comments) and projects. Best matches first, grouped by type, with a snippet around the match. Use it to find an earlier decision or a feedback note; then `get_card` or `feedback_read` with the id. Words match as whole words (stemmed), the last one as a prefix.",
       inputSchema: {
         query: z.string().min(1).describe("Words to find. All of them must match."),
         type: z.array(z.enum(SEARCH_TYPES)).optional().describe("Limit to project, card or feedback. Default: all."),
@@ -514,10 +555,11 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
     "update_card",
     {
       title: "Add to a waiting card",
-      description: "Add context, links, a note, or change your default, blocking flag or priority on a card that's still waiting.",
+      description: "Fix or add to a card that's still waiting: correct its `ask` (title), `why` or `details`, add links or a note, or change your default, blocking flag or priority. A changed ask is logged in the card's history. Once Miguel has answered, the ask, why, details and priority can't change.",
       inputSchema: {
         card_id: z.number().int(),
-        why: z.string().max(500).optional(),
+        ask: z.string().min(3).max(240).optional().describe("Replaces the card's title. Only while the card is waiting."),
+        why: z.string().min(3).max(500).optional().describe("Replaces the short reason"),
         details: z.string().max(6000).optional().describe("Replaces the second-level context"),
         links: z.array(linkInput).optional().describe(`Added to existing links. ${LINKS_HELP}`),
         default_action: z.string().optional(),
@@ -533,6 +575,7 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
         env,
         card_id,
         {
+          ask: patch.ask,
           why: patch.why,
           details: patch.details,
           links: patch.links,
@@ -544,8 +587,10 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
         },
         who(agent),
       )
-      const ignored = c && patch.priority && c.priority !== patch.priority ? "\n(Priority not changed: the card is no longer waiting.)" : ""
-      return text(c ? `Updated.${ignored}\n${show(c)}` : `Card #${card_id} not found.`)
+      const closed = c && c.status !== "waiting" && c.status !== "needs_info"
+      const locked = [patch.ask && "Ask", patch.why && "Why", patch.details && "Details", patch.priority && "Priority"].filter(Boolean)
+      const ignored = closed && locked.length ? `\n(${locked.join(", ")} not changed: the card is no longer waiting.)` : ""
+      return text(c ? (canRead ? `Updated.${ignored}\n${show(c)}` : `Updated #${c.id}.${ignored}`) : `Card #${card_id} not found.`)
     },
   )
 
@@ -625,8 +670,8 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
   server.registerTool(
     "feedback_threads",
     {
-      title: "List feedback threads",
-      description: "Miguel's long-running feedback threads, with how many items/comments you haven't seen.",
+      title: "List notes threads (feedback)",
+      description: "Miguel's long-running notes threads (feedback; the Notes tab in the app), with how many items/comments you haven't seen.",
       inputSchema: { project: z.string().optional(), include_closed: z.boolean().default(false) },
       annotations: { readOnlyHint: true },
     },
@@ -635,7 +680,7 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
       return text(
         ts.length
           ? ts.map((t) => `#${t.id} "${t.title}"${t.isInbox ? INBOX_NOTE : ""}${t.projectId ? ` [${t.projectId}]` : ""} — ${t.itemCount} items, ${t.unseenByAgent} unseen by agents${t.status === "closed" ? " (closed)" : ""}`).join("\n")
-          : "No feedback threads.",
+          : "No notes threads.",
       )
     },
   )
@@ -643,9 +688,9 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
   server.registerTool(
     "feedback_read",
     {
-      title: "Read a feedback thread",
+      title: "Read a notes thread (feedback)",
       description:
-        "Read a thread. Items and comments you haven't seen are marked [NEW]. Set mark_seen=true once you've taken them in (new items move to 'seen').",
+        "Read a notes (feedback) thread. Items and comments you haven't seen are marked [NEW]. Items carry a tag in brackets (bug, idea, ui, task, question) when there is one: auto means a model chose it, otherwise Miguel did. Set mark_seen=true once you've taken them in (new items move to 'seen').",
       inputSchema: { thread_id: z.number().int(), mark_seen: z.boolean().default(true), only_open: z.boolean().default(false).describe("Hide addressed/won't-do items") },
     },
     async ({ thread_id, mark_seen, only_open }) => {
@@ -659,8 +704,9 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
             .map((m) => `    ${m.author === "me" && !m.seenByAgentAt ? "[NEW] " : ""}${m.author === "me" ? "Miguel" : (m.authorName ?? "agent")}: ${m.body}`)
             .join("\n")
           const links = [...i.relations.map((x) => `    ${relationText(x)}`), ...i.links.map((l) => `    link ${linkText(l)}`)].join("\n")
+          const tag = i.tag ? ` [${i.tag}${i.tagSource === "auto" ? ", auto" : ""}]` : ""
           const note = i.statusNote ? `\n    status note: ${i.statusNote}` : ""
-          return `- ${isNew ? "[NEW] " : ""}item ${i.id} "${i.title}" (${i.status}) ${i.author === "me" ? "Miguel" : (i.authorName ?? "agent")}: ${i.body}${note}${links ? `\n${links}` : ""}${comments ? `\n${comments}` : ""}`
+          return `- ${isNew ? "[NEW] " : ""}item ${i.id} "${i.title}"${tag} (${i.status}) ${i.author === "me" ? "Miguel" : (i.authorName ?? "agent")}: ${i.body}${note}${links ? `\n${links}` : ""}${comments ? `\n${comments}` : ""}`
         })
         .join("\n")
       if (mark_seen) await markSeenByAgent(env, thread_id)
@@ -684,27 +730,54 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
   server.registerTool(
     "feedback_status",
     {
-      title: "Set a feedback item's status",
-      description: "Move an item to seen / in_progress / addressed / wont_do. The optional note shows as one muted line under the status; it does not post a comment (use `feedback_reply` for a real reply), and a change without a note clears the old note. When you make a card from an item, pass `from_feedback` to `ask` so Miguel sees the card on the item. Pass `link` (the issue or PR URL) in the same call when the item leads to one: set it with in_progress, and again with addressed and `link_state` merged/closed. Miguel sees status and linked issues/PRs at a glance. " + LINKS_HELP,
+      title: "Set feedback item statuses",
+      description: "Move an item to seen / in_progress / addressed / wont_do. The optional note shows as one muted line under the status; it does not post a comment (use `feedback_reply` for a real reply), and a change without a note clears the old note. When you make a card from an item, pass `from_feedback` to `ask` so Miguel sees the card on the item. Pass `link` (the issue or PR URL) in the same call when the item leads to one: set it with in_progress, and again with addressed and `link_state` merged/closed. Miguel sees status and linked issues/PRs at a glance. Several items in one call: `items: [{ item_id, status, note?, link?, link_title?, link_state? }]`; each gets its own result and a bad id doesn't stop the rest. At most 15 per call. " + LINKS_HELP,
       inputSchema: {
-        item_id: z.number().int(),
-        status: z.enum(FEEDBACK_STATUSES),
+        item_id: z.number().int().optional(),
+        status: z.enum(FEEDBACK_STATUSES).optional(),
         note: z.string().optional(),
         link: z.string().optional().describe("Issue or PR URL this item led to. Same as the `link` tool, in one call."),
         link_title: z.string().max(120).optional().describe("Short title for the link, e.g. the PR title"),
         link_state: z.enum(LINK_STATES).optional().describe("open | merged | closed, if you know it"),
+        items: z
+          .array(
+            z.object({
+              item_id: z.number().int(),
+              status: z.enum(FEEDBACK_STATUSES),
+              note: z.string().optional(),
+              link: z.string().optional(),
+              link_title: z.string().max(120).optional(),
+              link_state: z.enum(LINK_STATES).optional(),
+            }),
+          )
+          .min(1)
+          .max(BATCH_MAX)
+          .optional()
+          .describe("Several items at once. Same fields as the single call."),
         agent: z.string().optional(),
       },
     },
-    async ({ item_id, status, note, link, link_title, link_state }) => {
-      const parsed = link ? normalizeLink({ url: link, title: link_title, state: link_state }) : null
-      if (link && !parsed) return text("Not changed: link must be an http(s) URL.")
-      await setItemStatus(env, item_id, status, "agent", note)
-      if (parsed) {
-        const merged = await addItemLink(env, item_id, parsed)
-        return text(`Item ${item_id} → ${status}.${merged ? ` Linked ${linkText(merged)}.` : ""}`)
+    async ({ item_id, status, note, link, link_title, link_state, items }) => {
+      if ((item_id === undefined) !== (status === undefined)) return { ...text("Pass `item_id` and `status` together, or use `items`. Nothing was changed."), isError: true }
+      const all = [...(item_id !== undefined && status ? [{ item_id, status, note, link, link_title, link_state }] : []), ...(items ?? [])]
+      if (!all.length) return { ...text("Pass `item_id` and `status`, or `items: [{ item_id, status }]`."), isError: true }
+      if (all.length > BATCH_MAX) return { ...text(`Too many items: ${all.length}. Send at most ${BATCH_MAX} per call; nothing was changed.`), isError: true }
+      const lines: { ok: boolean; line: string }[] = []
+      const todo: { id: number; status: (typeof all)[number]["status"]; note?: string; link?: Link | null }[] = []
+      for (const it of all) {
+        const parsed = it.link ? normalizeLink({ url: it.link, title: it.link_title, state: it.link_state }) : null
+        if (it.link && !parsed) lines.push({ ok: false, line: `Item ${it.item_id}: not changed, link must be an http(s) URL.` })
+        else todo.push({ id: it.item_id, status: it.status, note: it.note, link: parsed })
       }
-      return text(`Item ${item_id} → ${status}.`)
+      const byId = new Map(todo.map((t) => [t.id, t.status]))
+      for (const r of todo.length ? await setItemStatuses(env, todo) : []) {
+        lines.push(
+          r.ok
+            ? { ok: true, line: `Item ${r.id} → ${byId.get(r.id)}.${r.link ? ` Linked ${linkText(r.link)}.` : ""}` }
+            : { ok: false, line: r.error === "not found" ? `Item ${r.id}: not found.` : `Item ${r.id}: failed (${r.error}), not applied.` },
+        )
+      }
+      return batchReply(lines)
     },
   )
 
