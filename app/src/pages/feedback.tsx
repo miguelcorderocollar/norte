@@ -17,6 +17,7 @@ import { LinkChips } from "@/components/link-chips"
 import { STATUS_STYLE, StatusBadge } from "@/components/status-badge"
 import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@/components/ui/item"
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { matchesAll } from "@shared/match"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
@@ -25,16 +26,6 @@ import { openMove } from "@/lib/quick-feedback"
 import { ago } from "@/lib/time"
 import { useDebounced } from "@/lib/use-debounced"
 import { cn } from "@/lib/utils"
-
-/** Every word you typed appears somewhere in the text (case and accents ignored). */
-function matchesAll(text: string, query: string) {
-  const fold = (x: string) => x.toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "")
-  const hay = fold(text)
-  return fold(query)
-    .split(/\s+/)
-    .filter(Boolean)
-    .every((w) => hay.includes(w))
-}
 
 function FilterBox({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder: string }) {
   return (

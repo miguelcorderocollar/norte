@@ -33,17 +33,24 @@ export async function search(env: Env, f: SearchFilter): Promise<SearchResults> 
   if (!match) return out
 
   // 1. Best candidates from the index. bm25 weights: title counts 6x the body.
-  const { results: raw } = await env.DB.prepare(
+  // Type, project and status filters run inside the query, so a narrow filter on a broad query still finds its hits.
+  const binds: unknown[] = [MARK_OPEN, MARK_CLOSE, match, CANDIDATES]
+  const where: string[] = []
+  const kinds = f.type?.length ? Object.keys(kindType).filter((k) => f.type!.includes(kindType[k])) : null
+  if (kinds) where.push(`kind IN (SELECT value FROM json_each(?${binds.push(JSON.stringify(kinds))}))`)
+  const meta: string[] = []
+  if (f.project) meta.push(`project_id = ?${binds.push(f.project)}`)
+  if (f.status?.length) meta.push(`status IN (SELECT value FROM json_each(?${binds.push(JSON.stringify(f.status))}))`)
+  if (meta.length) where.push(`(kind, ref) IN (SELECT kind, ref FROM search_meta WHERE ${meta.join(" AND ")})`)
+  const { results: hits } = await env.DB.prepare(
     `SELECT kind, ref, parent,
             bm25(search_index, 0, 0, 0, 6, 1) AS rank,
             highlight(search_index, 3, ?1, ?2) AS title,
             snippet(search_index, 4, ?1, ?2, '…', 16) AS snip
-     FROM search_index WHERE search_index MATCH ?3 ORDER BY rank LIMIT ?4`,
+     FROM search_index WHERE search_index MATCH ?3 ${where.map((w) => `AND ${w}`).join(" ")} ORDER BY rank LIMIT ?4`,
   )
-    .bind(MARK_OPEN, MARK_CLOSE, match, CANDIDATES)
+    .bind(...binds)
     .all<{ kind: string; ref: string; parent: string; rank: number; title: string; snip: string }>()
-  const wanted = f.type?.length ? new Set(f.type) : null
-  const hits = raw.filter((h) => !wanted || wanted.has(kindType[h.kind]))
   if (!hits.length) return out
 
   // 2. Look up what each hit points at: its project, status, parents. One query per kind.
@@ -61,7 +68,6 @@ export async function search(env: Env, f: SearchFilter): Promise<SearchResults> 
     byIds(env, `${COMMENT} WHERE m.id IN (SELECT value FROM json_each(?1)) AND t.person = ?2`, idsOf("comment")),
   ])
 
-  const statusSet = f.status?.length ? new Set(f.status) : null
   for (const h of hits) {
     const type = kindType[h.kind]
     let hit: SearchHit | null = null
@@ -95,8 +101,6 @@ export async function search(env: Env, f: SearchFilter): Promise<SearchResults> 
         }
     }
     if (!hit) continue
-    if (f.project && hit.projectId !== f.project) continue
-    if (statusSet && (!hit.status || !statusSet.has(hit.status))) continue
     const group = hit.type === "project" ? out.projects : hit.type === "card" ? out.cards : out.feedback
     if (group.length < (f.limit ?? 8)) group.push(hit)
   }
