@@ -55,10 +55,6 @@ export function HomePage() {
   return (
     <div className="flex flex-col gap-8">
       <header className="flex flex-col gap-2">
-        <div className="flex items-center gap-2 md:hidden">
-          <Compass className="size-6" />
-          <span className="font-semibold tracking-tight">Norte</span>
-        </div>
         <h1 className="text-3xl font-semibold tracking-tight">{greeting()}</h1>
         <p className="text-muted-foreground">{status}</p>
       </header>

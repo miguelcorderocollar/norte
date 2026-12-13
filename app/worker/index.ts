@@ -1,6 +1,6 @@
 import { Hono, type Context, type Next } from "hono"
 import { getAuth } from "./auth"
-import { normalizeKind, type Answer, type FeedbackStatus, type Settings } from "@shared/model"
+import { SEARCH_TYPES, normalizeKind, type Answer, type FeedbackStatus, type SearchType, type Settings } from "@shared/model"
 import {
   addMyNote,
   requestMoreInfo,
@@ -38,6 +38,7 @@ import {
   saveSubscription,
   sendTest,
 } from "./notify"
+import { search } from "./search"
 import { seed } from "./seed"
 import { createToken, getSettings, listTokens, revokeToken, saveSettings, verifyToken } from "./settings"
 import { transcribe } from "./transcribe"
@@ -153,6 +154,19 @@ api.post("/cards/:id/more-info", async (c) => {
 api.post("/cards/:id/note", async (c) => {
   const { body } = await c.req.json<{ body: string }>()
   return c.json(await addMyNote(c.env, id(c), body))
+})
+
+api.get("/search", async (c) => {
+  const q = c.req.query()
+  return c.json(
+    await search(c.env, {
+      q: q.q ?? "",
+      type: list(q.type)?.filter((t): t is SearchType => (SEARCH_TYPES as readonly string[]).includes(t)),
+      project: q.project || undefined,
+      status: list(q.status),
+      limit: q.limit ? Math.min(Math.max(Number(q.limit) || 8, 1), 50) : undefined,
+    }),
+  )
 })
 
 api.get("/projects", async (c) => c.json(await listProjects(c.env)))

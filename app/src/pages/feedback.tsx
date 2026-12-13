@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react"
-import { Link, useNavigate, useParams } from "react-router"
-import { Add01Icon, ArrowLeft01Icon, ArrowRight01Icon, BubbleChatIcon, CheckmarkCircle02Icon, ViewIcon } from "@hugeicons/core-free-icons"
-import { FEEDBACK_STATUSES, FEEDBACK_STATUS_LABEL, type FeedbackItem, type FeedbackStatus } from "@shared/model"
+import { Link, useLocation, useNavigate, useParams } from "react-router"
+import { Add01Icon, ArrowLeft01Icon, ArrowRight01Icon, BubbleChatIcon, CheckmarkCircle02Icon, Search01Icon, ViewIcon } from "@hugeicons/core-free-icons"
+import { FEEDBACK_STATUSES, FEEDBACK_STATUS_LABEL, type FeedbackItem, type FeedbackStatus, type SearchHit } from "@shared/model"
 import { PageHeader } from "@/components/app-shell"
 import { Icon } from "@/components/icons"
+import { Marked } from "@/components/search"
 import { VoiceInput } from "@/components/voice-input"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -11,30 +12,72 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group"
 import { LinkChips } from "@/components/link-chips"
 import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@/components/ui/item"
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
-import { useFeedbackActions, useProjects, useThread, useThreads } from "@/lib/api"
+import { useFeedbackActions, useProjects, useSearch, useThread, useThreads } from "@/lib/api"
 import { ago } from "@/lib/time"
+import { useDebounced } from "@/lib/use-debounced"
 import { cn } from "@/lib/utils"
+
+/** Every word you typed appears somewhere in the text (case and accents ignored). */
+function matchesAll(text: string, query: string) {
+  const fold = (x: string) => x.toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "")
+  const hay = fold(text)
+  return fold(query)
+    .split(/\s+/)
+    .filter(Boolean)
+    .every((w) => hay.includes(w))
+}
+
+function FilterBox({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder: string }) {
+  return (
+    <InputGroup>
+      <InputGroupAddon>
+        <Icon icon={Search01Icon} />
+      </InputGroupAddon>
+      <InputGroupInput value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} aria-label={placeholder} enterKeyHint="search" autoComplete="off" />
+    </InputGroup>
+  )
+}
 
 export function FeedbackPage() {
   const { data, isLoading } = useThreads()
   const [show, setShow] = useState<"open" | "closed">("open")
-  const threads = (data ?? []).filter((t) => t.status === show)
+  const [filter, setFilter] = useState("")
+  const debounced = useDebounced(filter, 100)
+  const filtering = filter.trim().length > 0
+  // Titles filter at once from what's loaded; notes and comments come from the search index a moment later.
+  const found = useSearch(debounced, { type: ["feedback"], limit: 50 })
+  const inside = useMemo(() => {
+    const m = new Map<number, SearchHit>()
+    // While the next results load, the last ones stay, so rows don't flicker as you type.
+    if (filtering && found.data)
+      for (const h of found.data.feedback) if (h.threadId && h.kind !== "thread" && !m.has(h.threadId)) m.set(h.threadId, h)
+    return m
+  }, [filtering, found.data])
+  const threads = (data ?? []).filter((t) => (filtering ? matchesAll(`${t.title} ${t.description ?? ""} ${t.projectName ?? ""}`, filter) || inside.has(t.id) : t.status === show))
 
   return (
     <div className="flex flex-col gap-5">
       <PageHeader title="Feedback" description="Long-running notes for agents. They check, mark what they've seen and say what they addressed." action={<NewThread />} />
-      <Tabs value={show} onValueChange={(v) => setShow(v as "open" | "closed")}>
-        <TabsList>
-          <TabsTrigger value="open">Open</TabsTrigger>
-          <TabsTrigger value="closed">Closed</TabsTrigger>
-        </TabsList>
-      </Tabs>
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="min-w-48 flex-1">
+          <FilterBox value={filter} onChange={setFilter} placeholder="Filter threads and notes" />
+        </div>
+        {!filtering && (
+          <Tabs value={show} onValueChange={(v) => setShow(v as "open" | "closed")}>
+            <TabsList>
+              <TabsTrigger value="open">Open</TabsTrigger>
+              <TabsTrigger value="closed">Closed</TabsTrigger>
+            </TabsList>
+          </Tabs>
+        )}
+      </div>
       {isLoading ? (
         <Skeleton className="h-20 w-full rounded-2xl" />
       ) : threads.length ? (
@@ -59,6 +102,11 @@ export function FeedbackPage() {
                     .filter(Boolean)
                     .join(" · ")}
                 </ItemDescription>
+                {inside.get(t.id) && (
+                  <ItemDescription className="line-clamp-2">
+                    <Marked text={inside.get(t.id)!.snippet} />
+                  </ItemDescription>
+                )}
               </ItemContent>
               <ItemActions>
                 <Icon icon={ArrowRight01Icon} size={16} className="text-muted-foreground" />
@@ -69,10 +117,10 @@ export function FeedbackPage() {
       ) : (
         <Empty className="rounded-3xl border border-dashed">
           <EmptyHeader>
-            <EmptyTitle>{show === "open" ? "No open threads" : "Nothing closed yet"}</EmptyTitle>
-            <EmptyDescription>Start one for a week of notes on something you're using.</EmptyDescription>
+            <EmptyTitle>{filtering ? `Nothing matches “${filter.trim()}”` : show === "open" ? "No open threads" : "Nothing closed yet"}</EmptyTitle>
+            <EmptyDescription>{filtering ? "Try fewer or different words." : "Start one for a week of notes on something you're using."}</EmptyDescription>
           </EmptyHeader>
-          {show === "open" && (
+          {show === "open" && !filtering && (
             <EmptyContent>
               <NewThread />
             </EmptyContent>
@@ -166,6 +214,7 @@ export function ThreadPage() {
   const { data, isLoading } = useThread(id)
   const actions = useFeedbackActions()
   const [filter, setFilter] = useState<Filter>("all")
+  const [text, setText] = useState("")
 
   // What was new for me when I opened the thread stays highlighted for this visit,
   // even though we mark it seen straight away.
@@ -187,12 +236,22 @@ export function ThreadPage() {
     if (hasNew) seen(id)
   }, [hasNew, id, seen])
 
+  // Coming from search: scroll to the note or comment and flash it.
+  const { hash } = useLocation()
+  useEffect(() => {
+    if (!data || !hash) return
+    const el = document.getElementById(hash.slice(1))
+    if (!el) return
+    el.scrollIntoView({ block: "center" })
+    el.animate([{ outline: "2px solid var(--brand)", outlineOffset: "2px" }, { outline: "2px solid transparent", outlineOffset: "2px" }], { duration: 1800, easing: "ease-out" })
+  }, [data, hash])
+
   const items = useMemo(() => {
-    const all = data?.items ?? []
+    const all = (data?.items ?? []).filter((i) => !text.trim() || matchesAll(`${i.body} ${i.comments.map((c) => c.body).join(" ")}`, text))
     if (filter === "open") return all.filter((i) => i.status !== "addressed" && i.status !== "wont_do")
     if (filter === "done") return all.filter((i) => i.status === "addressed" || i.status === "wont_do")
     return all
-  }, [data, filter])
+  }, [data, filter, text])
 
   if (isLoading) return <Skeleton className="h-40 w-full rounded-3xl" />
   if (!data) return <p className="text-muted-foreground">Thread not found.</p>
@@ -241,19 +300,22 @@ export function ThreadPage() {
         />
       )}
 
-      <Tabs value={filter} onValueChange={(v) => setFilter(v as Filter)}>
-        <TabsList>
-          <TabsTrigger value="all">All</TabsTrigger>
-          <TabsTrigger value="open">Still open</TabsTrigger>
-          <TabsTrigger value="done">Done</TabsTrigger>
-        </TabsList>
-      </Tabs>
+      <div className="flex flex-col gap-3">
+        <FilterBox value={text} onChange={setText} placeholder="Filter notes and comments" />
+        <Tabs value={filter} onValueChange={(v) => setFilter(v as Filter)}>
+          <TabsList>
+            <TabsTrigger value="all">All</TabsTrigger>
+            <TabsTrigger value="open">Still open</TabsTrigger>
+            <TabsTrigger value="done">Done</TabsTrigger>
+          </TabsList>
+        </Tabs>
+      </div>
 
       <div className="flex flex-col gap-3">
         {[...items].reverse().map((item) => (
           <FeedbackItemView key={item.id} item={item} isNew={(k) => newForMe.current?.has(k) ?? false} />
         ))}
-        {!items.length && <p className="py-6 text-center text-sm text-muted-foreground">Nothing here.</p>}
+        {!items.length && <p className="py-6 text-center text-sm text-muted-foreground">{text.trim() ? `Nothing matches “${text.trim()}”.` : "Nothing here."}</p>}
       </div>
     </div>
   )
@@ -284,7 +346,7 @@ function FeedbackItemView({ item, isNew }: { item: FeedbackItem; isNew: (key: st
   const highlight = isNew(`i${item.id}`) || (item.author === "me" && !item.seenByAgentAt)
 
   return (
-    <article className={cn("flex flex-col gap-3 rounded-2xl border bg-card p-4", highlight && "border-brand/50 bg-brand-soft/40", done && "opacity-80")}>
+    <article id={`i${item.id}`} className={cn("flex scroll-mt-16 flex-col gap-3 rounded-2xl border bg-card p-4", highlight && "border-brand/50 bg-brand-soft/40", done && "opacity-80")}>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
         <span className="font-medium text-foreground">{item.author === "me" ? "You" : (item.authorName ?? "An agent")}</span>
         <span>{ago(item.createdAt)}</span>
@@ -299,7 +361,7 @@ function FeedbackItemView({ item, isNew }: { item: FeedbackItem; isNew: (key: st
             const fresh = isNew(`c${c.id}`)
             const unseen = c.author === "me" && !c.seenByAgentAt
             return (
-              <li key={c.id} className={cn("flex flex-col gap-0.5 rounded-lg px-2 py-1.5 text-sm", (fresh || unseen) && "bg-brand-soft/50")}>
+              <li key={c.id} id={`c${c.id}`} className={cn("flex scroll-mt-16 flex-col gap-0.5 rounded-lg px-2 py-1.5 text-sm", (fresh || unseen) && "bg-brand-soft/50")}>
                 <span className="flex items-center gap-2 text-xs text-muted-foreground">
                   <span className="font-medium text-foreground">{c.author === "me" ? "You" : (c.authorName ?? "An agent")}</span>
                   {ago(c.createdAt)}
