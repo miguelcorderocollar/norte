@@ -57,6 +57,7 @@ Miguel should be able to answer in seconds, on a phone, without opening links.
 | `kind` | `direction`, `architecture` (also how something is implemented), `design`, `review`, `ideas` or `only_you` (accounts, keys, money: things only Miguel can do). Old `code` and `practical` still work. |
 | `effort` | `tap` (seconds), `minute` (a short answer) or `think` (needs a calm moment). |
 | `blocking` | `true` only if work is actually stopped. It may interrupt him. |
+| `priority` | `high`, `normal` (default) or `low`. Orders his queue after blocking. High only when waiting has a real cost; low for nice-to-haves. Not the same as blocking. Change it with `update_card`. |
 | `type` | `question`, `offer` ("I could do X; want it?"), `approval` ("ready; OK?") or `task` (a to-do only Miguel can do, like "Test push on your phone"; he taps Done or Can't do, with an optional note, or snoozes it. Put the steps in `details`; `check` shows the outcome). |
 
 In choices, name who acts ("Miguel merges" / "Agent merges"), never "I" or "you". Link the issue that holds the long context; keep enough in `details` to decide on the phone.
@@ -116,5 +117,5 @@ Threads are Miguel's space: you reply and set statuses, but you don't add items 
 
 - No secrets, tokens or large code in cards or comments. Summarise and link.
 - Don't ask the same thing in chat and in Norte.
-- Don't set `blocking` to get faster answers.
+- Don't set `blocking` to get faster answers, and don't mark everything `high`.
 - Don't treat silence as a no. The default applies on the date.

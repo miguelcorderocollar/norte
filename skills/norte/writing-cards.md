@@ -12,7 +12,7 @@ Miguel reads cards on his phone, often hours later, with no memory of your sessi
 6. **Always give a default** (`default_action` + `default_in_days`). A real, safe plan that starts if nobody answers. Say what it is and when it applies.
 7. **Set `effort`** honestly: `tap` (seconds), `minute` (short answer), `think` (needs a calm moment).
 8. **Set `kind` and `type`.** Kind: `direction`, `architecture`, `design`, `review`, `ideas`, `only_you` (accounts, keys, money, DNS: things only Miguel can do). Type: `question` (pick or say), `offer` (extra work you could do), `approval` (ready, OK?), `task` (a to-do only he can do; put the steps in `details`).
-9. **`blocking: true` only if work is truly stopped.** It may interrupt him. Never use it to get a faster answer.
+9. **`blocking: true` only if work is truly stopped.** It may interrupt him. Never use it to get a faster answer. (`priority` is separate: see "Priority" below.)
 10. **Link the work** with `links` (issue, PR, preview). Links are extras: the card must be answerable without opening them.
 11. **No jargon, no secrets, no big code.** Short sentences. Spell out names he hasn't seen. Summarise and link.
 12. **Don't ask what is already answered.** Check `decisions` and `list_cards` first. If the code or docs answer it, or a cheap default exists, decide and note it.
@@ -115,6 +115,16 @@ After:
 > **choices** Use C · Use A · **pick** Use C
 > **details** A: 12k stars, tree-shakes, needs a polyfill. B: 4kb, unmaintained since 2024. C: used by the main app, needs a type wrapper.
 
+## Priority
+
+`priority` is `high`, `normal` (the default) or `low`. It orders Miguel's queue after `blocking`, and he can change it with one tap.
+
+- **Leave it at `normal`** unless there's a reason. Most cards are normal.
+- **`high`**: waiting has a real cost. A deadline, a release, or several agents waiting on the same answer. Not "I'd like this sooner".
+- **`low`**: nice to have. Ideas, offers, polish. Fine to sit for days.
+- **It is not `blocking`.** `blocking` means work is stopped and can interrupt him. A high card never does.
+- Change it later with `update_card` if things shift. `check`, `list_cards` and `get_card` show it, and he may have changed it.
+
 ## Stage and guidelines: when not to ask
 
 Check the project's stage first (`check` shows it, `projects` lists it).
@@ -142,4 +152,5 @@ The issue holds the long context. The card is where Miguel decides.
 - [ ] A pick and a default with a day count
 - [ ] `kind`, `type`, `effort` set
 - [ ] `blocking` is false unless work is stopped
+- [ ] `priority` is left at normal unless waiting has a real cost (high) or it's a nice-to-have (low)
 - [ ] Issue or PR linked; `details` enough to decide without it

@@ -1,6 +1,6 @@
 import { useRef } from "react"
 import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient, type QueryKey, type UseMutationResult } from "@tanstack/react-query"
-import type { Answer, Card, CardEvent, FeedbackItem, FeedbackStatus, FeedbackThread, HomeSummary, Project, ProjectStage, SearchResults, SearchType, Settings } from "@shared/model"
+import type { Answer, Card, CardEvent, FeedbackItem, FeedbackStatus, FeedbackThread, HomeSummary, Priority, Project, ProjectStage, SearchResults, SearchType, Settings } from "@shared/model"
 import { useNavigate } from "react-router"
 import { toast } from "@/components/ui/toast"
 import { clearDraft, setDraft, type Draft } from "./drafts"
@@ -49,6 +49,7 @@ export type CardQuery = {
   q?: string
   order?: "focus" | "recent" | "random"
   blocking?: boolean
+  priority?: string[]
   deferred?: boolean
   limit?: number
 }
@@ -62,6 +63,7 @@ export function qs(q: CardQuery) {
   if (q.q) p.set("q", q.q)
   if (q.order) p.set("order", q.order)
   if (q.blocking) p.set("blocking", "1")
+  if (q.priority?.length) p.set("priority", q.priority.join(","))
   if (q.deferred) p.set("deferred", "1")
   if (q.limit) p.set("limit", String(q.limit))
   return p.toString()
@@ -238,6 +240,7 @@ const cardKeys = (id: number): QueryKey[] => [["cards"], ["card", id], ["home"],
 /** Does a card still belong in a list that was fetched with these filters? Mirrors the server. */
 function belongs(card: Card, q: CardQuery) {
   if (q.status?.length && !q.status.includes(card.status)) return false
+  if (q.priority?.length && !q.priority.includes(card.priority)) return false
   if (!q.deferred && card.deferredUntil && card.deferredUntil > Date.now()) return false
   return true
 }
@@ -420,6 +423,13 @@ export function useCardActions() {
       (v) => ({ type: "more_info_requested", body: v.question.trim() }),
       (v) => ({ mode: "ask", text: v.question }),
       (v, text) => ({ ...v, question: text })
+    ),
+    priority: useCardMutation<{ id: number; priority: Priority }>(
+      "Couldn't change the priority",
+      "priority",
+      (v) => ({ priority: v.priority }),
+      (c, v) => ({ ...c, priority: v.priority }),
+      (v) => ({ type: "priority", body: `→ ${v.priority}` })
     ),
     note: useCardMutation<{ id: number; body: string; voice?: VoiceNote }>(
       "Your note didn't go through",
