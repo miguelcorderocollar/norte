@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Norte brand: three directions</title>
+<style>
+@font-face { font-family: "Archivo"; src: url(../fonts/archivo.woff2) format("woff2"); font-weight: 100 900; font-stretch: 62% 125%; }
+@font-face { font-family: "Fraunces"; src: url(../fonts/fraunces.woff2) format("woff2"); font-weight: 100 900; }
+@font-face { font-family: "Instrument Sans"; src: url(../fonts/instrument-sans.woff2) format("woff2"); font-weight: 400 700; font-stretch: 75% 100%; }
+@font-face { font-family: "Bricolage Grotesque"; src: url(../fonts/bricolage-grotesque.woff2) format("woff2"); font-weight: 200 800; }
+
+:root { color-scheme: light; --page: #f6f7f8; --ink: #1d2126; --soft: #5b636d; --rule: #d9dde2; }
+:root[data-theme="dark"] { color-scheme: dark; --page: #15181c; --ink: #e8ebee; --soft: #9aa3ad; --rule: #2c3138; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 16px/1.5 system-ui, sans-serif; }
+.page-head { max-width: 1180px; margin: 0 auto; padding: 40px 24px 8px; display: flex; gap: 24px; align-items: end; justify-content: space-between; flex-wrap: wrap; }
+.page-head h1 { margin: 0; font-size: 28px; line-height: 1.2; }
+.page-head p { margin: 6px 0 0; color: var(--soft); max-width: 60ch; }
+.toggle { font: inherit; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--rule); background: transparent; color: var(--ink); cursor: pointer; }
+.toggle:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+
+.dir { max-width: 1180px; margin: 0 auto; padding: 40px 24px 56px; border-top: 1px solid var(--rule); display: grid; grid-template-columns: minmax(0, 420px) minmax(0, 1fr); gap: 40px; }
+@media (max-width: 900px) { .dir { grid-template-columns: 1fr; } }
+.dir h2 { margin: 0; font-size: 22px; }
+.dir .idea { margin: 4px 0 24px; color: var(--soft); max-width: 46ch; }
+.lockup { display: flex; align-items: center; gap: 16px; padding: 28px; border-radius: 20px; }
+.lockup svg { width: 72px; height: 72px; flex: none; }
+.tiles { display: flex; gap: 16px; align-items: end; margin: 20px 0; flex-wrap: wrap; }
+.tile { display: flex; flex-direction: column; gap: 6px; align-items: center; font-size: 12px; color: var(--soft); }
+.appicon { width: 96px; height: 96px; border-radius: 22px; display: grid; place-items: center; }
+.appicon svg { width: 60%; height: 60%; }
+.fav { display: grid; place-items: center; border-radius: 4px; }
+.swatches { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin: 20px 0; }
+.sw { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--soft); }
+.sw i { display: block; height: 48px; border-radius: 10px; border: 1px solid var(--rule); }
+.specimen { padding: 20px 0 0; border-top: 1px solid var(--rule); }
+.specimen .big { font-size: 30px; line-height: 1.15; margin: 0 0 8px; }
+.specimen .body { margin: 0; max-width: 42ch; }
+.specimen .note { margin: 10px 0 0; font-size: 13px; color: var(--soft); }
+
+.screens { display: flex; gap: 24px; flex-wrap: wrap; align-items: start; }
+.phone { width: 300px; border-radius: 36px; padding: 10px; background: #0d0f12; }
+.screen { border-radius: 28px; overflow: hidden; height: 600px; display: flex; flex-direction: column; background: var(--bg); color: var(--text); font-family: var(--body); }
+.bar { display: flex; align-items: center; gap: 8px; padding: 18px 18px 10px; }
+.bar svg { width: 26px; height: 26px; }
+.bar .word { font-family: var(--display); font-size: 21px; }
+.bar .count { margin-left: auto; font-size: 13px; color: var(--muted); }
+.feed { flex: 1; padding: 6px 14px; display: flex; flex-direction: column; gap: 10px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; }
+.meta { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+.chip { padding: 2px 8px; border-radius: 999px; background: var(--chip); color: var(--on-chip); font-weight: 600; }
+.q { font-family: var(--display); font-size: 19px; line-height: 1.25; margin: 0 0 6px; font-weight: var(--qw); }
+.why { font-size: 13px; color: var(--muted); margin: 0 0 12px; line-height: 1.4; }
+.choices { display: flex; flex-direction: column; gap: 6px; }
+.btn { font: 600 14px/1 var(--body); padding: 12px; border-radius: calc(var(--radius) - 4px); border: 1px solid var(--line); background: transparent; color: var(--text); text-align: left; }
+.btn.primary { background: var(--accent); color: var(--on-accent); border-color: transparent; }
+.default { font-size: 12px; color: var(--muted); margin-top: 10px; }
+.mini { display: flex; gap: 10px; align-items: center; font-size: 14px; }
+.mini .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); flex: none; }
+.mini span:last-child { margin-left: auto; color: var(--muted); font-size: 12px; }
+.nav { display: flex; justify-content: space-around; padding: 12px 8px 16px; border-top: 1px solid var(--line); font-size: 11px; color: var(--muted); }
+.nav b { color: var(--text); }
+
+.social-wrap { width: 480px; height: 252px; overflow: hidden; border-radius: 12px; border: 1px solid var(--rule); }
+.social { width: 1200px; height: 630px; transform: scale(.4); transform-origin: 0 0; padding: 88px 96px; display: flex; flex-direction: column; justify-content: space-between; background: var(--bg); color: var(--text); font-family: var(--body); }
+.social .top { display: flex; align-items: center; gap: 28px; }
+.social .top svg { width: 120px; height: 120px; }
+.social .top .word { font-family: var(--display); font-size: 120px; line-height: 1; }
+.social p { margin: 0; font-family: var(--display); font-size: 64px; line-height: 1.1; max-width: 16ch; font-weight: var(--qw); }
+.social small { font-size: 28px; color: var(--muted); }
+.caption { font-size: 13px; color: var(--soft); margin: 8px 0 0; }
+</style>
+</head>
+<body>
+<header class="page-head">
+  <div>
+    <h1>Norte: three directions</h1>
+    <p>Each one starts from a different idea of "north". Pick one, or a mix (for example A's mark with C's colour). The chosen one gets measured contrast, final SVGs and icons in the next step.</p>
+  </div>
+  <button class="toggle" id="toggle" type="button">Page: light</button>
+</header>
+<main id="dirs"></main>
+
+<script>
+const marks = {
+  // A: compass needle in a ring. North half in the signal colour.
+  chart: (c) => `<svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="27" fill="none" stroke="${c.ring}" stroke-width="4"/><path d="M32 7 41 32H23Z" fill="${c.north}"/><path d="M23 32h18L32 57Z" fill="${c.south}"/></svg>`,
+  // B: four-point star, the north ray longer.
+  star: (c) => `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M32 3Q35 33 52 37Q35 40 32 59Q29 40 12 37Q29 33 32 3Z" fill="${c.north}"/></svg>`,
+  // C: a painted trail blaze that turns north, two stripes.
+  blaze: (c) => `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M8 50H34Q44 50 44 40V8" fill="none" stroke="${c.north}" stroke-width="9" stroke-linecap="round"/><path d="M8 36H24Q30 36 30 30V8" fill="none" stroke="${c.south}" stroke-width="9" stroke-linecap="round"/></svg>`,
+};
+
+const dirs = [
+  {
+    key: "A", name: "Chart", idea: "Nautical charts and the compass. Precise, calm, a little technical. The red half of the needle is the only loud thing.",
+    mark: "chart", display: "Archivo", displayStyle: "font-stretch:125%;font-weight:800;letter-spacing:-.01em", qw: 650, radius: "14px",
+    body: "Archivo", note: "Archivo (OFL). Expanded 800 for the wordmark, normal width 400 to 650 for everything else.",
+    word: "NORTE",
+    palette: [["Chart ink", "#16243f"], ["North red", "#d42a3c"], ["Sounding", "#7fa6c2"], ["Fog", "#c9d4dc"], ["Chart paper", "#edf1f3"]],
+    light: { bg: "#edf1f3", surface: "#ffffff", text: "#16243f", muted: "#52607a", line: "#d3dbe2", accent: "#16243f", onAccent: "#ffffff", chip: "#dde6ee", onChip: "#16243f", ring: "#16243f", north: "#d42a3c", south: "#16243f" },
+    dark: { bg: "#0e1829", surface: "#16243f", text: "#e9eef3", muted: "#9fb0c4", line: "#26375a", accent: "#e9eef3", onAccent: "#0e1829", chip: "#22355a", onChip: "#d9e4f0", ring: "#e9eef3", north: "#f0505f", south: "#e9eef3" },
+    icon: { bg: "#16243f", ring: "#edf1f3", north: "#f0505f", south: "#edf1f3" },
+  },
+  {
+    key: "B", name: "Polaris", idea: "The north star: the thing you look up at to find your way, at night, without fuss. Soft serif, deep indigo, one warm star.",
+    mark: "star", display: "Fraunces", displayStyle: "font-weight:600;font-variation-settings:'SOFT' 100,'WONK' 0,'opsz' 96;letter-spacing:-.02em", qw: 560, radius: "20px",
+    body: "Instrument Sans", note: "Fraunces (OFL), soft and set large, for the wordmark and questions. Instrument Sans (OFL) for everything else.",
+    word: "norte",
+    palette: [["Midnight", "#1c1b4d"], ["Star", "#f2c94c"], ["Dusk", "#6a66a3"], ["Dawn", "#dcd7f7"], ["Snow", "#f8f7fc"]],
+    light: { bg: "#f8f7fc", surface: "#ffffff", text: "#1c1b4d", muted: "#5d5a8c", line: "#e2dff2", accent: "#1c1b4d", onAccent: "#f8f7fc", chip: "#ebe8fa", onChip: "#2f2c6b", ring: "", north: "#e0a91a", south: "" },
+    dark: { bg: "#14133a", surface: "#1f1e52", text: "#f3f1fb", muted: "#aeaad6", line: "#2f2d68", accent: "#f2c94c", onAccent: "#14133a", chip: "#2c2a63", onChip: "#e6e2ff", ring: "", north: "#f2c94c", south: "" },
+    icon: { bg: "#1c1b4d", north: "#f2c94c" },
+  },
+  {
+    key: "C", name: "Waymark", idea: "The painted stripes on rocks and trees that keep hikers on the trail: you only notice them when you need them. Outdoors, friendly, keeps your orange.",
+    mark: "blaze", display: "Bricolage Grotesque", displayStyle: "font-weight:800;letter-spacing:-.03em", qw: 700, radius: "16px",
+    body: "Bricolage Grotesque", note: "Bricolage Grotesque (OFL) for everything: 800 for the wordmark, 700 for questions, 400 to 600 for the rest.",
+    word: "norte",
+    palette: [["Blaze", "#ff5b1f"], ["Pine", "#173a2a"], ["Lichen", "#b9c7a0"], ["Granite", "#5e655f"], ["Rock", "#eef0ec"]],
+    light: { bg: "#eef0ec", surface: "#ffffff", text: "#173a2a", muted: "#556158", line: "#d9ded6", accent: "#173a2a", onAccent: "#ffffff", chip: "#ffe3d6", onChip: "#9a2f05", ring: "", north: "#ff5b1f", south: "#173a2a" },
+    dark: { bg: "#0f231a", surface: "#173a2a", text: "#eef0ec", muted: "#a9b8ac", line: "#24503b", accent: "#ff6b33", onAccent: "#0f231a", chip: "#3b2a1f", onChip: "#ffb999", ring: "", north: "#ff6b33", south: "#eef0ec" },
+    icon: { bg: "#173a2a", north: "#ff6b33", south: "#eef0ec" },
+  },
+];
+
+function vars(d, m) {
+  const c = d[m];
+  return `--bg:${c.bg};--surface:${c.surface};--text:${c.text};--muted:${c.muted};--line:${c.line};--accent:${c.accent};--on-accent:${c.onAccent};--chip:${c.chip};--on-chip:${c.onChip};--display:'${d.display}';--body:'${d.body}';--qw:${d.qw};--radius:${d.radius}`;
+}
+
+function phone(d, m) {
+  const c = d[m];
+  return `<div><div class="phone"><div class="screen" style="${vars(d, m)}">
+    <div class="bar">${marks[d.mark](c)}<span class="word" style="${d.displayStyle}">${d.word}</span><span class="count">3 waiting</span></div>
+    <div class="feed">
+      <div class="card">
+        <div class="meta"><span class="chip">Decision</span><span>norte</span></div>
+        <p class="q">Which kinds should cards have?</p>
+        <p class="why">Seven today. "Practical" and "admin" overlap, so you pick the wrong one half the time.</p>
+        <div class="choices">
+          <button class="btn primary">Go with mine: merge into admin</button>
+          <button class="btn">Keep all seven</button>
+          <button class="btn">Something else…</button>
+        </div>
+        <div class="default">Goes with mine in 23 h if you don't answer</div>
+      </div>
+      <div class="card mini"><i class="dot"></i><span>Deploy the sign-in fix?</span><span>2 h</span></div>
+      <div class="card mini"><i class="dot"></i><span>Feedback: first impressions</span><span>new</span></div>
+    </div>
+    <div class="nav"><b>Home</b><span>Focus</span><span>Browse</span><span>Feedback</span></div>
+  </div></div><p class="caption">App, ${m}</p></div>`;
+}
+
+function section(d) {
+  const L = d.light;
+  return `<section class="dir" id="dir-${d.key}">
+    <div>
+      <h2>${d.key}. ${d.name}</h2>
+      <p class="idea">${d.idea}</p>
+      <div class="lockup" style="background:${L.bg};color:${L.text};border:1px solid ${L.line}">${marks[d.mark](L)}<span style="font-family:'${d.display}';font-size:56px;line-height:1;${d.displayStyle}">${d.word}</span></div>
+      <div class="lockup" style="margin-top:12px;background:${d.dark.bg};color:${d.dark.text}">${marks[d.mark](d.dark)}<span style="font-family:'${d.display}';font-size:56px;line-height:1;${d.displayStyle}">${d.word}</span></div>
+      <div class="tiles">
+        <div class="tile"><div class="appicon" style="background:${d.icon.bg}">${marks[d.mark](d.icon)}</div>App icon</div>
+        <div class="tile"><div class="fav" style="width:32px;height:32px;background:${d.icon.bg}"><div style="width:24px;height:24px">${marks[d.mark](d.icon)}</div></div>32 px</div>
+        <div class="tile"><div class="fav" style="width:16px;height:16px;background:${d.icon.bg};border-radius:3px"><div style="width:13px;height:13px">${marks[d.mark](d.icon)}</div></div>16 px</div>
+      </div>
+      <div class="swatches">${d.palette.map(([n, h]) => `<div class="sw"><i style="background:${h}"></i>${n}<br>${h}</div>`).join("")}</div>
+      <div class="specimen" style="font-family:'${d.body}'">
+        <p class="big" style="font-family:'${d.display}';font-weight:${d.qw}">¿Seguimos con siete tipos?</p>
+        <p class="body">Sí, pero renombra «práctica» a «admin». Answer in a tap, or say it out loud and Norte types it for you.</p>
+        <p class="note">${d.note}</p>
+      </div>
+    </div>
+    <div>
+      <div class="screens">${phone(d, "light")}${phone(d, "dark")}</div>
+      <div style="margin-top:24px">
+        <div class="social-wrap"><div class="social" style="${vars(d, "light")}">
+          <div class="top">${marks[d.mark](L)}<span class="word" style="${d.displayStyle}">${d.word}</span></div>
+          <p>Agents get lost. This is the direction.</p>
+          <small>Your agents' questions, answered from your phone.</small>
+        </div></div>
+        <p class="caption">Social card, 1200 × 630, shown at 40%</p>
+      </div>
+    </div>
+  </section>`;
+}
+
+document.getElementById("dirs").innerHTML = dirs.map(section).join("");
+const root = document.documentElement, btn = document.getElementById("toggle");
+function setTheme(t) { root.dataset.theme = t; btn.textContent = `Page: ${t}`; }
+setTheme(new URLSearchParams(location.search).get("theme") === "dark" ? "dark" : "light");
+btn.onclick = () => setTheme(root.dataset.theme === "dark" ? "light" : "dark");
+</script>
+</body>
+</html>
