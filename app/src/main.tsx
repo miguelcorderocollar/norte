@@ -1,7 +1,8 @@
 import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 import { BrowserRouter, Route, Routes } from "react-router"
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { QueryClient } from "@tanstack/react-query"
+import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client"
 
 import "./index.css"
 import { AppShell } from "@/components/app-shell"
@@ -27,6 +28,7 @@ import {
   ThreadRoute,
 } from "@/lib/lazy-routes"
 import { ApiError, useMe } from "@/lib/api"
+import { OFFLINE_GC_TIME, persistOptions, registerOfflineMutations } from "@/lib/offline"
 
 /** Everything behind sign-in. Local dev stays open, so the API answers /me even when signed out. */
 function Gate({ children }: { children: React.ReactNode }) {
@@ -39,17 +41,18 @@ function Gate({ children }: { children: React.ReactNode }) {
 
 const queryClient = new QueryClient({
   defaultOptions: {
-    queries: { staleTime: 10_000, refetchOnWindowFocus: true, retry: 1 },
+    queries: { staleTime: 10_000, refetchOnWindowFocus: true, retry: 1, gcTime: OFFLINE_GC_TIME },
   },
 })
 
+registerOfflineMutations(queryClient)
 registerServiceWorker()
 prefetchRoutes()
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <ThemeProvider>
-      <QueryClientProvider client={queryClient}>
+      <PersistQueryClientProvider client={queryClient} persistOptions={persistOptions} onSuccess={() => queryClient.resumePausedMutations()}>
         <TooltipProvider>
           <Toaster>
             <BrowserRouter>
@@ -80,7 +83,7 @@ createRoot(document.getElementById("root")!).render(
             </BrowserRouter>
           </Toaster>
         </TooltipProvider>
-      </QueryClientProvider>
+      </PersistQueryClientProvider>
     </ThemeProvider>
   </StrictMode>
 )

@@ -9,6 +9,7 @@ import { useSearchDialog } from "./search"
 import { Feel } from "./feel"
 import { QuickFeedback } from "./quick-feedback"
 import { MoveFeedback } from "./move-feedback"
+import { OfflineChip } from "./offline-chip"
 
 const NAV = [
   { to: "/", label: "Home", icon: Home01Icon, end: true },
@@ -78,6 +79,7 @@ export function AppShell() {
       <QuickFeedback aboveTabBar={!focus} />
       <Feel />
       <MoveFeedback />
+      <OfflineChip />
 
       {/* Phone tab bar: icons only; the place you are sits in a wider pill (docs/brand.md). */}
       {!focus && (
