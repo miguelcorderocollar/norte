@@ -41,6 +41,16 @@ cloudflared tunnel --url http://localhost:5173    # prints https://<random>.tryc
 
 Open that URL on the Android phone in Chrome, then **Add to Home screen**, then Settings → **Notify this device**. The tunnel URL changes every time, and anyone with it can open the app while it runs, because dev mode has no login. Use it for short tests only.
 
+## Sharing into Norte
+
+**Android:** with Norte installed as an app (Add to Home screen), it shows in the share sheet. Share text or a link from any app and Norte opens the quick-note sheet with it filled in. Edit it if you like, tap **File it**, and an AI routes it to a project. Images aren't supported yet; they come with attachments (#91). This runs on `share_target` in `public/manifest.webmanifest` (a GET to `/share` with `title`, `text` and `url`). If you're signed out you sign in first and land back on the share. You may need to reinstall the app once for Android to pick up the new manifest.
+
+**iPhone:** Safari has no share targets, so use an Apple Shortcut:
+1. Shortcuts → **+** → name it "Send to Norte". Open its settings and turn on **Show in Share Sheet**; set it to accept URLs and Text.
+2. Add **URL Encode** (Encode) on *Shortcut Input*.
+3. Add **Open URLs** with `https://norte.mcc-apps.workers.dev/share?text=` followed by the **Encoded Text** variable.
+4. Share from any app, then pick "Send to Norte". Norte opens with the note ready. (Untested here; no iPhone.)
+
 ## Deploying to Cloudflare
 
 **Live:** https://norte.mcc-apps.workers.dev. The account's workers.dev subdomain is `mcc-apps` (changeable in the dashboard).

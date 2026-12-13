@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { toast } from "@/components/ui/toast"
 import { useVoiceNote } from "@/lib/voice"
-import { transcribeNote } from "@/lib/voice-note"
+import { transcribeNote, type VoiceNote } from "@/lib/voice-note"
 import { useQuickFeedback } from "@/lib/quick-feedback"
 import { cn } from "@/lib/utils"
 import { Icon } from "./icons"
@@ -72,24 +72,51 @@ export function QuickFeedback({ aboveTabBar }: { aboveTabBar: boolean }) {
         )}
       </div>
 
-      <Dialog open={typing} onOpenChange={setTyping}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Feedback</DialogTitle>
-            <DialogDescription>Norte files it in the right project. You can move it after.</DialogDescription>
-          </DialogHeader>
-          <VoiceInput
-            autoFocus
-            rows={4}
-            placeholder="What did you notice, like or want changed?"
-            submitLabel="File it"
-            onSubmit={(text, _via, v) => {
-              setTyping(false)
-              send(v ? { voice: v } : { text })
-            }}
-          />
-        </DialogContent>
-      </Dialog>
+      <TypedNoteDialog open={typing} onOpenChange={setTyping} onSend={send} />
     </>
+  )
+}
+
+/** The typed quick note: a sheet with a box and one send button. `initialText` pre-fills it (Share into Norte). */
+export function TypedNoteDialog({
+  open,
+  onOpenChange,
+  onSend,
+  initialText,
+  title = "Feedback",
+  description = "Norte files it in the right project. You can move it after.",
+  placeholder = "What did you notice, like or want changed?",
+  children,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  onSend: (input: { text: string } | { voice: VoiceNote }) => void
+  initialText?: string
+  title?: string
+  description?: string
+  placeholder?: string
+  children?: React.ReactNode
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>{description}</DialogDescription>
+        </DialogHeader>
+        {children}
+        <VoiceInput
+          autoFocus
+          rows={initialText ? 6 : 4}
+          seed={initialText ? { n: 1, text: initialText } : undefined}
+          placeholder={placeholder}
+          submitLabel="File it"
+          onSubmit={(text, _via, v) => {
+            onOpenChange(false)
+            onSend(v ? { voice: v } : { text })
+          }}
+        />
+      </DialogContent>
+    </Dialog>
   )
 }

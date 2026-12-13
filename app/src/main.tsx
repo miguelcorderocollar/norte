@@ -13,6 +13,7 @@ import { registerServiceWorker } from "@/lib/push"
 import { CardPage } from "@/pages/card"
 import { FocusPage } from "@/pages/focus"
 import { HomePage } from "@/pages/home"
+import { SharePage } from "@/pages/share"
 import { SignInPage } from "@/pages/signin"
 import {
   BrowseRoute,
@@ -58,6 +59,7 @@ createRoot(document.getElementById("root")!).render(
                   <Routes>
                     <Route element={<AppShell />}>
                       <Route index element={<HomePage />} />
+                      <Route path="share" element={<SharePage />} />
                       <Route path="focus" element={<FocusPage />} />
                       <Route path="call" element={<CallRoute />} />
                       <Route
