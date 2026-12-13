@@ -575,12 +575,13 @@ export async function homeSummary(env: Env): Promise<HomeSummary> {
 /** Cards past their "if no answer" date fall back to the agent's default. Nothing is deleted. */
 export async function expireDefaults(env: Env) {
   const t = now()
-  const { results } = await env.DB.prepare(`SELECT id FROM cards WHERE status = 'waiting' AND default_at <= ?`).bind(t).all()
-  for (const r of results) {
-    await env.DB.prepare(`UPDATE cards SET status = 'defaulted', delivered_at = NULL, updated_at = ? WHERE id = ?`)
-      .bind(t, r.id)
-      .run()
-    await addEvent(env, r.id as number, "norte", "defaulted", "No answer by the date, so the agent's default applies.")
-  }
-  return results.length
+  // One batch (a single transaction): log the events first, while the cards still match, then flip them.
+  const [, update] = await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO card_events (card_id, at, actor, actor_name, type, body)
+       SELECT id, ?, 'norte', NULL, 'defaulted', ? FROM cards WHERE status = 'waiting' AND default_at <= ?`,
+    ).bind(t, "No answer by the date, so the agent's default applies.", t),
+    env.DB.prepare(`UPDATE cards SET status = 'defaulted', delivered_at = NULL, updated_at = ? WHERE status = 'waiting' AND default_at <= ?`).bind(t, t),
+  ])
+  return update.meta.changes ?? 0
 }

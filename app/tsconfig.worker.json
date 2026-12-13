@@ -16,5 +16,6 @@
     "noFallthroughCasesInSwitch": true,
     "paths": { "@shared/*": ["./shared/*"] }
   },
-  "include": ["worker", "shared"]
+  "include": ["worker", "shared"],
+  "exclude": ["worker/**/*.test.ts"]
 }

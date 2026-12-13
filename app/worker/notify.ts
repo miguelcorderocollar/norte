@@ -27,6 +27,7 @@ async function pushAll(env: Env, urgent: boolean) {
   if (!pushConfigured(env)) return { sent: 0, reason: "VAPID keys not configured" }
   const { results } = await env.DB.prepare(`SELECT id, endpoint FROM push_subscriptions WHERE person = ?`).bind(PERSON).all()
   let sent = 0
+  const gone: number[] = []
   for (const s of results) {
     const endpoint = s.endpoint as string
     try {
@@ -41,12 +42,15 @@ async function pushAll(env: Env, urgent: boolean) {
         },
       })
       if (res.status === 404 || res.status === 410) {
-        await env.DB.prepare(`DELETE FROM push_subscriptions WHERE id = ?`).bind(s.id).run()
+        gone.push(s.id as number)
       } else if (res.ok) sent++
       else console.warn("push failed", res.status, await res.text())
     } catch (e) {
       console.warn("push error", e)
     }
+  }
+  if (gone.length) {
+    await env.DB.prepare(`DELETE FROM push_subscriptions WHERE id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(gone)).run()
   }
   return { sent }
 }
@@ -56,16 +60,14 @@ async function recordAndPush(
   n: { kind: string; slot?: string; title: string; body: string; url?: string; cardIds: number[] },
   urgent = false,
 ) {
-  await env.DB.prepare(
-    `INSERT INTO notifications (person, at, kind, slot, title, body, url, card_ids) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-  )
-    .bind(PERSON, now(), n.kind, n.slot ?? null, n.title, n.body, n.url ?? "/", JSON.stringify(n.cardIds))
-    .run()
-  if (n.cardIds.length) {
-    await env.DB.prepare(`UPDATE cards SET notified_at = ? WHERE id IN (${n.cardIds.map(() => "?").join(",")})`)
-      .bind(now(), ...n.cardIds)
-      .run()
-  }
+  // One batch. card ids go in as one JSON parameter: D1 allows only 100 bound parameters per query.
+  const ids = JSON.stringify(n.cardIds)
+  await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO notifications (person, at, kind, slot, title, body, url, card_ids) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).bind(PERSON, now(), n.kind, n.slot ?? null, n.title, n.body, n.url ?? "/", ids),
+    env.DB.prepare(`UPDATE cards SET notified_at = ? WHERE id IN (SELECT value FROM json_each(?))`).bind(now(), ids),
+  ])
   return pushAll(env, urgent)
 }
 

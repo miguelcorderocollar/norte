@@ -1,13 +1,17 @@
 import { HugeiconsIcon, type HugeiconsIconProps } from "@hugeicons/react"
 import {
   CheckListIcon,
+  CheckmarkSquare02Icon,
+  GiftIcon,
+  HelpCircleIcon,
+  Shield01Icon,
   Idea01Icon,
   Layers01Icon,
   PaintBoardIcon,
   Target02Icon,
   Wrench01Icon,
 } from "@hugeicons/core-free-icons"
-import type { Kind } from "@shared/model"
+import type { CardType, Kind } from "@shared/model"
 
 export function Icon(props: HugeiconsIconProps) {
   return <HugeiconsIcon strokeWidth={1.8} {...props} />
@@ -20,6 +24,13 @@ export const KIND_ICON: Record<Kind, HugeiconsIconProps["icon"]> = {
   review: CheckListIcon,
   ideas: Idea01Icon,
   only_you: Wrench01Icon,
+}
+
+export const TYPE_ICON: Record<CardType, HugeiconsIconProps["icon"]> = {
+  question: HelpCircleIcon,
+  offer: GiftIcon,
+  approval: Shield01Icon,
+  task: CheckmarkSquare02Icon,
 }
 
 /** Norte's mark: a compass needle pointing north. */

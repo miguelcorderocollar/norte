@@ -25,32 +25,26 @@ export function greeting(d = new Date()) {
   return "Good evening"
 }
 
-/** Snooze presets for "Not now". */
-export function snoozeOptions(now = new Date()) {
+/** The two one-tap snoozes: tomorrow 9:00 and next Monday 9:00, local time. */
+export function snoozeQuick(now = new Date()) {
   const at = (d: Date, h: number) => {
     const x = new Date(d)
     x.setHours(h, 0, 0, 0)
     return x
   }
-  const tonight = at(now, 19)
-  const tomorrow = at(new Date(now.getTime() + 86_400_000), 9)
-  const saturday = (() => {
-    const x = at(now, 10)
-    const add = (6 - x.getDay() + 7) % 7 || 7
-    x.setDate(x.getDate() + add)
-    return x
-  })()
-  const nextWeek = (() => {
-    const x = at(now, 9)
-    const add = (1 - x.getDay() + 7) % 7 || 7
-    x.setDate(x.getDate() + add)
-    return x
-  })()
-  const opts = [
-    { label: "Tonight", until: tonight.getTime() },
-    { label: "Tomorrow morning", until: tomorrow.getTime() },
-    { label: "This weekend", until: saturday.getTime() },
-    { label: "Next week", until: nextWeek.getTime() },
+  const tomorrow = at(now, 9)
+  tomorrow.setDate(tomorrow.getDate() + 1)
+  const monday = at(now, 9)
+  monday.setDate(monday.getDate() + ((1 - monday.getDay() + 7) % 7 || 7))
+  return [
+    { label: "Tomorrow", until: tomorrow.getTime() },
+    { label: "Next week", until: monday.getTime() },
   ]
-  return opts.filter((o) => o.until > now.getTime() + 30 * 60_000)
+}
+
+/** Value for a datetime-local input. */
+export function toLocalInput(ms: number) {
+  const d = new Date(ms)
+  const p = (n: number) => String(n).padStart(2, "0")
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`
 }
