@@ -1,6 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
 import { actorWarning, taskChoicesWarning } from "./choices"
-import { STAGE_TEXT, stageWarning } from "./stage"
+import { STAGE_TEXT, autonomyText, stageWarning } from "./stage"
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js"
 import { CfWorkerJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/cfworker"
 import { z } from "zod"
@@ -71,7 +71,7 @@ const INSTRUCTIONS = `Norte is where things that need Miguel wait for him. He an
 - Feedback threads hold Miguel's longer feedback. Read them with \`feedback_read\`, mark what you've seen, reply, and set statuses as you address items. When an item leads to an issue or PR, pass \`link\` to \`feedback_status\` (in_progress when you start, addressed when it ships) so Miguel sees where it went. Threads are Miguel's space: agents don't add items there; to ask him something, use \`ask\`.
 - Cards are questions, offers, approvals or tasks. A task is a to-do only Miguel can do ("Test push on your phone"): he taps Done or Can't do (with an optional note) or snoozes it. Read the outcome with \`check\` like any answer.
 - In choices, name who acts ("Miguel merges" / "Agent merges"), never "I" or "you": he reads them out of context.
-- Follow the project's stage and guidelines. \`check\` shows them once, and \`projects\` lists them. Building: decide anything easy to change later yourself. Live: ask before user-facing changes, data migrations and anything risky. Cards are for money, secrets, data, taste and hard-to-undo choices.
+- Follow the project's stage, guidelines and "agents may" toggles. \`check\` shows them once, and \`projects\` lists them. A toggle that is off means ask with a card first. Building: decide anything easy to change later yourself. Live: ask before user-facing changes, data migrations and anything risky. Cards are for money, secrets, data, taste and hard-to-undo choices.
 - Don't put secrets or large code in cards. Summarise and link.`
 
 /** Status words for agents: STATUS_LABEL is written for Miguel ("Waiting on you"). */
@@ -257,10 +257,12 @@ If Miguel already declined or answered something similar, you get that back inst
         case "created": {
           const project = await getProject(env, r.card.projectId)
           stage = project?.stage
-          ctx.waitUntil(notifyOnAsk(env, r.card, !!project?.interrupt).then(() => undefined))
+          if (!project?.muted) ctx.waitUntil(notifyOnAsk(env, r.card, !!project?.interrupt).then(() => undefined))
           msg = `Card #${r.card.id} is waiting for Miguel. Carry on: don't wait. Note the ID in your plan. If nobody answers by ${fmtDate(r.card.defaultAt)}, the default applies: ${r.card.defaultAction}`
           break
         }
+        case "archived":
+          return text(`Project "${r.project.id}" is archived, so no card was created. Carry on with your default. If it should be open again, tell Miguel in chat: only he can restore it in Norte.`)
         case "merged":
           msg = `A similar card is already waiting: #${r.card.id} "${r.card.ask}". Your ask was added to it. Carry on.`
           break
@@ -555,7 +557,7 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
     "projects",
     {
       title: "List projects",
-      description: "Projects in Norte with how much is waiting, their stage (building or live) and guidelines. Follow them.",
+      description: "Projects in Norte with how much is waiting, their stage (building or live), what agents may do without asking (merge, deploy, production data, spending) and guidelines. Follow them. Archived projects are not listed.",
       inputSchema: {},
       annotations: { readOnlyHint: true },
     },
@@ -566,7 +568,7 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
           ? ps
               .map(
                 (p) =>
-                  `${p.id} — ${p.name} [${p.stage}]: ${p.waiting} waiting, ${p.answered} answered${p.repoUrl ? ` · ${p.repoUrl}` : ""}\n  ${STAGE_TEXT[p.stage]}${p.guidelines ? `\n  Guidelines: ${p.guidelines.replace(/\n/g, "\n  ")}` : ""}`,
+                  `${p.id} — ${p.name} [${p.stage}${p.muted ? ", muted" : ""}]: ${p.waiting} waiting, ${p.answered} answered${p.repoUrl ? ` · ${p.repoUrl}` : ""}\n  ${STAGE_TEXT[p.stage]}\n  ${autonomyText(p)}${p.defaultWaitDays ? `\n  Cards default after ${p.defaultWaitDays} day(s) unless you set default_in_days.` : ""}${p.guidelines ? `\n  Guidelines: ${p.guidelines.replace(/\n/g, "\n  ")}` : ""}`,
               )
               .join("\n")
           : "No projects yet. They're created by `ask`.",
