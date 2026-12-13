@@ -54,7 +54,7 @@ export * from "./links"
 import type { Link } from "./links"
 export type ReplyTo = { branch?: string; thread?: string; session?: string; plan?: string }
 export type AskedBy = { host?: string; machine?: string; agent?: string }
-export type Answer = { choice?: string; text?: string; via: "tap" | "text" | "voice" }
+export type Answer = { choice?: string; text?: string; via: "tap" | "text" | "voice" | "call" }
 /** Miguel asks for more context; the agent answers with add_context. */
 export type Followup = { q: string; a?: string; askedAt: number; answeredAt?: number; by?: string; via?: "text" | "voice" }
 
@@ -179,6 +179,10 @@ export type Settings = {
   projectBudget: number
   transcriptionModel: string
   transcriptionLanguage: string // "" = auto
+  /** Voice calls (#15). */
+  voiceEnabled: boolean
+  voiceName: string
+  voiceDailyMinutes: number
   /** After you handle a card, go straight to the next waiting one. */
   autoAdvance: boolean
   /** The one-time "we moved you on" explanation has been shown. */
@@ -196,6 +200,9 @@ export const DEFAULT_SETTINGS: Settings = {
   projectBudget: 5,
   transcriptionModel: "openai/whisper-large-v3-turbo",
   transcriptionLanguage: "",
+  voiceEnabled: true,
+  voiceName: "marin",
+  voiceDailyMinutes: 30,
   autoAdvance: true,
   autoAdvanceNoticeSeen: false,
 }
@@ -225,4 +232,39 @@ export function softCount(n: number) {
   if (n <= 3) return "a couple waiting"
   if (n <= 7) return "a few waiting"
   return "plenty waiting"
+}
+
+// ---------- search ----------
+
+export const SEARCH_TYPES = ["project", "card", "feedback"] as const
+export type SearchType = (typeof SEARCH_TYPES)[number]
+/** Wrap each matched word in titles and snippets. Split on these to highlight. */
+export const MARK_OPEN = "\u0002"
+export const MARK_CLOSE = "\u0003"
+
+export type SearchHit = {
+  type: SearchType
+  /** What matched: a feedback hit is a thread, one of its items, or a comment on an item. */
+  kind: "project" | "card" | "thread" | "item" | "comment"
+  /** Project slug, card id, thread id, item id or comment id, by `kind`. */
+  id: string | number
+  /** Card ask, project name or thread title. Matched words are wrapped in MARK_OPEN/MARK_CLOSE. */
+  title: string
+  /** A short stretch of text around the match, marked the same way. */
+  snippet: string
+  projectId: string | null
+  projectName: string | null
+  /** Card status, thread status (open/closed) or feedback item status. Projects have none. */
+  status: string | null
+  threadId: number | null
+  itemId: number | null
+  updatedAt: number
+}
+
+export type SearchResults = {
+  q: string
+  /** Best matches first within each group. */
+  projects: SearchHit[]
+  cards: SearchHit[]
+  feedback: SearchHit[]
 }

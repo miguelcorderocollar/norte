@@ -1,6 +1,6 @@
 import { Hono, type Context, type Next } from "hono"
 import { getAuth } from "./auth"
-import { normalizeKind, type Answer, type FeedbackStatus, type Settings } from "@shared/model"
+import { SEARCH_TYPES, normalizeKind, type Answer, type FeedbackStatus, type SearchType, type Settings } from "@shared/model"
 import {
   addMyNote,
   requestMoreInfo,
@@ -38,9 +38,11 @@ import {
   saveSubscription,
   sendTest,
 } from "./notify"
-import { seed } from "./seed"
+import { search } from "./search"
+import { seed, seedCalls } from "./seed"
 import { createToken, getSettings, listTokens, revokeToken, saveSettings, verifyToken } from "./settings"
 import { transcribe } from "./transcribe"
+import { createVoiceSession, endVoiceCall, listVoiceCalls, recordVoiceAction, voiceUsage } from "./voice"
 
 type App = { Bindings: Env }
 const app = new Hono<App>()
@@ -98,6 +100,7 @@ api.get("/me", async (c) => {
     dev: isDev(c.env),
     push: { configured: pushConfigured(c.env), publicKey: c.env.VAPID_PUBLIC_KEY ?? null, devices: await countSubscriptions(c.env) },
     transcription: !!c.env.OPENROUTER_API_KEY,
+    voiceCalls: !!c.env.OPENAI_API_KEY,
   })
 })
 
@@ -153,6 +156,19 @@ api.post("/cards/:id/note", async (c) => {
   return c.json(await addMyNote(c.env, id(c), body))
 })
 
+api.get("/search", async (c) => {
+  const q = c.req.query()
+  return c.json(
+    await search(c.env, {
+      q: q.q ?? "",
+      type: list(q.type)?.filter((t): t is SearchType => (SEARCH_TYPES as readonly string[]).includes(t)),
+      project: q.project || undefined,
+      status: list(q.status),
+      limit: q.limit ? Math.min(Math.max(Number(q.limit) || 8, 1), 50) : undefined,
+    }),
+  )
+})
+
 api.get("/projects", async (c) => c.json(await listProjects(c.env)))
 api.get("/projects/:pid", async (c) => {
   const p = await getProject(c.env, c.req.param("pid"))
@@ -196,6 +212,22 @@ api.post("/feedback/items/:id/comments", async (c) => {
   return c.json({ ok: true })
 })
 
+// Voice calls (#15). The phone gets a short-lived secret; the OpenAI key stays here.
+api.post("/voice/session", async (c) => {
+  const r = await createVoiceSession(c.env)
+  return c.json(r.body, r.status as 200, { "Cache-Control": "no-store" })
+})
+api.get("/voice/usage", async (c) => c.json(await voiceUsage(c.env)))
+api.get("/voice/calls", async (c) => c.json(await listVoiceCalls(c.env, { limit: Number(c.req.query("limit")) || undefined, project: c.req.query("project") || undefined })))
+api.post("/voice/calls/:id/actions", async (c) => {
+  const r = await recordVoiceAction(c.env, id(c), await c.req.json())
+  return "error" in r ? c.json({ error: r.error }, r.status) : c.json({ ok: true })
+})
+api.post("/voice/calls/:id/end", async (c) => {
+  const call = await endVoiceCall(c.env, id(c), await c.req.json())
+  return call ? c.json(call) : c.json({ error: "Not found or already ended." }, 404)
+})
+
 api.get("/settings", async (c) => c.json(await getSettings(c.env)))
 api.patch("/settings", async (c) => c.json(await saveSettings(c.env, await c.req.json<Partial<Settings>>())))
 
@@ -233,6 +265,8 @@ api.post("/transcribe", async (c) => {
 // Development helpers: run the scheduler now, or load example cards.
 api.post("/dev/tick", async (c) => (isDev(c.env) ? c.json(await runScheduler(c.env)) : c.json({ error: "dev only" }, 403)))
 api.post("/dev/seed", async (c) => (isDev(c.env) ? c.json(await seed(c.env, c.req.query("reset") === "1")) : c.json({ error: "dev only" }, 403)))
+
+api.post("/dev/seed-calls", async (c) => (isDev(c.env) ? c.json(await seedCalls(c.env)) : c.json({ error: "dev only" }, 403)))
 
 app.route("/api", api)
 app.notFound((c) => c.json({ error: "Not found" }, 404))
