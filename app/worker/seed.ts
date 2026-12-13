@@ -123,6 +123,15 @@ export async function seed(env: Env, reset = false) {
       effort: "tap",
     },
     {
+      type: "task",
+      ask: "Test push on your phone",
+      why: "Turn on notifications in Settings and tell me whether the test notification arrives.",
+      choices: ["Done", "Can't do"],
+      defaultAction: "Leave push as untested and keep going.",
+      kind: "only_you",
+      effort: "minute",
+    },
+    {
       type: "approval",
       ask: "Transcription with openai/whisper-large-v3-turbo through OpenRouter: OK?",
       why: "About $0.0002 a minute, good at Spanish and English. You can change it in Settings.",
