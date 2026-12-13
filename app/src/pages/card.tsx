@@ -1,0 +1,86 @@
+import { useNavigate, useParams } from "react-router"
+import { ArrowLeft01Icon } from "@hugeicons/core-free-icons"
+import { CardView } from "@/components/card-view"
+import { Icon } from "@/components/icons"
+import { VoiceInput } from "@/components/voice-input"
+import { Button } from "@/components/ui/button"
+import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
+import { Separator } from "@/components/ui/separator"
+import { Skeleton } from "@/components/ui/skeleton"
+import { useCard, useCardActions } from "@/lib/api"
+import { ago } from "@/lib/time"
+
+const EVENT_LABEL: Record<string, string> = {
+  asked: "asked",
+  merged: "asked something similar",
+  updated: "updated the card",
+  note: "added a note",
+  answered: "answered",
+  reopened: "changed the answer",
+  declined: "declined",
+  deferred: "snoozed it",
+  defaulted: "applied the default",
+  delivered: "saw the outcome",
+  picked_up: "acted on it",
+  withdrawn: "withdrew it",
+  more_info_requested: "asked for more context",
+  context_added: "added context",
+}
+
+export function CardPage() {
+  const id = Number(useParams().id)
+  const navigate = useNavigate()
+  const { data, isLoading } = useCard(id)
+  const actions = useCardActions()
+
+  return (
+    <div className="flex flex-col gap-6">
+      <Button variant="ghost" size="sm" className="-ml-2 self-start" onClick={() => (history.length > 1 ? navigate(-1) : navigate("/browse"))}>
+        <Icon icon={ArrowLeft01Icon} data-icon="inline-start" />
+        Back
+      </Button>
+
+      {isLoading ? (
+        <div className="flex flex-col gap-3">
+          <Skeleton className="h-4 w-40" />
+          <Skeleton className="h-8 w-full" />
+          <Skeleton className="h-16 w-full" />
+        </div>
+      ) : !data ? (
+        <Empty>
+          <EmptyHeader>
+            <EmptyTitle>Card not found</EmptyTitle>
+          </EmptyHeader>
+        </Empty>
+      ) : (
+        <>
+          <CardView card={data.card} />
+          <Separator />
+          <section className="flex flex-col gap-3">
+            <h3 className="text-sm font-medium text-muted-foreground">History</h3>
+            <ol className="flex flex-col gap-3">
+              {data.events.map((e) => (
+                <li key={e.id} className="flex flex-col gap-0.5 text-sm">
+                  <span>
+                    <span className="font-medium">{e.actor === "me" ? "You" : e.actor === "norte" ? "Norte" : (e.actorName ?? "An agent")}</span>{" "}
+                    <span className="text-muted-foreground">
+                      {EVENT_LABEL[e.type] ?? e.type} · {ago(e.at)}
+                    </span>
+                  </span>
+                  {e.body && e.type !== "deferred" && <span className="whitespace-pre-wrap text-muted-foreground">{e.body}</span>}
+                </li>
+              ))}
+            </ol>
+            <VoiceInput
+              placeholder="Add a note for the agents (doesn't answer the card)"
+              submitLabel="Add note"
+              rows={1}
+              busy={actions.note.isPending}
+              onSubmit={(body) => actions.note.mutateAsync({ id: data.card.id, body })}
+            />
+          </section>
+        </>
+      )}
+    </div>
+  )
+}

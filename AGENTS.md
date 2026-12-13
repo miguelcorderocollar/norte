@@ -1,0 +1,53 @@
+# Working on Norte
+
+Norte is a phone-first place where agents' questions wait for Miguel and his answers get back to the work. Start with [docs/DECISIONS.md](docs/DECISIONS.md) for what's decided and built, and [docs/RUNNING.md](docs/RUNNING.md) for how to run and deploy it.
+
+## Layout
+
+- `app/`: the whole product. React + Vite front end in `app/src`, Cloudflare Worker (Hono, D1, MCP) in `app/worker`, shared types in `app/shared`, migrations in `app/migrations` (they apply themselves, in name order).
+- `skills/norte/`: the agent skill. Installed copies live in `~/.agents/skills/norte`; re-run `scripts/install-agent-setup.sh` after changing it.
+- `docs/`: decisions, architecture, assumptions, running notes. `docs/brand.md` once branding lands.
+
+## Commands (from `app/`)
+
+```bash
+npm run dev          # http://localhost:5173, local D1, dev mode (no sign-in)
+npm run seed         # sample data; add ?reset=1 via curl to wipe first
+npm run typecheck    # front end; worker: npx tsc -p tsconfig.worker.json --noEmit
+npm run build        # the gate before any PR
+```
+
+## Fast, always
+
+Norte must feel instant. Every action (answer, add, comment, status change) updates the screen at once with an optimistic update and syncs in the background; on failure, roll back and say what happened. No spinners for actions under normal conditions. A one- or two-second wait after a tap is a bug.
+
+UI is shadcn on Base UI (`render`, not `asChild`), hugeicons, Tailwind 4 tokens. Use semantic tokens, never raw colours. Check pages at phone width (390px) in light and dark before calling UI work done. Aim for the polish of apps like Linear or Things, not a plain component demo.
+
+## Dogfooding: we use Norte to build Norte
+
+Agents on this repo use Norte through its MCP server (`norte`) and the `norte` skill: ask Miguel through cards instead of stopping, check for answers at coordination points, and add to feedback threads.
+
+While you use it, notice what would make the MCP or the app better for an agent.
+
+- **Small things: just do them.** A clearer tool description, a missing field, a better error, an extra filter, a sharper `check` summary. Open an issue, make the change in a PR, and mention it in the PR. No need to ask first.
+- **Bigger things: suggest them.** A new feature, a new concept, a change to how Miguel answers, anything that changes what he sees or costs money. Create a Norte card (type `offer`, kind `ideas` or `direction`) with your recommendation, and an issue labelled `idea`. Build it once he says yes.
+
+Using Norte through the MCP (asking, checking, answering, feedback) is normal use. Deploying, changing secrets or writing to the production database by hand is not: those need Miguel's yes for that action (a Norte card is a fine way to ask).
+
+## GitHub is the source of truth for work
+
+- **Issues** for every piece of work, idea and bug, labelled by type (`type:feature`, `type:chore`, `type:research`, `bug`), area (`area:*`) and state (`needs-triage`, `ready-for-agent`, `ready-for-human`, `idea`).
+- **Project board:** "Norte Roadmap" (Todo, In Progress, Done). Add every issue to it and keep the status current.
+- **One issue = one branch = one PR.** Branch names: `<type>/<issue#>-<slug>`, for example `feat/12-tracker-links`. PR bodies say what changed, how it was checked (one evidence row per acceptance criterion), and `Closes #n` only when every criterion is proven (otherwise `Refs #n`).
+- **Don't merge a PR you wrote.** A fresh reviewer (never the author) reviews it; Miguel or the coordinator merges.
+- **Link the work.** Cards and feedback items that lead to an issue or PR should link to it (see the tracker-links issue). Keep the link model provider-agnostic: GitHub now, Linear possible later.
+
+Parallel work with subagents follows Miguel's agent-coordination skill (`~/dev/personal-skills/plugins/agent-workflows/skills/agent-coordination/SKILL.md`): one coordinator, worktrees per ticket, at most three in flight, review then gate then merge by SHA.
+
+## Rules
+
+- Never commit `app/.dev.vars` or print secrets. Secrets go in Cloudflare (`cf workers secrets`) and `.dev.vars` only.
+- Never put Miguel's email or personal details in the repo, issues or external requests. Never name his employer.
+- Ask before installing software on Miguel's machine (npm packages inside `app/` for the feature you're building are fine).
+- Kill only processes you started, by PID. Never `pkill` by a broad name.
+- Write docs, issues and UI copy in plain, short sentences.

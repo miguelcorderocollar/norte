@@ -1,0 +1,202 @@
+import type { FeedbackComment, FeedbackItem, FeedbackStatus, FeedbackThread } from "@shared/model"
+import { mergeLinks, normalizeLinks, type Link } from "@shared/links"
+import { upsertProject } from "./cards"
+import { PERSON, type Env } from "./env"
+import { now, parseJson } from "./util"
+
+type Row = Record<string, unknown>
+
+const THREAD_SELECT = `SELECT t.*, p.name AS project_name,
+  (SELECT COUNT(*) FROM feedback_items i WHERE i.thread_id = t.id) AS item_count,
+  (SELECT COUNT(*) FROM feedback_items i WHERE i.thread_id = t.id AND i.author = 'me' AND i.seen_by_agent_at IS NULL)
+    + (SELECT COUNT(*) FROM feedback_comments m JOIN feedback_items i ON i.id = m.item_id WHERE i.thread_id = t.id AND m.author = 'me' AND m.seen_by_agent_at IS NULL) AS unseen_by_agent,
+  (SELECT COUNT(*) FROM feedback_items i WHERE i.thread_id = t.id AND i.author = 'agent' AND i.seen_by_me_at IS NULL)
+    + (SELECT COUNT(*) FROM feedback_comments m JOIN feedback_items i ON i.id = m.item_id WHERE i.thread_id = t.id AND m.author = 'agent' AND m.seen_by_me_at IS NULL) AS unseen_by_me
+  FROM feedback_threads t LEFT JOIN projects p ON p.id = t.project_id`
+
+function rowToThread(r: Row): FeedbackThread {
+  return {
+    id: r.id as number,
+    projectId: (r.project_id as string) ?? null,
+    projectName: (r.project_name as string) ?? null,
+    title: r.title as string,
+    description: (r.description as string) ?? null,
+    status: r.status as FeedbackThread["status"],
+    createdAt: r.created_at as number,
+    updatedAt: r.updated_at as number,
+    itemCount: (r.item_count as number) ?? 0,
+    unseenByAgent: (r.unseen_by_agent as number) ?? 0,
+    unseenByMe: (r.unseen_by_me as number) ?? 0,
+  }
+}
+
+export async function listThreads(env: Env, opts: { projectId?: string; status?: string } = {}) {
+  const where = [`t.person = ?`]
+  const binds: unknown[] = [PERSON]
+  if (opts.projectId) {
+    where.push(`t.project_id = ?`)
+    binds.push(opts.projectId)
+  }
+  if (opts.status) {
+    where.push(`t.status = ?`)
+    binds.push(opts.status)
+  }
+  const { results } = await env.DB.prepare(`${THREAD_SELECT} WHERE ${where.join(" AND ")} ORDER BY t.status = 'closed', t.updated_at DESC`)
+    .bind(...binds)
+    .all()
+  return results.map(rowToThread)
+}
+
+export async function getThread(env: Env, id: number) {
+  const r = await env.DB.prepare(`${THREAD_SELECT} WHERE t.id = ? AND t.person = ?`).bind(id, PERSON).first()
+  if (!r) return null
+  const thread = rowToThread(r)
+  const { results: items } = await env.DB.prepare(`SELECT * FROM feedback_items WHERE thread_id = ? ORDER BY created_at, id`)
+    .bind(id)
+    .all()
+  const { results: comments } = await env.DB.prepare(
+    `SELECT m.* FROM feedback_comments m JOIN feedback_items i ON i.id = m.item_id WHERE i.thread_id = ? ORDER BY m.created_at, m.id`,
+  )
+    .bind(id)
+    .all()
+  const byItem = new Map<number, FeedbackComment[]>()
+  for (const m of comments) {
+    const c: FeedbackComment = {
+      id: m.id as number,
+      itemId: m.item_id as number,
+      author: m.author as "me" | "agent",
+      authorName: (m.author_name as string) ?? null,
+      body: m.body as string,
+      seenByAgentAt: (m.seen_by_agent_at as number) ?? null,
+      seenByMeAt: (m.seen_by_me_at as number) ?? null,
+      createdAt: m.created_at as number,
+    }
+    byItem.set(c.itemId, [...(byItem.get(c.itemId) ?? []), c])
+  }
+  const list: FeedbackItem[] = items.map((i) => ({
+    id: i.id as number,
+    threadId: i.thread_id as number,
+    author: i.author as "me" | "agent",
+    authorName: (i.author_name as string) ?? null,
+    body: i.body as string,
+    status: i.status as FeedbackStatus,
+    seenByAgentAt: (i.seen_by_agent_at as number) ?? null,
+    seenByMeAt: (i.seen_by_me_at as number) ?? null,
+    createdAt: i.created_at as number,
+    updatedAt: i.updated_at as number,
+    comments: byItem.get(i.id as number) ?? [],
+    links: normalizeLinks(parseJson<unknown>(i.links, [])),
+  }))
+  return { thread, items: list }
+}
+
+export async function createThread(
+  env: Env,
+  input: { title: string; description?: string; project?: string },
+) {
+  const t = now()
+  const projectId = input.project ? (await upsertProject(env, { project: input.project })).id : null
+  const res = await env.DB.prepare(
+    `INSERT INTO feedback_threads (person, project_id, title, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
+  )
+    .bind(PERSON, projectId, input.title.trim(), input.description?.trim() || null, t, t)
+    .run()
+  return (await getThread(env, res.meta.last_row_id as number))!
+}
+
+export async function updateThread(env: Env, id: number, patch: { title?: string; description?: string; status?: "open" | "closed" }) {
+  const cur = await getThread(env, id)
+  if (!cur) return null
+  await env.DB.prepare(`UPDATE feedback_threads SET title = ?, description = ?, status = ?, updated_at = ? WHERE id = ?`)
+    .bind(patch.title ?? cur.thread.title, patch.description ?? cur.thread.description, patch.status ?? cur.thread.status, now(), id)
+    .run()
+  return getThread(env, id)
+}
+
+async function touchThread(env: Env, id: number) {
+  await env.DB.prepare(`UPDATE feedback_threads SET updated_at = ? WHERE id = ?`).bind(now(), id).run()
+}
+
+export async function addItem(env: Env, threadId: number, body: string, author: "me" | "agent", authorName?: string) {
+  const t = now()
+  const res = await env.DB.prepare(
+    `INSERT INTO feedback_items (thread_id, author, author_name, body, status, seen_by_agent_at, seen_by_me_at, created_at, updated_at)
+     VALUES (?, ?, ?, ?, 'new', ?, ?, ?, ?)`,
+  )
+    .bind(threadId, author, authorName ?? null, body.trim(), author === "agent" ? t : null, author === "me" ? t : null, t, t)
+    .run()
+  await touchThread(env, threadId)
+  return res.meta.last_row_id as number
+}
+
+/** Add one link to a feedback item without touching its text or status. Returns false if the item doesn't exist. */
+export async function addItemLink(env: Env, itemId: number, link: Link) {
+  const row = await env.DB.prepare(`SELECT links, thread_id FROM feedback_items WHERE id = ?`).bind(itemId).first<{ links: string; thread_id: number }>()
+  if (!row) return false
+  const links = mergeLinks(normalizeLinks(parseJson<unknown>(row.links, [])), [link])
+  await env.DB.prepare(`UPDATE feedback_items SET links = ?, updated_at = ? WHERE id = ?`).bind(JSON.stringify(links), now(), itemId).run()
+  await touchThread(env, row.thread_id)
+  return true
+}
+
+export async function editItem(env: Env, itemId: number, body: string) {
+  await env.DB.prepare(`UPDATE feedback_items SET body = ?, seen_by_agent_at = NULL, updated_at = ? WHERE id = ? AND author = 'me'`)
+    .bind(body.trim(), now(), itemId)
+    .run()
+}
+
+export async function addComment(env: Env, itemId: number, body: string, author: "me" | "agent", authorName?: string) {
+  const t = now()
+  await env.DB.prepare(
+    `INSERT INTO feedback_comments (item_id, author, author_name, body, seen_by_agent_at, seen_by_me_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+  )
+    .bind(itemId, author, authorName ?? null, body.trim(), author === "agent" ? t : null, author === "me" ? t : null, t)
+    .run()
+  const item = await env.DB.prepare(`SELECT thread_id FROM feedback_items WHERE id = ?`).bind(itemId).first<{ thread_id: number }>()
+  await env.DB.prepare(`UPDATE feedback_items SET updated_at = ? WHERE id = ?`).bind(t, itemId).run()
+  if (item) await touchThread(env, item.thread_id)
+}
+
+/** Agent changes an item's status. The note becomes a comment, so Miguel sees it highlighted. */
+export async function setItemStatus(env: Env, itemId: number, status: FeedbackStatus, by: "me" | "agent", note?: string, authorName?: string) {
+  await env.DB.prepare(`UPDATE feedback_items SET status = ?, updated_at = ? WHERE id = ?`).bind(status, now(), itemId).run()
+  if (by === "agent") {
+    await addComment(env, itemId, `Status → ${status.replace("_", " ")}${note ? `: ${note}` : ""}`, "agent", authorName)
+  } else if (note) {
+    await addComment(env, itemId, note, "me")
+  }
+}
+
+/** Agent marks Miguel's items and comments as seen. Items move from "new" to "seen". */
+export async function markSeenByAgent(env: Env, threadId: number, itemIds?: number[]) {
+  const t = now()
+  const filter = itemIds?.length ? `AND id IN (${itemIds.map(() => "?").join(",")})` : ""
+  await env.DB.prepare(
+    `UPDATE feedback_items SET seen_by_agent_at = ?, status = CASE WHEN status = 'new' THEN 'seen' ELSE status END WHERE thread_id = ? AND author = 'me' AND seen_by_agent_at IS NULL ${filter}`,
+  )
+    .bind(t, threadId, ...(itemIds ?? []))
+    .run()
+  const itemFilter = itemIds?.length ? `AND item_id IN (${itemIds.map(() => "?").join(",")})` : ""
+  await env.DB.prepare(
+    `UPDATE feedback_comments SET seen_by_agent_at = ? WHERE author = 'me' AND seen_by_agent_at IS NULL AND item_id IN (SELECT id FROM feedback_items WHERE thread_id = ?) ${itemFilter}`,
+  )
+    .bind(t, threadId, ...(itemIds ?? []))
+    .run()
+}
+
+export async function markSeenByMe(env: Env, threadId: number) {
+  const t = now()
+  await env.DB.prepare(`UPDATE feedback_items SET seen_by_me_at = ? WHERE thread_id = ? AND author = 'agent' AND seen_by_me_at IS NULL`)
+    .bind(t, threadId)
+    .run()
+  await env.DB.prepare(
+    `UPDATE feedback_comments SET seen_by_me_at = ? WHERE author = 'agent' AND seen_by_me_at IS NULL AND item_id IN (SELECT id FROM feedback_items WHERE thread_id = ?)`,
+  )
+    .bind(t, threadId)
+    .run()
+}
+
+export async function feedbackPendingForAgent(env: Env, projectId?: string) {
+  const threads = await listThreads(env, { projectId, status: "open" })
+  return threads.filter((t) => t.unseenByAgent > 0)
+}

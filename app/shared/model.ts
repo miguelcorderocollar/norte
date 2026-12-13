@@ -1,0 +1,220 @@
+// Shared between the Worker (API + MCP) and the web app.
+
+export const KINDS = [
+  { id: "direction", label: "Direction", hint: "What to build, scope, priorities" },
+  { id: "architecture", label: "Architecture", hint: "Structure, data, tech choices, how something is implemented" },
+  { id: "design", label: "Design & UI", hint: "Look, feel, flows, words" },
+  { id: "review", label: "Review", hint: "Check something that's done" },
+  { id: "ideas", label: "Ideas", hint: "Open-ended, possibilities, offers" },
+  { id: "only_you", label: "Only you", hint: "Accounts, keys, money: only Miguel can do it" },
+] as const
+export type Kind = (typeof KINDS)[number]["id"]
+export const KIND_IDS = KINDS.map((k) => k.id) as [Kind, ...Kind[]]
+
+/** Old kind names that older skills and agents may still send. */
+export const KIND_ALIASES: Record<string, Kind> = { code: "architecture", practical: "only_you" }
+/** Map an old or current kind name to a current one. Unknown values pass through. */
+export function normalizeKind(kind: string): string {
+  return KIND_ALIASES[kind] ?? kind
+}
+
+export const EFFORTS = [
+  { id: "tap", label: "A tap", hint: "Seconds" },
+  { id: "minute", label: "A minute", hint: "A short answer" },
+  { id: "think", label: "Real thinking", hint: "Needs a calm moment" },
+] as const
+export type Effort = (typeof EFFORTS)[number]["id"]
+export const EFFORT_IDS = EFFORTS.map((e) => e.id) as [Effort, ...Effort[]]
+
+export const CARD_TYPES = ["question", "offer", "approval"] as const
+export type CardType = (typeof CARD_TYPES)[number]
+
+export const CARD_STATUSES = [
+  "waiting",
+  "needs_info",
+  "answered",
+  "picked_up",
+  "declined",
+  "defaulted",
+  "withdrawn",
+] as const
+export type CardStatus = (typeof CARD_STATUSES)[number]
+
+export const STATUS_LABEL: Record<CardStatus, string> = {
+  waiting: "Waiting on you",
+  needs_info: "You asked for more context",
+  answered: "Answered",
+  picked_up: "Picked up",
+  declined: "Declined",
+  defaulted: "Went with default",
+  withdrawn: "Withdrawn",
+}
+
+export * from "./links"
+import type { Link } from "./links"
+export type ReplyTo = { branch?: string; thread?: string; session?: string; plan?: string }
+export type AskedBy = { host?: string; machine?: string; agent?: string }
+export type Answer = { choice?: string; text?: string; via: "tap" | "text" | "voice" }
+/** Miguel asks for more context; the agent answers with add_context. */
+export type Followup = { q: string; a?: string; askedAt: number; answeredAt?: number; by?: string; via?: "text" | "voice" }
+
+export type Card = {
+  id: number
+  projectId: string
+  projectName: string
+  type: CardType
+  ask: string
+  why: string
+  /** Second level of context, shown on demand. */
+  details: string | null
+  followups: Followup[]
+  choices: string[]
+  recommended: string | null
+  defaultAction: string
+  defaultAt: number
+  replyTo: ReplyTo
+  links: Link[]
+  kind: Kind
+  effort: Effort
+  blocking: boolean
+  askedBy: AskedBy
+  status: CardStatus
+  deferredUntil: number | null
+  answer: Answer | null
+  answeredAt: number | null
+  declineReason: string | null
+  pickedUpAt: number | null
+  pickedUpBy: string | null
+  pickupNote: string | null
+  createdAt: number
+  updatedAt: number
+}
+
+export type CardEvent = {
+  id: number
+  cardId: number
+  at: number
+  actor: "me" | "agent" | "norte"
+  actorName: string | null
+  type: string
+  body: string | null
+}
+
+export type Project = {
+  id: string
+  name: string
+  description: string | null
+  repoUrl: string | null
+  interrupt: boolean
+  budget: number | null
+  createdAt: number
+  lastActivityAt: number
+  waiting: number
+  answered: number
+  total: number
+}
+
+export const FEEDBACK_STATUSES = ["new", "seen", "in_progress", "addressed", "wont_do"] as const
+export type FeedbackStatus = (typeof FEEDBACK_STATUSES)[number]
+export const FEEDBACK_STATUS_LABEL: Record<FeedbackStatus, string> = {
+  new: "New",
+  seen: "Seen",
+  in_progress: "In progress",
+  addressed: "Addressed",
+  wont_do: "Won't do",
+}
+
+export type FeedbackComment = {
+  id: number
+  itemId: number
+  author: "me" | "agent"
+  authorName: string | null
+  body: string
+  seenByAgentAt: number | null
+  seenByMeAt: number | null
+  createdAt: number
+}
+
+export type FeedbackItem = {
+  id: number
+  threadId: number
+  author: "me" | "agent"
+  authorName: string | null
+  body: string
+  status: FeedbackStatus
+  seenByAgentAt: number | null
+  seenByMeAt: number | null
+  createdAt: number
+  updatedAt: number
+  comments: FeedbackComment[]
+  links: Link[]
+}
+
+export type FeedbackThread = {
+  id: number
+  projectId: string | null
+  projectName: string | null
+  title: string
+  description: string | null
+  status: "open" | "closed"
+  createdAt: number
+  updatedAt: number
+  itemCount: number
+  unseenByAgent: number // items + comments from me an agent hasn't seen
+  unseenByMe: number // agent replies/status changes I haven't seen
+}
+
+export type TimeWindow = { start: string; end: string; days: number[] } // "18:00", 0 = Sunday
+
+export type Settings = {
+  timezone: string
+  notifyMode: "digest" | "hourly" | "every" | "off"
+  digestTimes: string[]
+  windows: TimeWindow[] // empty = any time (outside quiet hours)
+  quietHours: { start: string; end: string } | null
+  interruptBlocking: boolean
+  defaultExpiryDays: number
+  projectBudget: number
+  transcriptionModel: string
+  transcriptionLanguage: string // "" = auto
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  timezone: "Europe/Madrid",
+  notifyMode: "digest",
+  digestTimes: ["09:00", "19:00"],
+  windows: [],
+  quietHours: { start: "23:00", end: "08:00" },
+  interruptBlocking: true,
+  defaultExpiryDays: 7,
+  projectBudget: 5,
+  transcriptionModel: "openai/whisper-large-v3-turbo",
+  transcriptionLanguage: "",
+}
+
+export type HomeSummary = {
+  waiting: number
+  quick: number
+  blocking: number
+  answeredNotPickedUp: number
+  projects: { id: string; name: string; waiting: number; lastActivityAt: number }[]
+  kinds: { kind: Kind; waiting: number }[]
+  feedbackUnseenByMe: number
+  recentlyPickedUp: { id: number; ask: string; projectName: string; pickupNote: string | null; at: number }[]
+}
+
+export function kindLabel(kind: string) {
+  return KINDS.find((k) => k.id === kind)?.label ?? kind
+}
+export function effortLabel(effort: string) {
+  return EFFORTS.find((e) => e.id === effort)?.label ?? effort
+}
+
+/** Words for a count, so the app never shows a number going up. */
+export function softCount(n: number) {
+  if (n <= 0) return "nothing waiting"
+  if (n === 1) return "one waiting"
+  if (n <= 3) return "a couple waiting"
+  if (n <= 7) return "a few waiting"
+  return "plenty waiting"
+}

@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 810" width="420" height="810" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+  <title>Norte: components</title>
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#334155"/>
+    </marker>
+    <marker id="arrO" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#c2410c"/>
+    </marker>
+  </defs>
+  <rect width="420" height="810" fill="#ffffff"/>
+
+  <text x="16" y="32" font-size="20" font-weight="700" fill="#0f172a">Norte — components</text>
+  <text x="16" y="52" font-size="13" fill="#64748b">Agents ask. Norte keeps it. The phone answers.</text>
+
+  <!-- Agents -->
+  <rect x="16" y="68" width="388" height="156" rx="12" fill="#eef2f7" stroke="#94a3b8"/>
+  <text x="28" y="90" font-size="12" font-weight="700" fill="#334155" letter-spacing="1">WHERE AGENTS RUN</text>
+  <rect x="28" y="102" width="176" height="110" rx="8" fill="#ffffff" stroke="#94a3b8"/>
+  <text x="40" y="124" font-size="15" font-weight="700" fill="#0f172a">Laptop</text>
+  <text x="40" y="142" font-size="12" fill="#64748b">often asleep</text>
+  <text x="40" y="164" font-size="13" fill="#0f172a">Claude Code · Codex</text>
+  <text x="40" y="182" font-size="13" fill="#0f172a">OpenCode · T3 Code</text>
+  <text x="40" y="202" font-size="12" fill="#c2410c">+ Norte skill &amp; hook</text>
+  <rect x="216" y="102" width="176" height="110" rx="8" fill="#ffffff" stroke="#94a3b8"/>
+  <text x="228" y="124" font-size="15" font-weight="700" fill="#0f172a">Always-on box</text>
+  <text x="228" y="142" font-size="12" fill="#64748b">server or VM</text>
+  <text x="228" y="164" font-size="13" fill="#0f172a">T3 Code · long jobs</text>
+  <text x="228" y="182" font-size="13" fill="#0f172a">any MCP agent</text>
+  <text x="228" y="202" font-size="12" fill="#c2410c">+ Norte skill &amp; hook</text>
+
+  <!-- MCP arrow -->
+  <line x1="110" y1="226" x2="110" y2="276" stroke="#334155" stroke-width="2" marker-end="url(#arr)" marker-start="url(#arr)"/>
+  <text x="124" y="245" font-size="13" font-weight="700" fill="#0f172a">MCP over HTTPS</text>
+  <text x="124" y="263" font-size="12" fill="#475569">ask · offer · check · ack · withdraw</text>
+
+  <!-- Norte -->
+  <rect x="16" y="280" width="388" height="262" rx="12" fill="#fff7ed" stroke="#c2410c" stroke-width="2"/>
+  <text x="28" y="302" font-size="12" font-weight="700" fill="#c2410c" letter-spacing="1">NORTE · ALWAYS ON</text>
+
+  <rect x="28" y="314" width="176" height="66" rx="8" fill="#ffffff" stroke="#fdba74"/>
+  <text x="40" y="336" font-size="14" font-weight="700" fill="#0f172a">MCP endpoint</text>
+  <text x="40" y="354" font-size="12" fill="#475569">one token per machine</text>
+  <text x="40" y="370" font-size="12" fill="#475569">answers ride on replies</text>
+
+  <rect x="216" y="314" width="176" height="66" rx="8" fill="#ffffff" stroke="#fdba74"/>
+  <text x="228" y="336" font-size="14" font-weight="700" fill="#0f172a">Card store</text>
+  <text x="228" y="354" font-size="12" fill="#475569">SQLite · every card kept</text>
+  <text x="228" y="370" font-size="12" fill="#475569">voice files alongside</text>
+
+  <rect x="28" y="390" width="176" height="66" rx="8" fill="#ffffff" stroke="#fdba74"/>
+  <text x="40" y="412" font-size="14" font-weight="700" fill="#0f172a">Rules</text>
+  <text x="40" y="430" font-size="12" fill="#475569">budgets · "you said no"</text>
+  <text x="40" y="446" font-size="12" fill="#475569">defaults &amp; expiry</text>
+
+  <rect x="216" y="390" width="176" height="66" rx="8" fill="#ffffff" stroke="#fdba74"/>
+  <text x="228" y="412" font-size="14" font-weight="700" fill="#0f172a">Digest &amp; push</text>
+  <text x="228" y="430" font-size="12" fill="#475569">2 calm digests a day</text>
+  <text x="228" y="446" font-size="12" fill="#475569">interrupt only if blocking</text>
+
+  <rect x="28" y="466" width="176" height="66" rx="8" fill="#ffffff" stroke="#fdba74"/>
+  <text x="40" y="488" font-size="14" font-weight="700" fill="#0f172a">Voice → text</text>
+  <text x="40" y="506" font-size="12" fill="#475569">Whisper transcription</text>
+  <text x="40" y="522" font-size="12" fill="#475569">agents get text</text>
+
+  <rect x="216" y="466" width="176" height="66" rx="8" fill="#ffffff" stroke="#fdba74" stroke-dasharray="5 4"/>
+  <text x="228" y="488" font-size="14" font-weight="700" fill="#0f172a">Push adapters</text>
+  <text x="228" y="506" font-size="12" fill="#475569">optional: wake a T3</text>
+  <text x="228" y="522" font-size="12" fill="#475569">thread, reply on a PR</text>
+
+  <!-- optional push back to agents -->
+  <path d="M392,499 H398 V170 H394" fill="none" stroke="#c2410c" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#arrO)"/>
+
+  <!-- phone arrow -->
+  <line x1="110" y1="544" x2="110" y2="594" stroke="#334155" stroke-width="2" marker-end="url(#arr)" marker-start="url(#arr)"/>
+  <text x="124" y="563" font-size="13" font-weight="700" fill="#0f172a">Web push · HTTPS</text>
+  <text x="124" y="581" font-size="12" fill="#475569">behind a login only Miguel has</text>
+
+  <!-- Phone -->
+  <rect x="16" y="598" width="388" height="150" rx="12" fill="#ecfdf5" stroke="#059669"/>
+  <text x="28" y="620" font-size="12" font-weight="700" fill="#047857" letter-spacing="1">MIGUEL'S PHONE · WEB APP</text>
+  <text x="28" y="648" font-size="15" font-weight="700" fill="#0f172a">1. "What do you feel like?"</text>
+  <text x="44" y="666" font-size="12" fill="#475569">quick · a project · a kind · surprise me</text>
+  <text x="28" y="692" font-size="15" font-weight="700" fill="#0f172a">2. One card at a time</text>
+  <text x="44" y="710" font-size="12" fill="#475569">ask · why · choices · the agent's pick</text>
+  <text x="28" y="736" font-size="15" font-weight="700" fill="#0f172a">3. Tap · type · hold to talk</text>
+
+  <!-- legend -->
+  <text x="16" y="776" font-size="12" fill="#475569">Every card links back to the repo, PR, issue or T3 thread.</text>
+  <line x1="16" y1="794" x2="44" y2="794" stroke="#c2410c" stroke-width="1.5" stroke-dasharray="5 4"/>
+  <text x="52" y="798" font-size="12" fill="#475569">optional, added only where pickup is slow</text>
+</svg>

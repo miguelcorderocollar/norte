@@ -1,0 +1,325 @@
+import { useEffect, useMemo, useRef, useState } from "react"
+import { Link, useNavigate, useParams } from "react-router"
+import { Add01Icon, ArrowLeft01Icon, ArrowRight01Icon, BubbleChatIcon, CheckmarkCircle02Icon, ViewIcon } from "@hugeicons/core-free-icons"
+import { FEEDBACK_STATUSES, FEEDBACK_STATUS_LABEL, type FeedbackItem, type FeedbackStatus } from "@shared/model"
+import { PageHeader } from "@/components/app-shell"
+import { Icon } from "@/components/icons"
+import { VoiceInput } from "@/components/voice-input"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
+import { Input } from "@/components/ui/input"
+import { LinkChips } from "@/components/link-chips"
+import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@/components/ui/item"
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Skeleton } from "@/components/ui/skeleton"
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Textarea } from "@/components/ui/textarea"
+import { toast } from "@/components/ui/toast"
+import { useFeedbackActions, useProjects, useThread, useThreads } from "@/lib/api"
+import { ago } from "@/lib/time"
+import { cn } from "@/lib/utils"
+
+export function FeedbackPage() {
+  const { data, isLoading } = useThreads()
+  const [show, setShow] = useState<"open" | "closed">("open")
+  const threads = (data ?? []).filter((t) => t.status === show)
+
+  return (
+    <div className="flex flex-col gap-5">
+      <PageHeader title="Feedback" description="Long-running notes for agents. They check, mark what they've seen and say what they addressed." action={<NewThread />} />
+      <Tabs value={show} onValueChange={(v) => setShow(v as "open" | "closed")}>
+        <TabsList>
+          <TabsTrigger value="open">Open</TabsTrigger>
+          <TabsTrigger value="closed">Closed</TabsTrigger>
+        </TabsList>
+      </Tabs>
+      {isLoading ? (
+        <Skeleton className="h-20 w-full rounded-2xl" />
+      ) : threads.length ? (
+        <div className="flex flex-col gap-2">
+          {threads.map((t) => (
+            <Item key={t.id} variant="outline" className="rounded-2xl bg-card" render={<Link to={`/feedback/${t.id}`} />}>
+              <ItemMedia variant="icon">
+                <Icon icon={BubbleChatIcon} />
+              </ItemMedia>
+              <ItemContent>
+                <ItemTitle>
+                  {t.title}
+                  {t.unseenByMe > 0 && <Badge>New replies</Badge>}
+                </ItemTitle>
+                <ItemDescription>
+                  {[t.projectName, `${t.itemCount} ${t.itemCount === 1 ? "item" : "items"}`, t.unseenByAgent > 0 ? "agents haven't read your latest" : "agents are up to date", ago(t.updatedAt)]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </ItemDescription>
+              </ItemContent>
+              <ItemActions>
+                <Icon icon={ArrowRight01Icon} size={16} className="text-muted-foreground" />
+              </ItemActions>
+            </Item>
+          ))}
+        </div>
+      ) : (
+        <Empty className="rounded-3xl border border-dashed">
+          <EmptyHeader>
+            <EmptyTitle>{show === "open" ? "No open threads" : "Nothing closed yet"}</EmptyTitle>
+            <EmptyDescription>Start one for a week of notes on something you're using.</EmptyDescription>
+          </EmptyHeader>
+          {show === "open" && (
+            <EmptyContent>
+              <NewThread />
+            </EmptyContent>
+          )}
+        </Empty>
+      )}
+    </div>
+  )
+}
+
+function NewThread() {
+  const [open, setOpen] = useState(false)
+  const [title, setTitle] = useState("")
+  const [description, setDescription] = useState("")
+  const [project, setProject] = useState("")
+  const projects = useProjects()
+  const { createThread } = useFeedbackActions()
+  const navigate = useNavigate()
+  const items = [{ value: "", label: "No project" }, ...(projects.data ?? []).map((p) => ({ value: p.id, label: p.name }))]
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger render={<Button />}>
+        <Icon icon={Add01Icon} data-icon="inline-start" />
+        New thread
+      </DialogTrigger>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>New feedback thread</DialogTitle>
+          <DialogDescription>Add notes to it whenever something comes up. Agents pick them up when they check.</DialogDescription>
+        </DialogHeader>
+        <FieldGroup>
+          <Field>
+            <FieldLabel htmlFor="t-title">What it's about</FieldLabel>
+            <Input id="t-title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Norte v0, first week" />
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="t-desc">Anything agents should know (optional)</FieldLabel>
+            <Textarea id="t-desc" value={description} onChange={(e) => setDescription(e.target.value)} rows={2} />
+          </Field>
+          <Field>
+            <FieldLabel>Project</FieldLabel>
+            <Select items={items} value={project} onValueChange={(v) => setProject((v as string) ?? "")}>
+              <SelectTrigger className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  {items.map((i) => (
+                    <SelectItem key={i.value} value={i.value}>
+                      {i.label}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+          </Field>
+        </FieldGroup>
+        <DialogFooter>
+          <Button
+            disabled={!title.trim() || createThread.isPending}
+            onClick={async () => {
+              const res = await createThread.mutateAsync({ title, description: description || undefined, project: project || undefined })
+              setOpen(false)
+              setTitle("")
+              setDescription("")
+              navigate(`/feedback/${res.thread.id}`)
+            }}
+          >
+            Start thread
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+type Filter = "all" | "open" | "done"
+
+export function ThreadPage() {
+  const id = Number(useParams().id)
+  const { data, isLoading } = useThread(id)
+  const actions = useFeedbackActions()
+  const [filter, setFilter] = useState<Filter>("all")
+
+  // What was new for me when I opened the thread stays highlighted for this visit,
+  // even though we mark it seen straight away.
+  // The ref is read and written during render on purpose: it is set once, on the first load.
+  /* eslint-disable react-hooks/refs */
+  const newForMe = useRef<Set<string> | null>(null)
+  if (data && !newForMe.current) {
+    const s = new Set<string>()
+    for (const i of data.items) {
+      if (i.author === "agent" && !i.seenByMeAt) s.add(`i${i.id}`)
+      for (const c of i.comments) if (c.author === "agent" && !c.seenByMeAt) s.add(`c${c.id}`)
+    }
+    newForMe.current = s
+  }
+  const seen = actions.seen.mutate
+  const hasNew = (newForMe.current?.size ?? 0) > 0
+  /* eslint-enable react-hooks/refs */
+  useEffect(() => {
+    if (hasNew) seen(id)
+  }, [hasNew, id, seen])
+
+  const items = useMemo(() => {
+    const all = data?.items ?? []
+    if (filter === "open") return all.filter((i) => i.status !== "addressed" && i.status !== "wont_do")
+    if (filter === "done") return all.filter((i) => i.status === "addressed" || i.status === "wont_do")
+    return all
+  }, [data, filter])
+
+  if (isLoading) return <Skeleton className="h-40 w-full rounded-3xl" />
+  if (!data) return <p className="text-muted-foreground">Thread not found.</p>
+  const { thread } = data
+  const counts = {
+    addressed: data.items.filter((i) => i.status === "addressed").length,
+    total: data.items.length,
+    unread: data.items.filter((i) => i.author === "me" && !i.seenByAgentAt).length,
+  }
+
+  return (
+    <div className="flex flex-col gap-5">
+      <Button variant="ghost" size="sm" className="-ml-2 self-start" nativeButton={false} render={<Link to="/feedback" />}>
+        <Icon icon={ArrowLeft01Icon} data-icon="inline-start" />
+        Feedback
+      </Button>
+      <PageHeader
+        title={thread.title}
+        description={[thread.projectName, thread.description].filter(Boolean).join(" · ") || undefined}
+        action={
+          <Button variant="outline" size="sm" onClick={() => actions.updateThread.mutate({ id, status: thread.status === "open" ? "closed" : "open" })}>
+            {thread.status === "open" ? "Close" : "Reopen"}
+          </Button>
+        }
+      />
+
+      <p className="-mt-3 text-sm text-muted-foreground">
+        {counts.addressed} of {counts.total} addressed
+        {counts.unread > 0 ? ` · agents haven't read ${counts.unread === 1 ? "one" : counts.unread} of yours yet` : ""}
+      </p>
+
+      {thread.status === "open" && (
+        <VoiceInput
+          placeholder="Add a note: something you noticed, liked, or want changed"
+          submitLabel="Add"
+          busy={actions.addItem.isPending}
+          onSubmit={(body) => actions.addItem.mutateAsync({ threadId: id, body }).then(() => toast.add({ title: "Added", description: "Agents will see it next time they check." }))}
+        />
+      )}
+
+      <Tabs value={filter} onValueChange={(v) => setFilter(v as Filter)}>
+        <TabsList>
+          <TabsTrigger value="all">All</TabsTrigger>
+          <TabsTrigger value="open">Still open</TabsTrigger>
+          <TabsTrigger value="done">Done</TabsTrigger>
+        </TabsList>
+      </Tabs>
+
+      <div className="flex flex-col gap-3">
+        {[...items].reverse().map((item) => (
+          <FeedbackItemView key={item.id} item={item} isNew={(k) => newForMe.current?.has(k) ?? false} />
+        ))}
+        {!items.length && <p className="py-6 text-center text-sm text-muted-foreground">Nothing here.</p>}
+      </div>
+    </div>
+  )
+}
+
+function SeenMark({ author, seenByAgentAt }: { author: "me" | "agent"; seenByAgentAt: number | null }) {
+  if (author !== "me") return null
+  return seenByAgentAt ? (
+    <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+      <Icon icon={ViewIcon} size={12} />
+      Seen
+    </span>
+  ) : (
+    <Badge variant="outline" className="border-brand/40 text-brand">
+      Not seen by agents yet
+    </Badge>
+  )
+}
+
+function FeedbackItemView({ item, isNew }: { item: FeedbackItem; isNew: (key: string) => boolean }) {
+  const actions = useFeedbackActions()
+  const [replying, setReplying] = useState(false)
+  const done = item.status === "addressed" || item.status === "wont_do"
+  const statusItems = FEEDBACK_STATUSES.map((s) => ({ value: s, label: FEEDBACK_STATUS_LABEL[s] }))
+  const highlight = isNew(`i${item.id}`) || (item.author === "me" && !item.seenByAgentAt)
+
+  return (
+    <article className={cn("flex flex-col gap-3 rounded-2xl border bg-card p-4", highlight && "border-brand/50 bg-brand-soft/40", done && "opacity-80")}>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+        <span className="font-medium text-foreground">{item.author === "me" ? "You" : (item.authorName ?? "An agent")}</span>
+        <span>{ago(item.createdAt)}</span>
+        {isNew(`i${item.id}`) && <Badge>New reply</Badge>}
+        <SeenMark author={item.author} seenByAgentAt={item.seenByAgentAt} />
+      </div>
+      <p className={cn("text-[15px] leading-relaxed whitespace-pre-wrap", done && "text-muted-foreground")}>{item.body}</p>
+      <LinkChips links={item.links} />
+      {item.comments.length > 0 && (
+        <ol className="flex flex-col gap-2 border-l-2 pl-3">
+          {item.comments.map((c) => {
+            const fresh = isNew(`c${c.id}`)
+            const unseen = c.author === "me" && !c.seenByAgentAt
+            return (
+              <li key={c.id} className={cn("flex flex-col gap-0.5 rounded-lg px-2 py-1.5 text-sm", (fresh || unseen) && "bg-brand-soft/50")}>
+                <span className="flex items-center gap-2 text-xs text-muted-foreground">
+                  <span className="font-medium text-foreground">{c.author === "me" ? "You" : (c.authorName ?? "An agent")}</span>
+                  {ago(c.createdAt)}
+                  {fresh && <Badge>New</Badge>}
+                  <SeenMark author={c.author} seenByAgentAt={c.seenByAgentAt} />
+                </span>
+                <span className="whitespace-pre-wrap">{c.body}</span>
+              </li>
+            )
+          })}
+        </ol>
+      )}
+
+      {replying ? (
+        <VoiceInput
+          placeholder="Comment"
+          submitLabel="Comment"
+          rows={1}
+          autoFocus
+          busy={actions.comment.isPending}
+          onSubmit={(body) => actions.comment.mutateAsync({ itemId: item.id, body }).then(() => setReplying(false))}
+        />
+      ) : (
+        <div className="flex items-center justify-between gap-2">
+          <Select items={statusItems} value={item.status} onValueChange={(v) => actions.updateItem.mutate({ id: item.id, status: v as FeedbackStatus })}>
+            <SelectTrigger size="sm" className="w-40" aria-label="Status">
+              {item.status === "addressed" && <Icon icon={CheckmarkCircle02Icon} className="text-brand" />}
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectGroup>
+                {statusItems.map((s) => (
+                  <SelectItem key={s.value} value={s.value}>
+                    {s.label}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+            </SelectContent>
+          </Select>
+          <Button variant="ghost" size="sm" onClick={() => setReplying(true)}>
+            Comment
+          </Button>
+        </div>
+      )}
+    </article>
+  )
+}

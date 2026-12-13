@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 1290" width="420" height="1290" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+  <title>Norte: phone mockup (enter screen and a card)</title>
+  <rect width="420" height="1290" fill="#ffffff"/>
+  <text x="16" y="32" font-size="20" font-weight="700" fill="#0f172a">Phone sketch</text>
+  <text x="16" y="52" font-size="13" fill="#64748b">Illustrative only. No counts, no badges.</text>
+
+  <!-- Screen 1 -->
+  <rect x="40" y="70" width="340" height="560" rx="32" fill="#fafaf9" stroke="#0f172a" stroke-width="3"/>
+  <text x="64" y="118" font-size="13" fill="#78716c">Sunday, 18:40</text>
+  <text x="64" y="156" font-size="24" font-weight="700" fill="#0f172a">What do you</text>
+  <text x="64" y="186" font-size="24" font-weight="700" fill="#0f172a">feel like?</text>
+
+  <rect x="64" y="212" width="292" height="72" rx="16" fill="#fff7ed" stroke="#fdba74"/>
+  <text x="84" y="242" font-size="17" font-weight="700" fill="#0f172a">Something quick</text>
+  <text x="84" y="264" font-size="13" fill="#78716c">taps, under a minute each</text>
+
+  <rect x="64" y="296" width="292" height="72" rx="16" fill="#ffffff" stroke="#d6d3d1"/>
+  <text x="84" y="326" font-size="17" font-weight="700" fill="#0f172a">Norte</text>
+  <text x="84" y="348" font-size="13" fill="#78716c">you were here yesterday</text>
+
+  <rect x="64" y="380" width="292" height="72" rx="16" fill="#ffffff" stroke="#d6d3d1"/>
+  <text x="84" y="410" font-size="17" font-weight="700" fill="#0f172a">Design &amp; UI</text>
+  <text x="84" y="432" font-size="13" fill="#78716c">a couple waiting</text>
+
+  <rect x="64" y="464" width="292" height="72" rx="16" fill="#ffffff" stroke="#d6d3d1"/>
+  <text x="84" y="494" font-size="17" font-weight="700" fill="#0f172a">Surprise me</text>
+  <text x="84" y="516" font-size="13" fill="#78716c">one card, any kind</text>
+
+  <text x="210" y="580" font-size="13" fill="#a8a29e" text-anchor="middle">Nothing is blocked. Come back whenever.</text>
+
+  <!-- Screen 2 -->
+  <rect x="40" y="660" width="340" height="600" rx="32" fill="#fafaf9" stroke="#0f172a" stroke-width="3"/>
+  <text x="64" y="706" font-size="12" fill="#78716c">NORTE · ARCHITECTURE · CLAUDE CODE</text>
+  <text x="64" y="742" font-size="20" font-weight="700" fill="#0f172a">Keep voice notes after</text>
+  <text x="64" y="768" font-size="20" font-weight="700" fill="#0f172a">they're transcribed?</text>
+  <text x="64" y="800" font-size="14" fill="#44403c">Keeping lets you replay them.</text>
+  <text x="64" y="820" font-size="14" fill="#44403c">Deleting is more private.</text>
+
+  <rect x="64" y="842" width="292" height="48" rx="12" fill="#fff7ed" stroke="#c2410c" stroke-width="2"/>
+  <text x="80" y="872" font-size="15" font-weight="700" fill="#0f172a">Keep 30 days</text>
+  <text x="340" y="872" font-size="12" fill="#c2410c" text-anchor="end">my pick</text>
+  <rect x="64" y="898" width="292" height="48" rx="12" fill="#ffffff" stroke="#d6d3d1"/>
+  <text x="80" y="928" font-size="15" fill="#0f172a">Keep forever</text>
+  <rect x="64" y="954" width="292" height="48" rx="12" fill="#ffffff" stroke="#d6d3d1"/>
+  <text x="80" y="984" font-size="15" fill="#0f172a">Delete after transcript</text>
+
+  <text x="64" y="1028" font-size="13" fill="#78716c">If no answer by Fri: keep 30 days.</text>
+  <text x="64" y="1050" font-size="13" fill="#2563eb">PR #12  ·  T3 thread  ·  repo</text>
+
+  <!-- action bar -->
+  <rect x="64" y="1074" width="200" height="56" rx="28" fill="#0f172a"/>
+  <text x="164" y="1108" font-size="16" font-weight="700" fill="#ffffff" text-anchor="middle">Go with yours</text>
+  <circle cx="320" cy="1102" r="28" fill="#c2410c"/>
+  <rect x="314" y="1088" width="12" height="20" rx="6" fill="#ffffff"/>
+  <path d="M308,1100 a12,12 0 0 0 24,0" fill="none" stroke="#ffffff" stroke-width="2.5"/>
+  <line x1="320" y1="1112" x2="320" y2="1118" stroke="#ffffff" stroke-width="2.5"/>
+
+  <text x="110" y="1166" font-size="14" fill="#57534e" text-anchor="middle">Not now</text>
+  <text x="210" y="1166" font-size="14" fill="#57534e" text-anchor="middle">No</text>
+  <text x="310" y="1166" font-size="14" fill="#57534e" text-anchor="middle">Type</text>
+  <text x="210" y="1220" font-size="12" fill="#a8a29e" text-anchor="middle">Hold the orange button to talk</text>
+</svg>

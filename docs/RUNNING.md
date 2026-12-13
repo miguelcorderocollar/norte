@@ -1,0 +1,72 @@
+# Running Norte
+
+## Locally (no accounts needed)
+
+```bash
+cd app
+npm install
+cp .dev.vars.example .dev.vars
+npm run vapid            # paste the two lines into .dev.vars (for push)
+npm run dev              # http://localhost:5173
+npm run seed             # in another terminal: round-2 questions, examples, a feedback thread
+```
+
+- The database is local SQLite under `app/.cloudflare/` or `app/.wrangler/`. Migrations run by themselves on the first request.
+- `curl -X POST "localhost:5173/api/dev/seed?reset=1"` wipes cards, projects and feedback and seeds again. Keys and settings stay.
+- `npm run tick` runs the scheduler once: defaults that expired, then any digest due. In production it runs every 15 minutes.
+- `npm run typecheck`, `npm run build`.
+
+**Voice notes:** put an OpenRouter key in `.dev.vars` as `OPENROUTER_API_KEY=…` and restart. Until then the mic button explains that it's missing, and typing works.
+
+**Agents, locally:** the MCP endpoint is `http://localhost:5173/mcp` with the token `norte-dev-token` (dev only).
+
+```bash
+scripts/install-agent-setup.sh http://localhost:5173 norte-dev-token           # shows what it would do
+scripts/install-agent-setup.sh http://localhost:5173 norte-dev-token --apply   # does it
+```
+
+It adds the MCP server to Claude Code (user scope) and Codex (`~/.codex/config.toml`, key as a header), copies `skills/norte` to `~/.agents/skills/norte` and links it from `~/.claude/skills`. Re-run it after the skill changes.
+
+## On your phone, before deploying
+
+Push and the installable app need HTTPS. A quick tunnel gives you one without an account:
+
+```bash
+cloudflared tunnel --url http://localhost:5173    # prints https://<random>.trycloudflare.com
+```
+
+Open that URL on the Android phone in Chrome, then **Add to Home screen**, then Settings → **Notify this device**. The tunnel URL changes every time, and anyone with it can open the app while it runs, because dev mode has no login. Use it for short tests only.
+
+## Deploying to Cloudflare
+
+**Live:** https://norte.mcc-apps.workers.dev. The account's workers.dev subdomain is `mcc-apps` (changeable in the dashboard).
+
+**Sign-in** is Better Auth inside the Worker, with no Cloudflare Access and no card on file:
+- **GitHub:** only the logins in `ALLOWED_GITHUB` (in `cloudflare.config.ts`). The OAuth app "Norte" lives under GitHub → Settings → Developer settings → OAuth Apps. Its callback is `<origin>/api/auth/callback/github`.
+- **Magic link:** only addresses in the `ALLOWED_EMAILS` secret. Sent with Resend, using a send-only key limited to one domain. Anyone else gets the same "check your email" answer, but no email.
+- **Sessions** last 90 days and are stored in D1. The Better Auth tables are created by `migrations/0003_auth.sql` (regenerate with `node scripts/auth-schema.mjs`).
+- **Locally**, the app stays open when you're not signed in (`DEV_MODE=true`), and magic links are printed to the dev server log when `RESEND_API_KEY` is empty.
+
+**Production secrets:** `BETTER_AUTH_SECRET`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `ALLOWED_EMAILS`, `RESEND_API_KEY`, `OPENROUTER_API_KEY`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_JWK`, plus `DEV_MODE=false` and a random `DEV_MCP_TOKEN`. Both dev secrets must exist because they're declared, but they do nothing unless `DEV_MODE` is `"true"`. **Never set it to true in production.**
+
+**Redeploy:** `cd app && npx cf deploy --provision`. Secrets persist between deploys. To change some, add `--secrets-file <json>` with just those keys; it updates only the keys it contains. Check with `npx cf workers secrets list`. The very first deploy had to run in a terminal, because `cf` registers the workers.dev subdomain through an interactive prompt.
+
+**After signing in:** Settings → Agents → **Create key** for each machine, then `scripts/install-agent-setup.sh https://norte.mcc-apps.workers.dev <key> --apply`.
+
+The `cf` CLI and `cloudflare.config.ts` are new (late 2026) and replace `wrangler.jsonc`. If a step above has drifted, `npx cf --help` is the source of truth.
+
+## CI
+
+`.github/workflows/ci.yml` runs on every pull request and on pushes to `main`. In `app/` it runs `npm ci`, `npm run typecheck`, the Worker `tsc`, `npm run lint`, `npm test` and `npm run build`. It needs no secrets. To get the same result locally, run those commands in that order.
+
+## What's where
+
+| Path | What |
+|---|---|
+| `app/worker/` | The Worker: API (`index.ts`), MCP server (`mcp.ts`), cards, feedback, notifications, transcription, scheduler. |
+| `app/migrations/` | SQL migrations, applied automatically. |
+| `app/shared/model.ts` | Types and lists shared by the app and the Worker: kinds, efforts, statuses, settings. |
+| `app/src/` | The React app: pages, components (shadcn/ui on Base UI), API hooks. |
+| `app/public/sw.js` | Service worker: shows a push by fetching what to say from `/api/notifications/latest`. |
+| `skills/norte/SKILL.md` | The skill agents follow: when to ask, how to write a card, when to check. |
+| `scripts/install-agent-setup.sh` | Connects a machine's agents to Norte. |

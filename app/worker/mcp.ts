@@ -1,0 +1,596 @@
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
+import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js"
+import { CfWorkerJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/cfworker"
+import { z } from "zod"
+import {
+  CARD_STATUSES,
+  CARD_TYPES,
+  EFFORT_IDS,
+  FEEDBACK_STATUSES,
+  KIND_IDS,
+  normalizeKind,
+  KINDS,
+  STATUS_LABEL,
+  type CardStatus,
+  type Card,
+} from "@shared/model"
+import {
+  ackCard,
+  addCardLink,
+  addContext,
+  askCard,
+  checkForAgent,
+  getCard,
+  getEvents,
+  getProject,
+  listCards,
+  listProjects,
+  pendingCounts,
+  updateCardByAgent,
+  upsertProject,
+  withdrawCard,
+} from "./cards"
+import type { Env } from "./env"
+import {
+  addComment,
+  addItem,
+  addItemLink,
+  createThread,
+  feedbackPendingForAgent,
+  getThread,
+  listThreads,
+  markSeenByAgent,
+  setItemStatus,
+} from "./feedback"
+import { notifyOnAsk } from "./notify"
+import { slugify } from "./util"
+import { LINK_KINDS, LINK_PROVIDERS, LINK_STATES, linkLabel, normalizeLink, normalizeLinks, type Link } from "@shared/links"
+
+const INSTRUCTIONS = `Norte is where things that need Miguel wait for him. He answers from his phone, often hours or days later.
+- Never block on Norte. Ask, then carry on with other work or use your default.
+- Every card needs a clear default: what you'll do if nobody answers.
+- Give two levels of context: a short \`why\` he reads first, and \`details\` he opens only if he needs them. Details are cheap for you to write now and expensive to reconstruct later.
+- If Miguel asks for more context on a card, \`check\` shows his question. Answer it with \`add_context\`; the card goes back to him.
+- Call \`check\` at coordination points: at the start of a session, before planning the next chunk, before spawning agents, every so often in long work, and whenever Miguel says "check the answers".
+- After acting on an answer, call \`ack\` with one line on what you did.
+- Feedback threads hold Miguel's longer feedback. Read them with \`feedback_read\`, mark what you've seen, reply, and set statuses as you address items.
+- Don't put secrets or large code in cards. Summarise and link.`
+
+/** Status words for agents: STATUS_LABEL is written for Miguel ("Waiting on you"). */
+const AGENT_STATUS: Record<CardStatus, string> = {
+  ...STATUS_LABEL,
+  waiting: "Waiting on Miguel",
+  needs_info: "Miguel wants more context",
+}
+
+function fmtDate(ms: number) {
+  return new Date(ms).toISOString().slice(0, 16).replace("T", " ") + " UTC"
+}
+
+function cardText(c: Card, detail = false) {
+  const lines = [
+    `#${c.id} [${c.projectId} · ${c.kind} · ${c.effort}${c.blocking ? " · blocking" : ""}] ${AGENT_STATUS[c.status]}`,
+    `Ask (${c.type}): ${c.ask}`,
+  ]
+  if (detail || c.status === "waiting" || c.status === "needs_info") lines.push(`Why: ${c.why}`)
+  if (detail && c.details) lines.push(`Details: ${c.details}`)
+  for (const f of detail || c.status === "needs_info" ? c.followups : []) {
+    lines.push(`Miguel asked for more: "${f.q}"${f.a ? `\n  Answered by ${f.by ?? "an agent"}: ${f.a}` : " (not answered yet: use add_context)"}`)
+  }
+  if (detail && c.choices.length) lines.push(`Choices: ${c.choices.join(" | ")}${c.recommended ? ` (agent's pick: ${c.recommended})` : ""}`)
+  if (c.answer) {
+    const a = [c.answer.choice && `chose "${c.answer.choice}"`, c.answer.text && `said: "${c.answer.text}"`].filter(Boolean).join(" and ")
+    lines.push(`Miguel's answer: ${a} (via ${c.answer.via}, ${fmtDate(c.answeredAt!)})`)
+  }
+  if (c.status === "declined") lines.push(`Miguel said no${c.declineReason ? `: "${c.declineReason}"` : "."} Don't ask this again; it is remembered.`)
+  if (c.status === "defaulted") lines.push(`No answer by the date. Go ahead with the default: ${c.defaultAction}`)
+  if (c.status === "waiting") lines.push(`If no answer by ${fmtDate(c.defaultAt)}: ${c.defaultAction}`)
+  if (detail || c.status === "answered" || c.status === "defaulted") {
+    const r = c.replyTo
+    const reply = [r.branch && `branch ${r.branch}`, r.thread && `thread ${r.thread}`, r.session && `session ${r.session}`].filter(Boolean).join(", ")
+    if (reply) lines.push(`Reply-to: ${reply}`)
+    if (r.plan) lines.push(`Plan with the answer: ${r.plan}`)
+    if (c.links.length) lines.push(`Links:\n${c.links.map((l) => `  ${linkText(l)}`).join("\n")}`)
+  }
+  if (c.status === "picked_up") lines.push(`Picked up by ${c.pickedUpBy}: ${c.pickupNote}`)
+  return lines.join("\n")
+}
+
+async function footer(env: Env, project?: string) {
+  const counts = await pendingCounts(env, project)
+  const fb = await feedbackPendingForAgent(env, project ? slugify(project) : undefined)
+  const bits: string[] = []
+  if (counts.answered) bits.push(`${counts.answered} answer${counts.answered === 1 ? "" : "s"} to act on`)
+  if (counts.outcomes) bits.push(`${counts.outcomes} outcome${counts.outcomes === 1 ? "" : "s"} (declined/defaulted) to read`)
+  if (counts.needsInfo) bits.push(`${counts.needsInfo} card${counts.needsInfo === 1 ? "" : "s"} where Miguel wants more context`)
+  if (fb.length) bits.push(`new feedback in ${fb.map((t) => `"${t.title}" (#${t.id})`).join(", ")}`)
+  if (!bits.length) return ""
+  return `\n\n📬 Norte${project ? ` (${slugify(project)})` : ""}: ${bits.join("; ")}. Call \`check\`${fb.length ? " and `feedback_read`" : ""}.`
+}
+
+/** One line per link: `[pr] norte#17 (merged) Add links: https://…` */
+const linkText = (l: Link) => `[${l.provider === "url" ? l.kind : `${l.provider} ${l.kind}`}] ${linkLabel(l)}${l.state ? ` (${l.state})` : ""}${l.title && l.key ? ` ${l.title}` : ""}: ${l.url}`
+
+const LINKS_HELP =
+  "Each link is a URL string (best) or { url, title?, state? }. Norte recognises GitHub issues, PRs and commits and Linear issues from the URL and shows a chip with the key (norte#12, ENG-42). state is open | merged | closed, only if you know it."
+const linkInput = z
+  .union([
+    z.string().describe("A URL"),
+    z.object({
+      url: z.string(),
+      title: z.string().max(120).optional(),
+      label: z.string().max(120).optional().describe("Old name for title"),
+      key: z.string().max(40).optional().describe("Human id for providers Norte doesn't know, e.g. 'PROJ-7'"),
+      state: z.enum(LINK_STATES).optional(),
+      provider: z.enum(LINK_PROVIDERS).optional(),
+      kind: z.enum(LINK_KINDS).optional(),
+    }),
+  ])
+  .refine((v) => normalizeLink(v) !== null, "Links must be http(s) URLs")
+
+const text = (t: string) => ({ content: [{ type: "text" as const, text: t }] })
+
+export function buildServer(env: Env, machine: string, ctx: ExecutionContext) {
+  const server = new McpServer(
+    { name: "norte", version: "0.1.0" },
+    { instructions: INSTRUCTIONS, jsonSchemaValidator: new CfWorkerJsonSchemaValidator() },
+  )
+  const who = (agent?: string) => [agent, machine].filter(Boolean).join(" @ ")
+
+  const askedBy = z
+    .object({
+      host: z.string().optional().describe("Harness, e.g. 'claude-code', 'codex', 't3', 'opencode'"),
+      agent: z.string().optional().describe("Agent or session name, if any"),
+    })
+    .optional()
+
+  server.registerTool(
+    "ask",
+    {
+      title: "Ask Miguel something",
+      description: `Put a card in front of Miguel: a question, an offer of work, or an approval. Returns immediately; never wait for the answer. He answers from his phone later, and any agent working on this project picks the answer up via \`check\`.
+Write it so it can be answered in seconds without opening links: one-sentence ask, ≤2 lines of why, 2–4 choices with your pick, and a default you'll apply if nobody answers.
+Kinds: ${KINDS.map((k) => `${k.id} (${k.hint})`).join("; ")}.
+If Miguel already declined or answered something similar, you get that back instead of a new card. Set force=true only if it's genuinely different.`,
+      inputSchema: {
+        project: z.string().describe("Project slug or name, usually the repo name. Created automatically if new."),
+        project_name: z.string().optional().describe("Human name for a new project"),
+        repo_url: z.string().optional(),
+        type: z.enum(CARD_TYPES).default("question").describe("question = pick or say; offer = 'I could do X, want it?'; approval = 'ready, OK?'"),
+        ask: z.string().min(3).max(240).describe("One sentence. The card's title."),
+        why: z.string().min(3).max(500).describe("At most two lines: why it matters, what each choice means. The first level he reads."),
+        details: z
+          .string()
+          .max(6000)
+          .optional()
+          .describe(
+            "Second level, shown only when Miguel taps 'More context'. Include it whenever the decision isn't trivial: what you looked at, trade-offs per choice, relevant files or numbers, what you'd do next. Plain text or light markdown.",
+          ),
+        choices: z.array(z.string().max(80)).max(6).optional().describe("2–4 options if it's a choice. Offers default to Yes/Not now/No."),
+        recommended: z.string().optional().describe("Your pick, ideally one of the choices. Lets Miguel answer with one tap."),
+        default_action: z.string().min(3).max(300).describe("What you'll do if nobody answers in time."),
+        default_in_days: z.number().min(0.01).max(60).optional().describe("Days until the default applies (Miguel's default if omitted)."),
+        reply_to: z
+          .object({
+            branch: z.string().optional(),
+            thread: z.string().optional().describe("Thread or session URL/ID where the work lives"),
+            session: z.string().optional(),
+            plan: z.string().optional().describe("What you or the next agent will do with the answer"),
+          })
+          .optional(),
+        links: z.array(linkInput).max(6).optional().describe(`PRs, issues, docs this card is about. ${LINKS_HELP}`),
+        kind: z
+          .preprocess((v) => (typeof v === "string" ? normalizeKind(v) : v), z.enum(KIND_IDS))
+          .describe("Old names `code` and `practical` still work (mapped to architecture and only_you)."),
+        effort: z.enum(EFFORT_IDS).describe("tap = seconds; minute = a short answer; think = needs a calm moment"),
+        blocking: z.boolean().default(false).describe("True only if work is actually stopped until answered."),
+        asked_by: askedBy,
+        force: z.boolean().default(false),
+      },
+      annotations: { readOnlyHint: false, idempotentHint: false },
+    },
+    async (a) => {
+      const choices = a.choices?.length ? a.choices : a.type === "offer" ? ["Yes", "Not now", "No"] : a.type === "approval" ? ["Approve", "Needs changes"] : []
+      const r = await askCard(env, {
+        project: a.project,
+        projectName: a.project_name,
+        repoUrl: a.repo_url,
+        type: a.type,
+        ask: a.ask,
+        why: a.why,
+        details: a.details,
+        choices,
+        recommended: a.recommended,
+        defaultAction: a.default_action,
+        defaultInDays: a.default_in_days,
+        replyTo: a.reply_to,
+        links: a.links,
+        kind: a.kind,
+        effort: a.effort,
+        blocking: a.blocking,
+        askedBy: { host: a.asked_by?.host, agent: a.asked_by?.agent, machine },
+        force: a.force,
+      })
+      let msg: string
+      switch (r.outcome) {
+        case "created": {
+          const project = await getProject(env, r.card.projectId)
+          ctx.waitUntil(notifyOnAsk(env, r.card, !!project?.interrupt).then(() => undefined))
+          msg = `Card #${r.card.id} is waiting for Miguel. Carry on: don't wait. Note the ID in your plan. If nobody answers by ${fmtDate(r.card.defaultAt)}, the default applies: ${r.card.defaultAction}`
+          break
+        }
+        case "merged":
+          msg = `A similar card is already waiting: #${r.card.id} "${r.card.ask}". Your ask was added to it. Carry on.`
+          break
+        case "declined_before":
+          msg = `Miguel already said no to something similar:\n${cardText(r.card, true)}\nDon't ask again. Use your judgement or the default. If it's genuinely different, ask again with force=true.`
+          break
+        case "answered_before":
+          msg = `Miguel already answered something similar:\n${cardText(r.card, true)}\nUse that answer. If it's genuinely different, ask again with force=true.`
+          break
+        case "over_budget":
+          msg = `Not created: project already has ${r.waiting} cards waiting (budget ${r.budget}). Decide this yourself using your default, and note the decision where the work lives. Use blocking=true only if work truly cannot continue.`
+          break
+      }
+      return text(msg + (await footer(env, a.project)))
+    },
+  )
+
+  server.registerTool(
+    "check",
+    {
+      title: "Check for Miguel's answers",
+      description:
+        "Get answers to act on, plus declined/defaulted outcomes and new feedback. Call at the start of a session, before planning, before spawning agents, every so often in long work, and when Miguel says 'check the answers'. Answered cards stay listed until you `ack` them.",
+      inputSchema: {
+        project: z.string().optional().describe("Limit to one project (recommended). Omit to see everything."),
+        agent: z.string().optional().describe("Your harness/agent name, for the history"),
+      },
+      annotations: { readOnlyHint: false, idempotentHint: true },
+    },
+    async ({ project, agent }) => {
+      const r = await checkForAgent(env, project, who(agent))
+      const fb = await feedbackPendingForAgent(env, project ? slugify(project) : undefined)
+      const parts: string[] = []
+      if (r.answered.length) parts.push(`## Answers to act on (${r.answered.length})\n\n${r.answered.map((c) => cardText(c, true)).join("\n\n")}`)
+      if (r.outcomes.length) parts.push(`## Outcomes (${r.outcomes.length})\n\n${r.outcomes.map((c) => cardText(c, true)).join("\n\n")}`)
+      if (r.needsInfo.length)
+        parts.push(
+          `## Miguel needs more context (${r.needsInfo.length})\n\nAnswer his question with \`add_context\` if the card is about your work. The card goes back to him.\n\n${r.needsInfo.map((c) => cardText(c)).join("\n\n")}`,
+        )
+      if (fb.length)
+        parts.push(`## New feedback\n\n${fb.map((t) => `Thread #${t.id} "${t.title}": ${t.unseenByAgent} new item(s)/comment(s). Read with feedback_read.`).join("\n")}`)
+      if (!parts.length) parts.push("Nothing new from Miguel.")
+      parts.push(
+        `Still waiting on Miguel: ${r.waiting} card(s).${r.answered.length ? "\nAfter acting on an answer, call `ack` with one line on what you did. If an answer isn't for your work (different branch/thread), leave it for the right agent." : ""}`,
+      )
+      return text(parts.join("\n\n"))
+    },
+  )
+
+  server.registerTool(
+    "ack",
+    {
+      title: "Say you acted on an answer",
+      description: "Mark an answered or defaulted card as picked up, with one line on what you did. Miguel sees it on the card.",
+      inputSchema: {
+        card_id: z.number().int(),
+        what_i_did: z.string().min(3).max(500),
+        agent: z.string().optional(),
+      },
+    },
+    async ({ card_id, what_i_did, agent }) => {
+      const c = await ackCard(env, card_id, what_i_did, who(agent))
+      if (!c) return text(`Card #${card_id} not found.`)
+      return text(`#${c.id} marked picked up.${await footer(env, c.projectId)}`)
+    },
+  )
+
+  server.registerTool(
+    "get_card",
+    {
+      title: "Read one card",
+      description: "Full card with its history.",
+      inputSchema: { card_id: z.number().int() },
+      annotations: { readOnlyHint: true },
+    },
+    async ({ card_id }) => {
+      const c = await getCard(env, card_id)
+      if (!c) return text(`Card #${card_id} not found.`)
+      const events = await getEvents(env, c.id)
+      const hist = events.map((e) => `- ${fmtDate(e.at)} ${e.actorName ?? e.actor}: ${e.type}${e.body ? ` — ${e.body}` : ""}`).join("\n")
+      return text(`${cardText(c, true)}\n\nHistory:\n${hist}`)
+    },
+  )
+
+  server.registerTool(
+    "list_cards",
+    {
+      title: "List cards",
+      description: "List cards for a project, e.g. to see what's already waiting before asking, or to recall past decisions.",
+      inputSchema: {
+        project: z.string().optional(),
+        status: z.array(z.enum(CARD_STATUSES)).optional().describe("Default: waiting"),
+        kind: z
+          .array(z.preprocess((v) => (typeof v === "string" ? normalizeKind(v) : v), z.enum(KIND_IDS)))
+          .optional()
+          .describe("Only these kinds. Old names `code` and `practical` still work."),
+        query: z.string().optional().describe("Search text in ask/why/answer"),
+        limit: z.number().int().min(1).max(100).default(30),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    async ({ project, status, kind, query, limit }) => {
+      const cards = await listCards(env, {
+        projectId: project ? slugify(project) : undefined,
+        status: status ?? ["waiting"],
+        kind,
+        q: query,
+        limit,
+        includeDeferred: true,
+      })
+      return text(cards.length ? cards.map((c) => cardText(c)).join("\n\n") : "No cards match.")
+    },
+  )
+
+  server.registerTool(
+    "decisions",
+    {
+      title: "What Miguel already decided",
+      description:
+        "Past answers and declines for a project: Norte's memory. Read before asking, and when starting work on a project.",
+      inputSchema: { project: z.string(), query: z.string().optional(), limit: z.number().int().min(1).max(100).default(20) },
+      annotations: { readOnlyHint: true },
+    },
+    async ({ project, query, limit }) => {
+      const cards = await listCards(env, {
+        projectId: slugify(project),
+        status: ["answered", "picked_up", "declined"],
+        q: query,
+        limit,
+        includeDeferred: true,
+      })
+      return text(cards.length ? cards.map((c) => cardText(c, true)).join("\n\n") : "No decisions recorded for this project yet.")
+    },
+  )
+
+  server.registerTool(
+    "link",
+    {
+      title: "Link a card or feedback item to an issue or PR",
+      description: `Attach one link to a card or a feedback item, in any status, without rewriting it. Use it when work leads to an issue or PR (\`link card_id=12 url=<PR url> state=open\`), and again to update the state (same URL: nothing is duplicated). Miguel sees a small chip with the key and state; agents later see it in \`check\`, \`get_card\` and \`feedback_read\`. Pass exactly one of card_id or feedback_item_id. ${LINKS_HELP}`,
+      inputSchema: {
+        card_id: z.number().int().optional(),
+        feedback_item_id: z.number().int().optional(),
+        url: z.string(),
+        title: z.string().max(120).optional().describe("Short title, e.g. the PR title"),
+        state: z.enum(LINK_STATES).optional(),
+        agent: z.string().optional(),
+      },
+    },
+    async ({ card_id, feedback_item_id, url, title, state, agent }) => {
+      if ((card_id === undefined) === (feedback_item_id === undefined)) return text("Pass exactly one of card_id or feedback_item_id.")
+      const link = normalizeLink({ url, title, state })
+      if (!link) return text("Not linked: url must be an http(s) URL.")
+      if (card_id !== undefined) {
+        const c = await addCardLink(env, card_id, link, who(agent))
+        return text(c ? `Linked ${linkText(link)} to card #${card_id}.` : `Card #${card_id} not found.`)
+      }
+      const ok = await addItemLink(env, feedback_item_id!, link)
+      return text(ok ? `Linked ${linkText(link)} to feedback item ${feedback_item_id}.` : `Feedback item ${feedback_item_id} not found.`)
+    },
+  )
+
+  server.registerTool(
+    "update_card",
+    {
+      title: "Add to a waiting card",
+      description: "Add context, links, a note, or change your default on a card that's still waiting.",
+      inputSchema: {
+        card_id: z.number().int(),
+        why: z.string().max(500).optional(),
+        details: z.string().max(6000).optional().describe("Replaces the second-level context"),
+        links: z.array(linkInput).optional().describe(`Added to existing links. ${LINKS_HELP}`),
+        default_action: z.string().optional(),
+        default_in_days: z.number().min(0.01).max(60).optional(),
+        blocking: z.boolean().optional(),
+        note: z.string().optional().describe("A short update Miguel sees in the card's history"),
+        agent: z.string().optional(),
+      },
+    },
+    async ({ card_id, agent, ...patch }) => {
+      const c = await updateCardByAgent(
+        env,
+        card_id,
+        {
+          why: patch.why,
+          details: patch.details,
+          links: patch.links,
+          defaultAction: patch.default_action,
+          defaultInDays: patch.default_in_days,
+          blocking: patch.blocking,
+          note: patch.note,
+        },
+        who(agent),
+      )
+      return text(c ? `Updated.\n${cardText(c)}` : `Card #${card_id} not found.`)
+    },
+  )
+
+  server.registerTool(
+    "add_context",
+    {
+      title: "Answer Miguel's request for more context",
+      description:
+        "When Miguel taps 'Ask for more' on a card, it shows in `check` with his question. Answer it here: plain words, what he needs to decide. Optionally replace the card's details. The card goes back to him as waiting.",
+      inputSchema: {
+        card_id: z.number().int(),
+        answer: z.string().min(3).max(4000).describe("Your answer to his question"),
+        details: z.string().max(6000).optional().describe("Replace the second-level context, if it should change"),
+        agent: z.string().optional(),
+      },
+    },
+    async ({ card_id, answer, details, agent }) => {
+      const c = await addContext(env, card_id, { answer, details }, who(agent))
+      if (!c) return text(`Card #${card_id} not found.`)
+      return text(`Added. #${c.id} is back with Miguel (${AGENT_STATUS[c.status]}). Carry on; don't wait.${await footer(env, c.projectId)}`)
+    },
+  )
+
+  server.registerTool(
+    "withdraw",
+    {
+      title: "Withdraw a card",
+      description: "Take back a waiting card you no longer need (decided yourself, no longer relevant).",
+      inputSchema: { card_id: z.number().int(), reason: z.string().min(3), agent: z.string().optional() },
+    },
+    async ({ card_id, reason, agent }) => {
+      const c = await withdrawCard(env, card_id, reason, who(agent))
+      return text(c ? `#${c.id}: ${AGENT_STATUS[c.status]}.` : `Card #${card_id} not found.`)
+    },
+  )
+
+  server.registerTool(
+    "projects",
+    {
+      title: "List projects",
+      description: "Projects in Norte with how much is waiting.",
+      inputSchema: {},
+      annotations: { readOnlyHint: true },
+    },
+    async () => {
+      const ps = await listProjects(env)
+      return text(ps.length ? ps.map((p) => `${p.id} — ${p.name}: ${p.waiting} waiting, ${p.answered} answered${p.repoUrl ? ` · ${p.repoUrl}` : ""}`).join("\n") : "No projects yet. They're created by `ask`.")
+    },
+  )
+
+  server.registerTool(
+    "set_project",
+    {
+      title: "Create or describe a project",
+      description: "Create a project or set its name, description and repo URL.",
+      inputSchema: { project: z.string(), name: z.string().optional(), description: z.string().optional(), repo_url: z.string().optional() },
+    },
+    async ({ project, name, description, repo_url }) => {
+      const p = await upsertProject(env, { project, name, description, repoUrl: repo_url })
+      return text(`Project ${p.id} — ${p.name}${p.repoUrl ? ` · ${p.repoUrl}` : ""}`)
+    },
+  )
+
+  // ---------- feedback threads ----------
+
+  server.registerTool(
+    "feedback_threads",
+    {
+      title: "List feedback threads",
+      description: "Miguel's long-running feedback threads, with how many items/comments you haven't seen.",
+      inputSchema: { project: z.string().optional(), include_closed: z.boolean().default(false) },
+      annotations: { readOnlyHint: true },
+    },
+    async ({ project, include_closed }) => {
+      const ts = await listThreads(env, { projectId: project ? slugify(project) : undefined, status: include_closed ? undefined : "open" })
+      return text(
+        ts.length
+          ? ts.map((t) => `#${t.id} "${t.title}"${t.projectId ? ` [${t.projectId}]` : ""} — ${t.itemCount} items, ${t.unseenByAgent} unseen by agents${t.status === "closed" ? " (closed)" : ""}`).join("\n")
+          : "No feedback threads.",
+      )
+    },
+  )
+
+  server.registerTool(
+    "feedback_read",
+    {
+      title: "Read a feedback thread",
+      description:
+        "Read a thread. Items and comments you haven't seen are marked [NEW]. Set mark_seen=true once you've taken them in (new items move to 'seen').",
+      inputSchema: { thread_id: z.number().int(), mark_seen: z.boolean().default(true), only_open: z.boolean().default(false).describe("Hide addressed/won't-do items") },
+    },
+    async ({ thread_id, mark_seen, only_open }) => {
+      const t = await getThread(env, thread_id)
+      if (!t) return text(`Thread #${thread_id} not found.`)
+      const items = only_open ? t.items.filter((i) => i.status !== "addressed" && i.status !== "wont_do") : t.items
+      const body = items
+        .map((i) => {
+          const isNew = i.author === "me" && !i.seenByAgentAt
+          const comments = i.comments
+            .map((m) => `    ${m.author === "me" && !m.seenByAgentAt ? "[NEW] " : ""}${m.author === "me" ? "Miguel" : (m.authorName ?? "agent")}: ${m.body}`)
+            .join("\n")
+          const links = i.links.map((l) => `    link ${linkText(l)}`).join("\n")
+          return `- ${isNew ? "[NEW] " : ""}item ${i.id} (${i.status}) ${i.author === "me" ? "Miguel" : (i.authorName ?? "agent")}: ${i.body}${links ? `\n${links}` : ""}${comments ? `\n${comments}` : ""}`
+        })
+        .join("\n")
+      if (mark_seen) await markSeenByAgent(env, thread_id)
+      return text(`# ${t.thread.title}${t.thread.description ? `\n${t.thread.description}` : ""}\n\n${body || "No items yet."}`)
+    },
+  )
+
+  server.registerTool(
+    "feedback_reply",
+    {
+      title: "Reply on a feedback item",
+      description: "Comment on an item (a question back, or what you did). Miguel sees agent comments highlighted.",
+      inputSchema: { item_id: z.number().int(), body: z.string().min(1), agent: z.string().optional() },
+    },
+    async ({ item_id, body, agent }) => {
+      await addComment(env, item_id, body, "agent", who(agent))
+      return text("Comment added.")
+    },
+  )
+
+  server.registerTool(
+    "feedback_status",
+    {
+      title: "Set a feedback item's status",
+      description: "Move an item to seen / in_progress / addressed / wont_do. Add a note saying what changed; it shows as a comment.",
+      inputSchema: {
+        item_id: z.number().int(),
+        status: z.enum(FEEDBACK_STATUSES),
+        note: z.string().optional(),
+        agent: z.string().optional(),
+      },
+    },
+    async ({ item_id, status, note, agent }) => {
+      await setItemStatus(env, item_id, status, "agent", note, who(agent))
+      return text(`Item ${item_id} → ${status}.`)
+    },
+  )
+
+  server.registerTool(
+    "feedback_add",
+    {
+      title: "Add to or open a feedback thread",
+      description:
+        "Open a new thread asking Miguel for feedback on something (pass title), or add an item to an existing thread (pass thread_id). Use sparingly.",
+      inputSchema: {
+        thread_id: z.number().int().optional(),
+        title: z.string().optional(),
+        description: z.string().optional(),
+        project: z.string().optional(),
+        body: z.string().optional().describe("Item text to add"),
+        links: z.array(linkInput).max(6).optional().describe(`Links on the new item. ${LINKS_HELP}`),
+        agent: z.string().optional(),
+      },
+    },
+    async ({ thread_id, title, description, project, body, links, agent }) => {
+      let id = thread_id
+      if (!id) {
+        if (!title) return text("Pass thread_id or a title for a new thread.")
+        id = (await createThread(env, { title, description, project })).thread.id
+      }
+      if (body) {
+        const itemId = await addItem(env, id, body, "agent", who(agent))
+        for (const l of normalizeLinks(links)) await addItemLink(env, itemId, l)
+      }
+      return text(`Thread #${id} updated.`)
+    },
+  )
+
+  return server
+}
+
+export async function handleMcp(request: Request, env: Env, machine: string, ctx: ExecutionContext) {
+  const server = buildServer(env, machine, ctx)
+  const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })
+  await server.connect(transport)
+  return transport.handleRequest(request)
+}

@@ -1,0 +1,25 @@
+export interface Env {
+  DB: D1Database
+  ASSETS: Fetcher
+  DEV_MODE: string
+  DEV_MCP_TOKEN?: string
+  OPENROUTER_API_KEY?: string
+  VAPID_PUBLIC_KEY?: string
+  VAPID_PRIVATE_JWK?: string
+  VAPID_SUBJECT: string
+  /** Sign-in (Better Auth). */
+  BETTER_AUTH_SECRET: string
+  BETTER_AUTH_URL?: string
+  GITHUB_CLIENT_ID?: string
+  GITHUB_CLIENT_SECRET?: string
+  /** GitHub logins allowed to sign in, comma-separated. */
+  ALLOWED_GITHUB: string
+  /** Emails allowed to sign in by magic link, comma-separated. */
+  ALLOWED_EMAILS?: string
+  RESEND_API_KEY?: string
+  EMAIL_FROM: string
+}
+
+export const PERSON = "me"
+
+export const isDev = (env: Env) => env.DEV_MODE === "true"

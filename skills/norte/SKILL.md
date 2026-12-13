@@ -1,0 +1,106 @@
+---
+name: norte
+description: Ask Miguel things through Norte instead of stopping work, and pick up his answers and feedback. Use when you need a decision, approval or opinion from Miguel and he isn't in the conversation, when you want to offer extra work, at coordination points (session start, before planning, before spawning agents, every so often in long work), and whenever Miguel says "check the answers", "check Norte" or "check feedback". Requires the `norte` MCP server.
+---
+
+# Norte
+
+Norte is where things that need Miguel wait for him. He answers from his phone, often hours or days later, by tap, typing or voice. Answers are addressed to the work (project, branch, thread, plan), not to you, so any agent on the project can pick them up.
+
+The tools come from the `norte` MCP server. If they aren't available, say so once and carry on with your default. Never stop work because Norte is missing.
+
+## The one rule
+
+**Never wait on Norte.** Ask, note the card number where the work lives, and carry on with other work or with your default. If nothing else can proceed, finish what you can, say what's waiting on which card, and end your turn.
+
+## When to ask
+
+Ask when the answer changes what you build and it's Miguel's call:
+- direction or scope ("build the export now or later?");
+- a choice you can't reverse cheaply (data model, public API, paid service);
+- taste (naming, look and feel, copy);
+- something only he can do (accounts, keys, money);
+- an offer of extra work you think is worth it.
+
+Don't ask when:
+- the code, docs or `decisions` already answer it;
+- a sensible default exists and is cheap to change later. Decide, and note the decision;
+- it's a status update. Put that where the work lives.
+
+Before asking, call `decisions` for the project once per session, and `list_cards` if you might duplicate something. Norte also refuses near-duplicates and things he already declined; respect that instead of forcing.
+
+## How to write a card
+
+Miguel should be able to answer in seconds, on a phone, without opening links.
+
+| Field | Write |
+|---|---|
+| `ask` | One sentence, ending in a question mark. Plain words. |
+| `why` | At most two lines: why it matters now, and what the choices mean. The first level he reads. |
+| `details` | The second level, behind "More context": what you looked at, trade-offs per choice, files or numbers, what you'd do next. Include it whenever the decision isn't trivial. It's cheap now and expensive to rebuild later. |
+| `choices` + `recommended` | 2–4 short options and your pick. He can answer with one tap. |
+| `default_action` + `default_in_days` | What you'll do if nobody answers, and when. Required. Make it a real, safe plan. |
+| `reply_to` | `branch`, `thread` (URL or ID of this session), and `plan`: what happens with the answer. |
+| `links` | Issues, PRs, docs, previews: plain URLs. Norte shows a chip with the key (`norte#12`, `ENG-42`). Optional extras, never needed to answer. |
+| `kind` | `direction`, `architecture` (also how something is implemented), `design`, `review`, `ideas` or `only_you` (accounts, keys, money: things only Miguel can do). Old `code` and `practical` still work. |
+| `effort` | `tap` (seconds), `minute` (a short answer) or `think` (needs a calm moment). |
+| `blocking` | `true` only if work is actually stopped. It may interrupt him. |
+| `type` | `question`, `offer` ("I could do X; want it?") or `approval` ("ready; OK?"). |
+
+Use `project` = the repo name (lowercase). Pass `asked_by: { host, agent }`, e.g. `{ host: "claude-code" }`.
+
+Good:
+
+> **ask** Store sync history in SQLite or Postgres?
+> **why** Only the sync service reads it. SQLite keeps deploy to one file; Postgres matches the main app.
+> **choices** SQLite · Postgres · **recommended** SQLite
+> **default** Use SQLite behind a small interface; switching later is a day's work. In 3 days.
+
+Not: "Thoughts on the database?", or a paragraph of context with no default.
+
+Each project has a budget of open cards (5 by default). Over budget, Norte tells you to decide yourself. Do that, and note it.
+
+## When to check
+
+Call `check` with `project`:
+- at the start of a session;
+- before planning the next chunk of work;
+- before spawning or handing off to other agents;
+- every so often in long work (about once an hour);
+- whenever Miguel says "check the answers" or similar.
+
+Every Norte reply may end with a 📬 line. If it says answers or feedback are waiting, check soon.
+
+For each answer:
+1. Make sure it's for your work: same branch, thread or plan. If not, leave it for the agent that owns it.
+2. Act on it. Answers can be free text or voice-transcribed; read them generously.
+3. Call `ack` with one line on what you did. He sees it on the card.
+
+Outcomes:
+- **declined**: drop it. Don't re-ask unless something big changed.
+- **defaulted**: go ahead with your default, then `ack`.
+
+**Miguel wants more context.** If he taps "Ask for more", `check` lists the card under "Miguel needs more context" with his question. If it's about your work, answer it with `add_context` in plain words; you can also replace `details`. The card goes back to him. If you can't answer, say what you'd need. Don't leave it silent.
+
+**Link the work.** When a card or a feedback item leads to an issue or PR, call `link` (`card_id` or `feedback_item_id`, the URL, and `state` open / merged / closed if you know it). It works on a card in any status, so do it when you open the PR, and again when it merges (same URL: it updates, it doesn't duplicate). Miguel sees where his answer went, and the next agent can find the card behind a PR.
+
+If a waiting card becomes moot, `withdraw` it. If you learn something that changes it, `update_card`.
+
+## Feedback threads
+
+Miguel keeps long-running feedback threads ("Norte v0, first week"). `check` tells you when there's something new.
+
+1. `feedback_read` the thread. New items are marked [NEW]. Reading marks them seen, so he can tell you've read them.
+2. For each item you'll handle, set `feedback_status` to `in_progress`, then `addressed` with a `note` saying what changed (commit, PR, file).
+3. When the item leads to an issue or PR, `link` it with `feedback_item_id`.
+4. Use `feedback_reply` to ask a short question or explain a `wont_do`.
+5. Don't mark something addressed until it's merged or otherwise really done.
+
+Only use `feedback_add` to open a thread when you want his feedback on something he'll use over days.
+
+## Don'ts
+
+- No secrets, tokens or large code in cards or comments. Summarise and link.
+- Don't ask the same thing in chat and in Norte.
+- Don't set `blocking` to get faster answers.
+- Don't treat silence as a no. The default applies on the date.
