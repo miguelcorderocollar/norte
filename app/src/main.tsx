@@ -1,6 +1,6 @@
 import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
-import { BrowserRouter, Route, Routes } from "react-router"
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useParams } from "react-router"
 import { QueryClient } from "@tanstack/react-query"
 import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client"
 
@@ -16,10 +16,10 @@ import { FocusPage } from "@/pages/focus"
 import { HomePage } from "@/pages/home"
 import { SignInPage } from "@/pages/signin"
 import {
-  BrowseRoute,
   CallHistoryRoute,
   CallRoute,
-  FeedbackRoute,
+  CardsRoute,
+  NotesRoute,
   prefetchRoutes,
   ProjectRoute,
   ProjectsRoute,
@@ -37,6 +37,13 @@ function Gate({ children }: { children: React.ReactNode }) {
   if (me.error instanceof ApiError && me.error.status === 401)
     return <SignInPage />
   return <>{children}</>
+}
+
+/** Old addresses (/browse, /feedback) keep working for installed apps and saved links: query and #hash carry over. */
+function Redirect({ to, withId }: { to: string; withId?: boolean }) {
+  const { search, hash } = useLocation()
+  const { id } = useParams()
+  return <Navigate to={`${to}${withId && id ? `/${id}` : ""}${search}${hash}`} replace />
 }
 
 const queryClient = new QueryClient({
@@ -67,12 +74,15 @@ createRoot(document.getElementById("root")!).render(
                         path="call/history"
                         element={<CallHistoryRoute />}
                       />
-                      <Route path="browse" element={<BrowseRoute />} />
+                      <Route path="cards" element={<CardsRoute />} />
                       <Route path="cards/:id" element={<CardPage />} />
+                      <Route path="browse" element={<Redirect to="/cards" />} />
                       <Route path="projects" element={<ProjectsRoute />} />
                       <Route path="projects/:id" element={<ProjectRoute />} />
-                      <Route path="feedback" element={<FeedbackRoute />} />
-                      <Route path="feedback/:id" element={<ThreadRoute />} />
+                      <Route path="notes" element={<NotesRoute />} />
+                      <Route path="notes/:id" element={<ThreadRoute />} />
+                      <Route path="feedback" element={<Redirect to="/notes" />} />
+                      <Route path="feedback/:id" element={<Redirect to="/notes" withId />} />
                       <Route path="settings" element={<SettingsRoute />} />
                       <Route path="settings/stats" element={<StatsRoute />} />
                       <Route path="*" element={<HomePage />} />

@@ -115,9 +115,9 @@ Outcomes:
 
 If a waiting card becomes moot, `withdraw` it. If you learn something that changes it, `update_card`.
 
-## Feedback threads
+## Notes (feedback)
 
-Miguel keeps long-running feedback threads ("Norte v0, first week"). `check` tells you when there's something new.
+Miguel calls them **notes** in the app (the Notes tab; the Cards tab lists cards). The tools keep the older name, `feedback_*`. Notes live in threads. Every project has a **General** thread, and quick notes land there unless a topic thread fits. He also keeps topic threads ("Norte v0, first week"). `check` tells you when there's something new.
 
 1. `feedback_read` the thread. New items are marked [NEW]. Reading marks them seen, so he can tell you've read them.
 2. For each item you'll handle, set `feedback_status` to `in_progress`, then `addressed`. A short `note` (commit, PR, file) shows as one muted line under the status; it does **not** post a comment, so Miguel isn't pinged for every status change. Use `feedback_reply` for a real reply. When you create a card from an item, pass `from_feedback` to `ask`: the linked card is how he knows it was picked up.

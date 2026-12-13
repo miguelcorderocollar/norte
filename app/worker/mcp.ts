@@ -68,7 +68,7 @@ const INSTRUCTIONS = `Norte is where things that need Miguel wait for him. He an
 - If Miguel asks for more context on a card, \`check\` shows his question. Answer it with \`add_context\`; the card goes back to him.
 - Call \`check\` at coordination points: at the start of a session, before planning the next chunk, before spawning agents, every so often in long work, and whenever Miguel says "check the answers".
 - After acting on an answer, call \`ack\` with one line on what you did.
-- Feedback threads hold Miguel's longer feedback. Read them with \`feedback_read\`, mark what you've seen, reply, and set statuses as you address items. When an item leads to an issue or PR, pass \`link\` to \`feedback_status\` (in_progress when you start, addressed when it ships) so Miguel sees where it went. Threads are Miguel's space: agents don't add items there; to ask him something, use \`ask\`.
+- Notes (called feedback in the tools, \`feedback_*\`) are Miguel's notes to agents, in threads. In the app they're the Notes tab, and the Cards tab lists cards. Every project has a General thread; quick notes land there. Read them with \`feedback_read\`, mark what you've seen, reply, and set statuses as you address items. When an item leads to an issue or PR, pass \`link\` to \`feedback_status\` (in_progress when you start, addressed when it ships) so Miguel sees where it went. Threads are Miguel's space: agents don't add items there; to ask him something, use \`ask\`.
 - Cards are questions, offers, approvals or tasks. A task is a to-do only Miguel can do ("Test push on your phone"): he taps Done or Can't do (with an optional note) or snoozes it. Read the outcome with \`check\` like any answer.
 - In choices, name who acts ("Miguel merges" / "Agent merges"), never "I" or "you": he reads them out of context.
 - Follow the project's stage, guidelines and "agents may" toggles. \`check\` shows them once, and \`projects\` lists them. A toggle that is off means ask with a card first. Building: decide anything easy to change later yourself. Live: ask before user-facing changes, data migrations and anything risky. Cards are for money, secrets, data, taste and hard-to-undo choices.
@@ -282,7 +282,7 @@ If Miguel already declined or answered something similar, you get that back inst
     {
       title: "Check for Miguel's answers",
       description:
-        "Get answers to act on, plus declined/defaulted outcomes and new feedback. Call at the start of a session, before planning, before spawning agents, every so often in long work, and when Miguel says 'check the answers'. Answered cards stay listed until you `ack` them.",
+        "Get answers to act on, plus declined/defaulted outcomes and new notes (feedback). Call at the start of a session, before planning, before spawning agents, every so often in long work, and when Miguel says 'check the answers'. Answered cards stay listed until you `ack` them.",
       inputSchema: {
         project: z.string().optional().describe("Limit to one project (recommended). Omit to see everything."),
         agent: z.string().optional().describe("Your harness/agent name, for the history"),
@@ -303,7 +303,7 @@ If Miguel already declined or answered something similar, you get that back inst
           `## Miguel needs more context (${r.needsInfo.length})\n\nAnswer his question with \`add_context\` if the card is about your work. The card goes back to him.\n\n${r.needsInfo.map((c) => cardText(c)).join("\n\n")}`,
         )
       if (fb.length)
-        parts.push(`## New feedback\n\n${fb.map((t) => `Thread #${t.id} "${t.title}"${t.isInbox ? INBOX_NOTE : ""}: ${t.unseenByAgent} new item(s)/comment(s). Read with feedback_read.`).join("\n")}`)
+        parts.push(`## New notes (feedback)\n\n${fb.map((t) => `Thread #${t.id} "${t.title}"${t.isInbox ? INBOX_NOTE : ""}: ${t.unseenByAgent} new item(s)/comment(s). Read with feedback_read.`).join("\n")}`)
       if (!parts.length) parts.push("Nothing new from Miguel.")
       parts.push(
         `Still waiting on Miguel: ${r.waiting} card(s).${r.answered.length ? "\nAfter acting on an answer, call `ack` with one line on what you did. If an answer isn't for your work (different branch/thread), leave it for the right agent." : ""}`,
@@ -385,7 +385,7 @@ If Miguel already declined or answered something similar, you get that back inst
     {
       title: "Search everything",
       description:
-        "Full-text search over cards (ask, why, details, answers, follow-ups), feedback (threads, items, comments) and projects. Best matches first, grouped by type, with a snippet around the match. Use it to find an earlier decision or a feedback note; then `get_card` or `feedback_read` with the id. Words match as whole words (stemmed), the last one as a prefix.",
+        "Full-text search over cards (ask, why, details, answers, follow-ups), notes, called feedback here (threads, items, comments) and projects. Best matches first, grouped by type, with a snippet around the match. Use it to find an earlier decision or a feedback note; then `get_card` or `feedback_read` with the id. Words match as whole words (stemmed), the last one as a prefix.",
       inputSchema: {
         query: z.string().min(1).describe("Words to find. All of them must match."),
         type: z.array(z.enum(SEARCH_TYPES)).optional().describe("Limit to project, card or feedback. Default: all."),
@@ -594,8 +594,8 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
   server.registerTool(
     "feedback_threads",
     {
-      title: "List feedback threads",
-      description: "Miguel's long-running feedback threads, with how many items/comments you haven't seen.",
+      title: "List notes threads (feedback)",
+      description: "Miguel's long-running notes threads (feedback; the Notes tab in the app), with how many items/comments you haven't seen.",
       inputSchema: { project: z.string().optional(), include_closed: z.boolean().default(false) },
       annotations: { readOnlyHint: true },
     },
@@ -604,7 +604,7 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
       return text(
         ts.length
           ? ts.map((t) => `#${t.id} "${t.title}"${t.isInbox ? INBOX_NOTE : ""}${t.projectId ? ` [${t.projectId}]` : ""} — ${t.itemCount} items, ${t.unseenByAgent} unseen by agents${t.status === "closed" ? " (closed)" : ""}`).join("\n")
-          : "No feedback threads.",
+          : "No notes threads.",
       )
     },
   )
@@ -612,9 +612,9 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
   server.registerTool(
     "feedback_read",
     {
-      title: "Read a feedback thread",
+      title: "Read a notes thread (feedback)",
       description:
-        "Read a thread. Items and comments you haven't seen are marked [NEW]. Items carry a tag in brackets (bug, idea, ui, task, question) when there is one: auto means a model chose it, otherwise Miguel did. Set mark_seen=true once you've taken them in (new items move to 'seen').",
+        "Read a notes (feedback) thread. Items and comments you haven't seen are marked [NEW]. Items carry a tag in brackets (bug, idea, ui, task, question) when there is one: auto means a model chose it, otherwise Miguel did. Set mark_seen=true once you've taken them in (new items move to 'seen').",
       inputSchema: { thread_id: z.number().int(), mark_seen: z.boolean().default(true), only_open: z.boolean().default(false).describe("Hide addressed/won't-do items") },
     },
     async ({ thread_id, mark_seen, only_open }) => {

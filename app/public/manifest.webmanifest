@@ -15,6 +15,6 @@
   ],
   "shortcuts": [
     { "name": "Something quick", "url": "/focus?effort=tap" },
-    { "name": "Feedback", "url": "/feedback" }
+    { "name": "Notes", "url": "/notes" }
   ]
 }

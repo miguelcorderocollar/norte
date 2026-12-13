@@ -55,7 +55,7 @@ export function QuickFeedback({ aboveTabBar }: { aboveTabBar: boolean }) {
             >
               <Icon icon={KeyboardIcon} size={20} />
             </Button>
-            <Button onClick={voice.stopAndSend} aria-label="Send feedback: stop recording and file it">
+            <Button onClick={voice.stopAndSend} aria-label="Send note: stop recording and file it">
               <Icon icon={SentIcon} data-icon="inline-start" />
               Send
             </Button>
@@ -64,7 +64,7 @@ export function QuickFeedback({ aboveTabBar }: { aboveTabBar: boolean }) {
           <button
             type="button"
             onClick={voice.start}
-            aria-label="Give feedback: record a voice note"
+            aria-label="Add a note: record a voice note"
             className="pointer-events-auto flex size-12 items-center justify-center rounded-xl border bg-card text-foreground shadow-md transition-transform outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 active:scale-95"
           >
             <Icon icon={Mic01Icon} size={22} />
@@ -75,7 +75,7 @@ export function QuickFeedback({ aboveTabBar }: { aboveTabBar: boolean }) {
       <Dialog open={typing} onOpenChange={setTyping}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Feedback</DialogTitle>
+            <DialogTitle>Note</DialogTitle>
             <DialogDescription>Norte files it in the right project. You can move it after.</DialogDescription>
           </DialogHeader>
           <VoiceInput

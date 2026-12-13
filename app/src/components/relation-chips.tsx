@@ -17,7 +17,7 @@ export function RelationChips({ relations, className }: { relations: Relation[];
     <div className={cn("flex flex-wrap gap-1.5", className)}>
       {relations.map((r) => {
         const o = r.other
-        const to = o.type === "card" ? `/cards/${o.id}` : `/feedback/${o.threadId ?? 0}#i${o.id}`
+        const to = o.type === "card" ? `/cards/${o.id}` : `/notes/${o.threadId ?? 0}#i${o.id}`
         const ref = o.type === "card" ? `#${o.id}` : ""
         return (
           <Link

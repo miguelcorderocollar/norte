@@ -251,6 +251,8 @@ export type FeedbackThread = {
   status: "open" | "closed"
   /** The Inbox: where quick notes wait until they are filed, and stay if no project fits. */
   isInbox: boolean
+  /** The project's General thread: made with the project, where quick notes for it land. */
+  isGeneral: boolean
   createdAt: number
   updatedAt: number
   itemCount: number

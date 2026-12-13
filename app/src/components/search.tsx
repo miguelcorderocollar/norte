@@ -84,8 +84,8 @@ export function Marked({ text }: { text: string }) {
 function hitPath(h: SearchHit) {
   if (h.kind === "project") return `/projects/${h.id}`
   if (h.kind === "card") return `/cards/${h.id}`
-  if (h.kind === "thread") return `/feedback/${h.threadId}`
-  return `/feedback/${h.threadId}#${h.kind === "item" ? "i" : "c"}${h.id}`
+  if (h.kind === "thread") return `/notes/${h.threadId}`
+  return `/notes/${h.threadId}#${h.kind === "item" ? "i" : "c"}${h.id}`
 }
 
 function statusText(h: SearchHit) {
@@ -126,7 +126,7 @@ function SearchDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (op
         ? ([
             ["Projects", data.projects],
             ["Cards", data.cards],
-            ["Feedback", data.feedback],
+            ["Notes", data.feedback],
           ] as const).filter(([, l]) => l.length)
         : [],
     [typed, data],
@@ -177,7 +177,7 @@ function SearchDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (op
                 choose(hits[at])
               }
             }}
-            placeholder="Search cards, feedback, projects"
+            placeholder="Search cards, notes, projects"
             aria-label="Search"
             enterKeyHint="search"
             autoComplete="off"
@@ -224,7 +224,7 @@ function SearchDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (op
                 ))}
               </section>
             ) : (
-              <p className="px-3 py-8 text-center text-sm text-muted-foreground">Find a card, a note in a feedback thread, or a project.</p>
+              <p className="px-3 py-8 text-center text-sm text-muted-foreground">Find a card, a note, or a project.</p>
             )
           ) : groups.length ? (
             <div className={cn("flex flex-col gap-2 transition-opacity", !fresh && "opacity-60")}>

@@ -500,6 +500,7 @@ export function useFeedbackActions() {
           description: v.description ?? null,
           status: "open",
           isInbox: false,
+          isGeneral: false,
           createdAt: t,
           updatedAt: t,
           itemCount: 0,

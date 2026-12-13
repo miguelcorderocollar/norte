@@ -13,9 +13,9 @@ import { OfflineChip } from "./offline-chip"
 
 const NAV = [
   { to: "/", label: "Home", icon: Home01Icon, end: true },
-  { to: "/browse", label: "Browse", icon: InboxIcon },
+  { to: "/cards", label: "Cards", icon: InboxIcon },
   { to: "/projects", label: "Projects", icon: Folder01Icon },
-  { to: "/feedback", label: "Feedback", icon: BubbleChatIcon },
+  { to: "/notes", label: "Notes", icon: BubbleChatIcon },
   { to: "/settings", label: "Settings", icon: Settings01Icon },
 ]
 
@@ -56,7 +56,7 @@ export function AppShell() {
           >
             <Icon icon={n.icon} size={18} />
             {n.label}
-            {n.to === "/feedback" && feedbackDot && <span className="ml-auto size-2 rounded-full bg-brand" />}
+            {n.to === "/notes" && feedbackDot && <span className="ml-auto size-2 rounded-full bg-brand" />}
           </NavLink>
         ))}
       </aside>
@@ -101,7 +101,7 @@ export function AppShell() {
                 {({ isActive }) => (
                   <>
                     <Icon icon={n.icon} size={24} strokeWidth={isActive ? 2 : 1.7} />
-                    {n.to === "/feedback" && feedbackDot && !isActive && <span className="absolute top-2 right-2.5 size-2 rounded-full bg-brand ring-2 ring-background" />}
+                    {n.to === "/notes" && feedbackDot && !isActive && <span className="absolute top-2 right-2.5 size-2 rounded-full bg-brand ring-2 ring-background" />}
                   </>
                 )}
               </NavLink>

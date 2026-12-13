@@ -27,6 +27,7 @@ function rowToThread(r: Row): FeedbackThread {
     description: (r.description as string) ?? null,
     status: r.status as FeedbackThread["status"],
     isInbox: r.is_inbox === 1,
+    isGeneral: r.is_general === 1,
     createdAt: r.created_at as number,
     updatedAt: r.updated_at as number,
     itemCount: (r.item_count as number) ?? 0,
@@ -48,7 +49,7 @@ export async function listThreads(env: Env, opts: { projectId?: string; status?:
     where.push(`t.status = ?`)
     binds.push(opts.status)
   }
-  const { results } = await env.DB.prepare(`${THREAD_SELECT} WHERE ${where.join(" AND ")} ORDER BY t.status = 'closed', t.is_inbox DESC, t.updated_at DESC`)
+  const { results } = await env.DB.prepare(`${THREAD_SELECT} WHERE ${where.join(" AND ")} ORDER BY t.status = 'closed', t.is_inbox DESC, t.is_general DESC, t.updated_at DESC`)
     .bind(...binds)
     .all()
   return results.map(rowToThread)
@@ -125,6 +126,8 @@ export async function createThread(
 export async function updateThread(env: Env, id: number, patch: { title?: string; description?: string; status?: "open" | "closed" }) {
   const cur = await getThread(env, id)
   if (!cur) return null
+  // General stays open: it's where a project's notes land.
+  if (cur.thread.isGeneral && patch.status === "closed") patch = { ...patch, status: undefined }
   const renamed = patch.title !== undefined && patch.title.trim() !== "" && patch.title !== cur.thread.title
   await env.DB.prepare(
     `UPDATE feedback_threads SET title = ?, title_source = CASE WHEN ? THEN 'manual' ELSE title_source END, description = ?, status = ?, updated_at = ? WHERE id = ?`,

@@ -54,7 +54,7 @@ export function HomePage() {
             <EmptyTitle>All clear</EmptyTitle>
           </EmptyHeader>
           <EmptyContent>
-            <Button variant="outline" nativeButton={false} render={<Link to="/browse?status=answered,picked_up,declined,defaulted" />}>
+            <Button variant="outline" nativeButton={false} render={<Link to="/cards?status=answered,picked_up,declined,defaulted" />}>
               See past answers
             </Button>
           </EmptyContent>
@@ -109,7 +109,7 @@ export function HomePage() {
 
       {data.feedbackUnseenByMe > 0 && (
         <Doors>
-          <Door to="/feedback" title="Agents replied to your feedback" />
+          <Door to="/notes" title="Agents replied to your notes" />
         </Doors>
       )}
 
@@ -131,7 +131,7 @@ export function HomePage() {
         </section>
       )}
 
-      <Button variant="link" className="self-start px-0" nativeButton={false} render={<Link to="/browse" />}>
+      <Button variant="link" className="self-start px-0" nativeButton={false} render={<Link to="/cards" />}>
         See everything
         <Icon icon={ArrowRight01Icon} data-icon="inline-end" />
       </Button>
