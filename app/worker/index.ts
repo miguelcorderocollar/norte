@@ -1,6 +1,6 @@
 import { Hono, type Context, type Next } from "hono"
 import { getAuth } from "./auth"
-import { PRIORITY_IDS, SEARCH_TYPES, normalizeKind, type Answer, type Priority, type FeedbackStatus, type SearchType, type Settings } from "@shared/model"
+import { NOTE_TAGS, PRIORITY_IDS, isNoteTag, SEARCH_TYPES, normalizeKind, type Answer, type Priority, type FeedbackStatus, type SearchType, type Settings } from "@shared/model"
 import {
   addMyNote,
   removeMyNote,
@@ -31,6 +31,7 @@ import {
   listThreads,
   markSeenByMe,
   setItemStatus,
+  setItemTag,
   setItemTitle,
   updateThread,
 } from "./feedback"
@@ -52,6 +53,7 @@ import { createToken, getSettings, listTokens, revokeToken, saveSettings, verify
 import { transcribe } from "./transcribe"
 import { addQuickItem, itemPlacement, moveItem, routeQuickItem } from "./routing"
 import { autoTitleItem, autoTitleThread, backfillTitles } from "./titles"
+import { autoTagItem, backfillTags } from "./tags"
 import { createVoiceSession, endVoiceCall, listVoiceCalls, recordVoiceAction, removeVoiceAction, voiceUsage } from "./voice"
 
 /** What the voice agent can say when a card isn't open any more. */
@@ -237,7 +239,10 @@ api.post("/feedback/quick", async (c) => {
   if (!body?.trim()) return c.json({ error: "Nothing to file" }, 400)
   const { itemId, threadId, created } = await addQuickItem(c.env, body, clientId)
   // A repeat of a request that already worked (a Retry after a lost answer) is not filed or routed twice.
-  if (created) c.executionCtx.waitUntil(routeQuickItem(c.env, itemId))
+  if (created) {
+    c.executionCtx.waitUntil(routeQuickItem(c.env, itemId))
+    c.executionCtx.waitUntil(autoTagItem(c.env, itemId).catch(() => {}))
+  }
   return c.json({ itemId, threadId })
 })
 api.get("/feedback/items/:id/placement", async (c) => {
@@ -262,6 +267,7 @@ api.post("/feedback/:id/items", async (c) => {
   const { body } = await c.req.json<{ body: string }>()
   const itemId = await addItem(c.env, id(c), body, "me")
   c.executionCtx.waitUntil(autoTitleItem(c.env, itemId))
+  c.executionCtx.waitUntil(autoTagItem(c.env, itemId).catch(() => {}))
   return c.json({ ...(await getThread(c.env, id(c))), itemId })
 })
 api.delete("/feedback/items/:id", async (c) => c.json({ ok: await deleteMyItem(c.env, id(c)) }))
@@ -270,10 +276,16 @@ api.post("/feedback/:id/seen", async (c) => {
   return c.json({ ok: true })
 })
 api.patch("/feedback/items/:id", async (c) => {
-  const body = await c.req.json<{ body?: string; title?: string; status?: FeedbackStatus; note?: string }>()
+  const body = await c.req.json<{ body?: string; title?: string; status?: FeedbackStatus; note?: string; tag?: string | null }>()
   if (body.body) {
     await editItem(c.env, id(c), body.body)
     c.executionCtx.waitUntil(autoTitleItem(c.env, id(c)))
+    c.executionCtx.waitUntil(autoTagItem(c.env, id(c)).catch(() => {}))
+  }
+  // Set or clear the tag by hand (null clears). A manual tag, even a cleared one, is never overwritten.
+  if (body.tag !== undefined) {
+    if (body.tag !== null && !isNoteTag(body.tag)) return c.json({ error: `Tag must be one of ${NOTE_TAGS.join(", ")}, or null` }, 400)
+    await setItemTag(c.env, id(c), body.tag)
   }
   if (body.title !== undefined && (await setItemTitle(c.env, id(c), body.title))) c.executionCtx.waitUntil(autoTitleItem(c.env, id(c)))
   if (body.status) await setItemStatus(c.env, id(c), body.status, "me", body.note)
@@ -347,6 +359,11 @@ api.post("/dev/seed", async (c) => (isDev(c.env) ? c.json(await seed(c.env, c.re
 api.post("/dev/backfill-titles", async (c) => {
   if (!isDev(c.env) && c.env.TITLE_BACKFILL !== "true") return c.json({ error: "dev only" }, 403)
   return c.json(await backfillTitles(c.env, { limit: Number(c.req.query("limit")) || undefined, after: Number(c.req.query("after")) || undefined }))
+})
+// Backfill note tags with Jev, a few per call: POST until `next` is null, passing it back as ?after=. Same gate as titles.
+api.post("/dev/backfill-tags", async (c) => {
+  if (!isDev(c.env) && c.env.TITLE_BACKFILL !== "true") return c.json({ error: "dev only" }, 403)
+  return c.json(await backfillTags(c.env, { limit: Number(c.req.query("limit")) || undefined, after: Number(c.req.query("after")) || undefined }))
 })
 api.post("/dev/seed-calls", async (c) => (isDev(c.env) ? c.json(await seedCalls(c.env)) : c.json({ error: "dev only" }, 403)))
 
