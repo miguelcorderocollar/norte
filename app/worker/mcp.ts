@@ -42,7 +42,7 @@ import {
 } from "./feedback"
 import { notifyOnAsk } from "./notify"
 import { slugify } from "./util"
-import { LINK_KINDS, LINK_PROVIDERS, LINK_STATES, linkLabel, normalizeLink, normalizeLinks, type Link } from "@shared/links"
+import { LINK_KINDS, LINK_PROVIDERS, LINK_STATES, linkLabel, normalizeLink, type Link } from "@shared/links"
 
 const INSTRUCTIONS = `Norte is where things that need Miguel wait for him. He answers from his phone, often hours or days later.
 - Never block on Norte. Ask, then carry on with other work or use your default.
