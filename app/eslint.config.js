@@ -20,6 +20,8 @@ export default defineConfig([
     },
     rules: {
       'react-refresh/only-export-components': 'off',
+      // Lets generated shadcn files drop a prop with `{ prop: _unused, ...rest }` (ui/spinner.tsx).
+      '@typescript-eslint/no-unused-vars': ['error', { ignoreRestSiblings: true }],
     },
   },
 ])
