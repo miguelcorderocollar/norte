@@ -11,7 +11,7 @@ import type {
   Project,
   ReplyTo,
 } from "@shared/model"
-import { linkLabel, mergeLinks, normalizeLinks, type Link, type LinkInput } from "@shared/links"
+import { linkLabel, mergeLinks, normalizeLinks, readLinks, type Link, type LinkInput } from "@shared/links"
 import { PERSON, type Env } from "./env"
 import { getSettings } from "./settings"
 import { now, parseJson, similarity, slugify } from "./util"
@@ -36,7 +36,7 @@ export function rowToCard(r: Row): Card {
     defaultAction: r.default_action as string,
     defaultAt: r.default_at as number,
     replyTo: parseJson<ReplyTo>(r.reply_to, {}),
-    links: normalizeLinks(parseJson<unknown>(r.links, [])),
+    links: readLinks(parseJson<unknown>(r.links, [])),
     kind: r.kind as Kind,
     effort: r.effort as Effort,
     blocking: !!r.blocking,
@@ -253,7 +253,7 @@ export async function askCard(env: Env, input: AskInput): Promise<AskOutcome> {
       input.defaultAction.trim(),
       t + Math.max(0.01, days) * DAY,
       JSON.stringify(input.replyTo ?? {}),
-      JSON.stringify(normalizeLinks(input.links)),
+      JSON.stringify(mergeLinks([], normalizeLinks(input.links))),
       input.kind,
       input.effort,
       input.blocking ? 1 : 0,
