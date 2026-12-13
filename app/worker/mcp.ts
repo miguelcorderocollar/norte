@@ -29,6 +29,7 @@ import {
 import {
   ackCard,
   addCardLink,
+  addEvent,
   addContext,
   askCard,
   checkForAgent,
@@ -56,6 +57,8 @@ import {
 import { notifyOnAsk } from "./notify"
 import { search } from "./search"
 import { slugify } from "./util"
+import { addRelation, parseTarget, withRelations } from "./relations"
+import { RELATION_KINDS, relationLabel, type Relation } from "@shared/model"
 import { LINK_KINDS, LINK_PROVIDERS, LINK_STATES, linkIdentity, linkLabel, normalizeLink, type Link } from "@shared/links"
 
 const INSTRUCTIONS = `Norte is where things that need Miguel wait for him. He answers from his phone, often hours or days later.
@@ -109,6 +112,7 @@ export function cardText(c: Card, detail = false) {
     const reply = [r.branch && `branch ${r.branch}`, r.thread && `thread ${r.thread}`, r.session && `session ${r.session}`].filter(Boolean).join(", ")
     if (reply) lines.push(`Reply-to: ${reply}`)
     if (r.plan) lines.push(`Plan with the answer: ${r.plan}`)
+    if (c.relations.length) lines.push(`Relations:\n${c.relations.map((x) => `  ${relationText(x)}`).join("\n")}`)
     if (c.links.length) lines.push(`Links:\n${c.links.map((l) => `  ${linkText(l)}`).join("\n")}`)
   }
   if (c.status === "picked_up") lines.push(`Picked up by ${c.pickedUpBy}: ${c.pickupNote}`)
@@ -128,6 +132,13 @@ async function footer(env: Env, project?: string) {
 }
 
 /** One line per link: `[pr] norte#17 (merged) Add links: https://…` */
+/** `Follows card #12 "Pick a theme" (answered)` · `Next round: card #19 …` · `From feedback item 7 "…"` */
+const relationText = (r: Relation) => {
+  const o = r.other
+  const what = o.type === "card" ? `card #${o.id}` : `feedback item ${o.id}`
+  return `${relationLabel(r)}: ${what} "${o.label.slice(0, 80)}"${o.status ? ` (${o.status})` : ""}`
+}
+
 const linkText = (l: Link) => l.invalid ? `[not a web link] ${l.title ? `${l.title}: ` : ""}${l.url}` : `[${l.provider === "url" ? l.kind : `${l.provider} ${l.kind}`}] ${linkLabel(l)}${l.state ? ` (${l.state})` : ""}${l.title && l.key ? ` ${l.title}` : ""}: ${l.url}`
 
 const LINKS_HELP =
@@ -202,6 +213,8 @@ If Miguel already declined or answered something similar, you get that back inst
           })
           .optional(),
         links: z.array(linkInput).max(6).optional().describe(`PRs, issues, docs this card is about. ${LINKS_HELP}`),
+        follows: z.number().int().optional().describe("Card id this is a second round of. Use it when Miguel asked for another round or more options after answering: a new card that follows the old one, not a new unrelated card. Both cards then show the chain."),
+        from_feedback: z.array(z.number().int()).max(6).optional().describe("Feedback item ids this card comes from. Miguel sees the card on the item, so he knows it was created."),
         kind: z
           .preprocess((v) => (typeof v === "string" ? normalizeKind(v) : v), z.enum(KIND_IDS))
           .describe("Old names `code` and `practical` still work (mapped to architecture and only_you)."),
@@ -229,6 +242,8 @@ If Miguel already declined or answered something similar, you get that back inst
         defaultInDays: a.default_in_days,
         replyTo: a.reply_to,
         links: a.links,
+        follows: a.follows,
+        fromFeedback: a.from_feedback,
         kind: a.kind,
         effort: a.effort,
         blocking: a.blocking,
@@ -258,7 +273,7 @@ If Miguel already declined or answered something similar, you get that back inst
           msg = `Miguel already answered something similar:\n${cardText(r.card, true)}\nUse that answer. If it's genuinely different, ask again with force=true.`
           break
       }
-      return text(msg + (r.outcome === "created" ? actorWarning(choices) + taskChoicesWarning(a.type, a.choices) + stageWarning(stage, a.kind, a.effort) : "") + (await footer(env, a.project)))
+      return text(msg + (r.outcome === "created" ? (r.relationErrors?.length ? `\nNot related: ${r.relationErrors.join(" ")}` : "") + actorWarning(choices) + taskChoicesWarning(a.type, a.choices) + stageWarning(stage, a.kind, a.effort) : "") + (await footer(env, a.project)))
     },
   )
 
@@ -277,6 +292,7 @@ If Miguel already declined or answered something similar, you get that back inst
     async ({ project, agent }) => {
       const r = await checkForAgent(env, project, who(agent))
       const fb = await feedbackPendingForAgent(env, project ? slugify(project) : undefined)
+      await withRelations(env, [...r.answered, ...r.outcomes, ...r.needsInfo])
       const parts: string[] = []
       const guide = project ? await guidelinesForCheck(env, slugify(project), who(agent)) : ""
       if (guide) parts.push(guide)
@@ -419,6 +435,7 @@ If Miguel already declined or answered something similar, you get that back inst
         limit,
         includeDeferred: true,
       })
+      await withRelations(env, cards)
       return text(cards.length ? cards.map((c) => cardText(c, true)).join("\n\n") : "No decisions recorded for this project yet.")
     },
   )
@@ -426,21 +443,32 @@ If Miguel already declined or answered something similar, you get that back inst
   server.registerTool(
     "link",
     {
-      title: "Link a card or feedback item to an issue or PR",
-      description: `Attach one link to a card or a feedback item, in any status, without rewriting it. Use it when work leads to an issue or PR (\`link card_id=12 url=<PR url> state=open\`), and again to update the state (same target, even by a different URL form: it updates, nothing is duplicated). Re-linking keeps what you don't send: the key, title and state stay, and the reply shows the result. State can't be cleared, only changed. Miguel sees a small chip with the key and state; agents later see it in \`check\`, \`get_card\` and \`feedback_read\`. Pass exactly one of card_id or feedback_item_id. ${LINKS_HELP}`,
+      title: "Link a card or feedback item to an issue, PR, card or feedback item",
+      description: `Attach one link to a card or a feedback item, in any status, without rewriting it. Use it when work leads to an issue or PR (\`link card_id=12 url=<PR url> state=open\`), and again to update the state (same target, even by a different URL form: it updates, nothing is duplicated). Re-linking keeps what you don't send: the key, title and state stay, and the reply shows the result. State can't be cleared, only changed. Miguel sees a small chip with the key and state; agents later see it in \`check\`, \`get_card\` and \`feedback_read\`. Pass exactly one of card_id or feedback_item_id.
+Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another card or feedback item, with \`relation\` = ${RELATION_KINDS.join(" | ")} (default related). follows: this card is a second round of card:N. from_feedback: this card came from feedback:N (or pass the feedback item and card:N). Both sides show it. ${LINKS_HELP}`,
       inputSchema: {
         card_id: z.number().int().optional(),
         feedback_item_id: z.number().int().optional(),
-        url: z.string(),
+        url: z.string().describe("An http(s) URL, or card:<id> / feedback:<id> for something in Norte"),
+        relation: z.enum(RELATION_KINDS).optional().describe("Only for card:/feedback: targets. Default related."),
         title: z.string().max(120).optional().describe("Short title, e.g. the PR title"),
         state: z.enum(LINK_STATES).optional(),
         agent: z.string().optional(),
       },
     },
-    async ({ card_id, feedback_item_id, url, title, state, agent }) => {
+    async ({ card_id, feedback_item_id, url, relation, title, state, agent }) => {
       if ((card_id === undefined) === (feedback_item_id === undefined)) return text("Pass exactly one of card_id or feedback_item_id.")
+      const target = parseTarget(url)
+      if (target) {
+        const self = card_id !== undefined ? { type: "card" as const, id: card_id } : { type: "feedback" as const, id: feedback_item_id! }
+        const r = await addRelation(env, self, target, relation ?? "related")
+        if (!r.ok) return text(`Not linked: ${r.error}`)
+        const label = (x: { type: string; id: number }) => (x.type === "card" ? `card #${x.id}` : `feedback item ${x.id}`)
+        if (r.created && r.from.type === "card") await addEvent(env, r.from.id, "agent", "linked", `${r.kind === "follows" ? "Follows" : r.kind === "from_feedback" ? "From" : "Related to"} ${label(r.to)}`, who(agent))
+        return text(r.created ? `Linked ${label(r.from)} → ${label(r.to)} (${r.kind}).` : `Already linked: ${label(r.from)} → ${label(r.to)} (${r.kind}).`)
+      }
       const link = normalizeLink({ url, title, state })
-      if (!link) return text("Not linked: url must be an http(s) URL.")
+      if (!link) return text("Not linked: url must be an http(s) URL, or card:<id> / feedback:<id>.")
       if (card_id !== undefined) {
         const c = await addCardLink(env, card_id, link, who(agent))
         const merged = c?.links.find((x) => linkIdentity(x) === linkIdentity(link)) ?? link
@@ -599,8 +627,9 @@ If Miguel already declined or answered something similar, you get that back inst
           const comments = i.comments
             .map((m) => `    ${m.author === "me" && !m.seenByAgentAt ? "[NEW] " : ""}${m.author === "me" ? "Miguel" : (m.authorName ?? "agent")}: ${m.body}`)
             .join("\n")
-          const links = i.links.map((l) => `    link ${linkText(l)}`).join("\n")
-          return `- ${isNew ? "[NEW] " : ""}item ${i.id} "${i.title}" (${i.status}) ${i.author === "me" ? "Miguel" : (i.authorName ?? "agent")}: ${i.body}${links ? `\n${links}` : ""}${comments ? `\n${comments}` : ""}`
+          const links = [...i.relations.map((x) => `    ${relationText(x)}`), ...i.links.map((l) => `    link ${linkText(l)}`)].join("\n")
+          const note = i.statusNote ? `\n    status note: ${i.statusNote}` : ""
+          return `- ${isNew ? "[NEW] " : ""}item ${i.id} "${i.title}" (${i.status}) ${i.author === "me" ? "Miguel" : (i.authorName ?? "agent")}: ${i.body}${note}${links ? `\n${links}` : ""}${comments ? `\n${comments}` : ""}`
         })
         .join("\n")
       if (mark_seen) await markSeenByAgent(env, thread_id)
@@ -625,7 +654,7 @@ If Miguel already declined or answered something similar, you get that back inst
     "feedback_status",
     {
       title: "Set a feedback item's status",
-      description: "Move an item to seen / in_progress / addressed / wont_do. Add a note saying what changed; it shows as a comment. Pass `link` (the issue or PR URL) in the same call when the item leads to one: set it with in_progress, and again with addressed and `link_state` merged/closed. Miguel sees status and linked issues/PRs at a glance. " + LINKS_HELP,
+      description: "Move an item to seen / in_progress / addressed / wont_do. The optional note shows as one muted line under the status; it does not post a comment (use `feedback_reply` for a real reply), and a change without a note clears the old note. When you make a card from an item, pass `from_feedback` to `ask` so Miguel sees the card on the item. Pass `link` (the issue or PR URL) in the same call when the item leads to one: set it with in_progress, and again with addressed and `link_state` merged/closed. Miguel sees status and linked issues/PRs at a glance. " + LINKS_HELP,
       inputSchema: {
         item_id: z.number().int(),
         status: z.enum(FEEDBACK_STATUSES),
@@ -636,10 +665,10 @@ If Miguel already declined or answered something similar, you get that back inst
         agent: z.string().optional(),
       },
     },
-    async ({ item_id, status, note, link, link_title, link_state, agent }) => {
+    async ({ item_id, status, note, link, link_title, link_state }) => {
       const parsed = link ? normalizeLink({ url: link, title: link_title, state: link_state }) : null
       if (link && !parsed) return text("Not changed: link must be an http(s) URL.")
-      await setItemStatus(env, item_id, status, "agent", note, who(agent))
+      await setItemStatus(env, item_id, status, "agent", note)
       if (parsed) {
         const merged = await addItemLink(env, item_id, parsed)
         return text(`Item ${item_id} → ${status}.${merged ? ` Linked ${linkText(merged)}.` : ""}`)

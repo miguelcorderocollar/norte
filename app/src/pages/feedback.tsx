@@ -14,6 +14,7 @@ import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group"
 import { LinkChips } from "@/components/link-chips"
+import { RelationChips } from "@/components/relation-chips"
 import { STATUS_STYLE, StatusBadge } from "@/components/status-badge"
 import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@/components/ui/item"
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -24,6 +25,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { useFeedbackActions, useProjects, useSearch, useThread, useThreads } from "@/lib/api"
 import { openMove } from "@/lib/quick-feedback"
 import { ago } from "@/lib/time"
+import { sent } from "@/lib/sounds"
 import { useDebounced } from "@/lib/use-debounced"
 import { cn } from "@/lib/utils"
 
@@ -292,7 +294,10 @@ export function ThreadPage() {
         <VoiceInput
           placeholder="Add a note: something you noticed, liked, or want changed"
           submitLabel="Add"
-          onSubmit={(body, _via, voice) => actions.addItem.mutateAsync({ threadId: id, body, voice })}
+          onSubmit={(body, _via, voice) => {
+            sent("feedback", "Added")
+            return actions.addItem.mutateAsync({ threadId: id, body, voice })
+          }}
         />
       )}
 
@@ -348,7 +353,7 @@ function SeenMark({ author, seenByAgentAt }: { author: "me" | "agent"; seenByAge
   return seenByAgentAt ? (
     <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
       <Icon icon={ViewIcon} size={12} />
-      Seen
+      Seen by agent
     </span>
   ) : (
     <Badge variant="outline" className="border-brand/40 text-brand">
@@ -446,9 +451,12 @@ function FeedbackItemView({ item, inbox, isNew }: { item: FeedbackItem; inbox: b
           {n}
         </span>
       )}
+      <RelationChips relations={item.relations} className="contents" />
       <LinkChips links={item.links} className="contents" />
     </div>
   )
+  // The agent's latest note on a status change: one muted line, not a comment.
+  const statusNote = item.statusNote ? <p className="text-xs text-muted-foreground">{item.statusNote}</p> : null
 
   if (folded)
     return (
@@ -457,6 +465,7 @@ function FeedbackItemView({ item, inbox, isNew }: { item: FeedbackItem; inbox: b
           <span className="flex min-w-0 flex-1 flex-col gap-2">
             <span className={cn(TITLE_CLASS, "line-clamp-1", done && "text-muted-foreground")}>{item.title || item.body}</span>
             {details}
+            {statusNote}
           </span>
           <Icon icon={ArrowDown01Icon} size={16} className="mt-0.5 shrink-0 text-muted-foreground" />
         </button>
@@ -474,6 +483,7 @@ function FeedbackItemView({ item, inbox, isNew }: { item: FeedbackItem; inbox: b
         )}
       </div>
       {details}
+      {statusNote}
       {hasBody && <p className={cn("text-[15px] leading-relaxed whitespace-pre-wrap", done && "text-muted-foreground")}>{item.body}</p>}
       {item.comments.length > 0 && (
         <ol className="flex flex-col gap-2 border-l-2 pl-3">
@@ -503,6 +513,7 @@ function FeedbackItemView({ item, inbox, isNew }: { item: FeedbackItem; inbox: b
           autoFocus
           onSubmit={(body, _via, voice) => {
             setReplying(false)
+            sent("note", "Sent")
             return actions.comment.mutateAsync({ itemId: item.id, body, voice })
           }}
         />

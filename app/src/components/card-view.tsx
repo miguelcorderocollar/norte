@@ -26,10 +26,12 @@ import { useCardActions } from "@/lib/api"
 import { clearDraft, useDraft, type StoredDraft } from "@/lib/drafts"
 import { ago, snoozeQuick, toLocalInput, when } from "@/lib/time"
 import { cn } from "@/lib/utils"
+import { sent } from "@/lib/sounds"
 import { Icon, KIND_ICON, TYPE_ICON } from "./icons"
 import { PriorityMark, PriorityPicker } from "./priority"
 import { ProjectMark } from "./project-icon"
 import { LinkChips } from "./link-chips"
+import { RelationChips } from "./relation-chips"
 import { VoiceInput } from "./voice-input"
 import type { VoiceNote } from "@/lib/voice-note"
 
@@ -134,6 +136,7 @@ function CardForm({ card, onDone, draft }: Props & { draft?: StoredDraft }) {
     })
     setChanging(false)
     setPicked(null)
+    sent("answer")
     onDone?.("answered")
   }
 
@@ -153,6 +156,7 @@ function CardForm({ card, onDone, draft }: Props & { draft?: StoredDraft }) {
       title: "Declined",
       description: "Remembered. Agents won't ask this again.",
     })
+    sent("decline", "Declined")
     onDone?.("declined")
   }
 
@@ -164,6 +168,7 @@ function CardForm({ card, onDone, draft }: Props & { draft?: StoredDraft }) {
       title: `Snoozed until ${label}`,
       description: "Out of sight until then.",
     })
+    sent("snooze", "Snoozed")
     onDone?.("deferred")
   }
 
@@ -171,10 +176,12 @@ function CardForm({ card, onDone, draft }: Props & { draft?: StoredDraft }) {
     clearDraft(card.id)
     if (mode === "ask") {
       actions.moreInfo.mutate({ id: card.id, question: text, via, voice })
+      sent("more", "Asked")
       onDone?.("asked")
     } else if (mode === "note") {
       actions.note.mutate({ id: card.id, body: text, voice })
       setMode("reply")
+      sent("note", "Note added")
       toast.add({
         title: "Note added",
         description: "The agents see it next time they check. The card is still waiting.",
@@ -482,9 +489,10 @@ function Outcome({ card, onChange }: { card: Card; onChange: () => void }) {
 function Context({ card }: { card: Card }) {
   const r = card.replyTo
   const asked = [card.askedBy.agent, card.askedBy.host, card.askedBy.machine].filter(Boolean).join(" · ")
-  if (!card.links.length && !r.branch && !r.thread && !r.plan && !asked) return null
+  if (!card.links.length && !card.relations.length && !r.branch && !r.thread && !r.plan && !asked) return null
   return (
     <div className="flex flex-col gap-3 border-t pt-4 text-sm">
+      <RelationChips relations={card.relations} />
       <LinkChips links={card.links} />
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-muted-foreground">
         {asked && (

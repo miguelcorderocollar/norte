@@ -4,6 +4,7 @@
 import type { Card, FeedbackItem, FeedbackThread } from "@shared/model"
 import { VOICE_TOOLS, type VoiceAction, type VoiceToolName } from "@shared/voice"
 import { api } from "./api"
+import { soundForTool, type SoundKind } from "./sounds"
 
 const WRITE = new Set<string>(VOICE_TOOLS.filter((t) => t.write).map((t) => t.name))
 const clip = (s: string | null | undefined, n: number) => (s && s.length > n ? `${s.slice(0, n)}…` : (s ?? null))
@@ -30,7 +31,7 @@ export type ToolContext = {
   /** Something ran. `undo` takes it back, when that is cheap and safe. */
   log: (a: VoiceAction, undo?: () => Promise<unknown>) => void
   /** A short sound on the phone so he knows it landed. */
-  chime: (kind: "done" | "feedback") => void
+  chime: (kind: SoundKind) => void
 }
 
 type Plan = { done: string; cardId?: number; run: () => Promise<{ threadId?: number; itemId?: number; undo?: () => Promise<unknown> } | void> }
@@ -216,7 +217,8 @@ export class CallTools {
     const plan = await this.plan(name, a)
     const out = (await plan.run()) ?? {}
     this.ctx.log({ tool: name, cardId: plan.cardId, threadId: out.threadId, itemId: out.itemId, text: plan.done, at: Date.now() }, out.undo)
-    this.ctx.chime(name === "add_feedback" ? "feedback" : "done")
+    const sound = soundForTool(name)
+    if (sound) this.ctx.chime(sound)
     this.ctx.changed()
     return { status: "done", result: plan.done, next: "Say at most a few words about it, then carry on. Don't mention tools or steps." }
   }
