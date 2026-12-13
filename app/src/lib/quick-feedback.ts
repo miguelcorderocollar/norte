@@ -40,7 +40,7 @@ function showFiling(qc: QueryClient, body: string) {
     body,
     title: body.split(/\s+/).slice(0, 8).join(" "),
     titleSource: "fallback",
-    links: [],
+    links: [], relations: [], statusNote: null, statusNoteAt: null,
     status: "new",
     filing: true,
     seenByAgentAt: null,
