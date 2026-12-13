@@ -402,7 +402,7 @@ export function useCardActions() {
       }),
       (v) => ({ type: "declined", body: v.reason?.trim() || null })
     ),
-    defer: useCardMutation<{ id: number; until: number }>(
+    defer: useCardMutation<{ id: number; until: number | null }>(
       "Couldn't snooze it",
       "defer",
       (v) => ({ until: v.until }),
