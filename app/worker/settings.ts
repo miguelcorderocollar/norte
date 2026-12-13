@@ -46,12 +46,18 @@ export async function revokeToken(env: Env, id: number) {
 }
 
 /** Returns the machine name for a valid token, or null. */
-export async function verifyToken(env: Env, token: string): Promise<string | null> {
+export async function verifyToken(env: Env, token: string, ctx?: { waitUntil(p: Promise<unknown>): void }): Promise<string | null> {
   if (env.DEV_MODE === "true" && env.DEV_MCP_TOKEN && token === env.DEV_MCP_TOKEN) return "dev"
-  const r = await env.DB.prepare(`SELECT id, name FROM tokens WHERE token_hash = ? AND revoked_at IS NULL`)
+  const r = await env.DB.prepare(`SELECT id, name, last_used_at FROM tokens WHERE token_hash = ? AND revoked_at IS NULL`)
     .bind(await sha256Hex(token))
-    .first<{ id: number; name: string }>()
+    .first<{ id: number; name: string; last_used_at: number | null }>()
   if (!r) return null
-  await env.DB.prepare(`UPDATE tokens SET last_used_at = ? WHERE id = ?`).bind(now(), r.id).run()
+  // "Last used" only needs minute precision, so skip the write when it's fresh, and never make the call wait for it.
+  const t = now()
+  if (r.last_used_at == null || t - r.last_used_at > 60_000) {
+    const write = env.DB.prepare(`UPDATE tokens SET last_used_at = ? WHERE id = ?`).bind(t, r.id).run()
+    if (ctx) ctx.waitUntil(write.catch(() => undefined))
+    else await write
+  }
   return r.name
 }

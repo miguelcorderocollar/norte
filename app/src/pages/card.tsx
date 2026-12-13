@@ -1,3 +1,4 @@
+import { useRef } from "react"
 import { useNavigate, useParams } from "react-router"
 import { ArrowLeft01Icon } from "@hugeicons/core-free-icons"
 import { CardView } from "@/components/card-view"
@@ -9,6 +10,8 @@ import { Separator } from "@/components/ui/separator"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useAutoAdvance } from "@/lib/advance"
 import { useCard, useCardActions } from "@/lib/api"
+import { ghostOut } from "@/lib/sounds"
+import { Arrive } from "@/components/feel"
 import { ago } from "@/lib/time"
 
 const EVENT_LABEL: Record<string, string> = {
@@ -38,6 +41,7 @@ export function CardPage() {
   const { data, isLoading } = useCard(id)
   const actions = useCardActions()
   const advance = useAutoAdvance({ prefetch: true })
+  const leaveRef = useRef<HTMLDivElement>(null)
 
   return (
     <div className="flex flex-col gap-6">
@@ -60,7 +64,17 @@ export function CardPage() {
         </Empty>
       ) : (
         <>
-          <CardView card={data.card} onDone={() => advance.enabled && advance.goNext(id)} />
+          <div ref={leaveRef}>
+            <Arrive key={id}>
+              <CardView
+                card={data.card}
+                onDone={() => {
+                  ghostOut(leaveRef.current)
+                  if (advance.enabled) advance.goNext(id)
+                }}
+              />
+            </Arrive>
+          </div>
           <Separator />
           <section className="flex flex-col gap-3">
             <h3 className="text-sm font-medium text-muted-foreground">History</h3>

@@ -229,6 +229,11 @@ function PushCard() {
 const EXPIRY = [1, 3, 7, 14, 30]
 
 function CardsCard({ s, set }: CardProps) {
+  const motionItems = [
+    { value: "system", label: "System" },
+    { value: "reduced", label: "Reduced" },
+    { value: "full", label: "Full" },
+  ]
   const expiryItems = EXPIRY.map((d) => ({ value: String(d), label: d === 1 ? "1 day" : `${d} days` }))
   return (
     <Card>
@@ -250,6 +255,33 @@ function CardsCard({ s, set }: CardProps) {
               <FieldDescription>In Focus on a phone, swipe a card left to skip it or right to snooze it until tomorrow. The Skip button always works.</FieldDescription>
             </FieldContent>
             <Switch id="swipes" checked={s.swipeGestures} onCheckedChange={(v) => set({ swipeGestures: v })} />
+          </Field>
+          <Field orientation="horizontal">
+            <FieldContent>
+              <FieldLabel htmlFor="sounds">Sounds</FieldLabel>
+              <FieldDescription>A soft sound when you answer, snooze, send a note or feedback, and on calls. Never louder than a whisper.</FieldDescription>
+            </FieldContent>
+            <Switch id="sounds" checked={s.sounds} onCheckedChange={(v) => set({ sounds: v })} />
+          </Field>
+          <Field orientation="horizontal">
+            <FieldContent>
+              <FieldLabel>Motion</FieldLabel>
+              <FieldDescription>How cards move after you send. System follows your phone. Reduced uses a short fade instead of sliding.</FieldDescription>
+            </FieldContent>
+            <Select items={motionItems} value={s.motion} onValueChange={(v) => set({ motion: v as Settings["motion"] })}>
+              <SelectTrigger className="w-32">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  {motionItems.map((i) => (
+                    <SelectItem key={i.value} value={i.value}>
+                      {i.label}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </SelectContent>
+            </Select>
           </Field>
           <Field orientation="horizontal">
             <FieldContent>

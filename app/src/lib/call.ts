@@ -4,7 +4,7 @@ import { countActions, emptyUsage, type VoiceAction, type VoiceCall, type VoiceS
 import { toast } from "@/components/ui/toast"
 import { api } from "./api"
 import { CallTools } from "./call-tools"
-import { playChime, primeChime } from "./chime"
+import { playSound, primeSounds } from "./sounds"
 
 export type CallState = "idle" | "connecting" | "listening" | "thinking" | "speaking" | "doing" | "ended"
 /** One thing the call did, as the screen shows it. `undo` is there while it can still be taken back. */
@@ -215,10 +215,10 @@ export function useVoiceCall() {
     setSeconds(0)
     setState("connecting")
     const t0 = performance.now()
-    primeChime() // a tap is what lets the phone play sounds
+    primeSounds() // a tap is what lets the phone play sounds
     r.tools = new CallTools({
       changed: () => qc.invalidateQueries(),
-      chime: playChime,
+      chime: playSound,
       log: (a, undo) => {
         r.actions.push(a)
         setActions((as) => [...as, { ...a, undo }])

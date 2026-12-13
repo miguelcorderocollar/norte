@@ -679,6 +679,15 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
 }
 
 export async function handleMcp(request: Request, env: Env, machine: string, ctx: ExecutionContext) {
+  // Building the server registers every tool and schema, which is the costly part. A POST that holds
+  // only notifications (like `notifications/initialized`) needs no reply, so answer 202 without it.
+  if (request.method === "POST") {
+    const body = await request.clone().json().catch(() => undefined)
+    const msgs = Array.isArray(body) ? body : body === undefined ? [] : [body]
+    if (msgs.length > 0 && msgs.every((m) => m && typeof m === "object" && typeof m.method === "string" && !("id" in m))) {
+      return new Response(null, { status: 202 })
+    }
+  }
   const server = buildServer(env, machine, ctx)
   const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })
   await server.connect(transport)
