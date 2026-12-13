@@ -51,11 +51,42 @@ OpenRouter's public API gives no latency numbers without a key, so latency below
 
 Duplicate detection (embeddings) is the third thing, once there are enough notes for it to matter.
 
+## Update: decision models (GPT-6 Luna and Jev)
+
+Miguel meant decision models, not plain classifiers: small models that weigh a case and choose, such as GPT-6 Luna and Jev. Checked on OpenRouter the same day.
+
+| Model | Price ($ per M, in / out) | What it is | Fit |
+|---|---|---|---|
+| `openai/gpt-6-luna` | 0.10 / 0.50 (cached input 0.01; batch half price) | OpenAI's fast, cheap GPT-6 tier, built for high-volume work. Has `reasoning_effort` and structured output. | **Best fit.** Same price as Haiku 5.5, but can think a little before it answers, so it suits judgement calls. |
+| `openai/gpt-6-luna-pro` | 0.10 / 0.50, but "pro" mode spends far more reasoning tokens | Same model, more thinking. | Real cost is higher and unpredictable. Only for rare, high-stakes calls. |
+| `typesafe/jev-router` | Not fixed (the catalogue shows -1: it depends on the model it picks) | A router on TypeSafe's Jev model. It picks the model and reasoning effort per request. | Interesting, but the price and latency vary per call. Test it before relying on it. |
+| `openai/gpt-5.6-luna` | 0.20 / 1.20 | Previous generation. | Skip: GPT-6 Luna is cheaper and newer. |
+
+Cost stays tiny. A decision call with a longer prompt (800 tokens in, 100 out, some hidden reasoning) is about $0.15–0.30 per 1,000 decisions on GPT-6 Luna.
+
+### Decisions Norte could hand to a model
+
+| Decision | Value | When it acts | Verdict |
+|---|---|---|---|
+| Does this note become a card, an issue, or just stay a note? | High: less triage for Miguel | On save, as a suggestion | **Build first** |
+| Should an agent's question be asked at all, or does a guideline already answer it? | High: fewer cards | Before a card is shown, with the guideline text | Try next, with a "why" Miguel can see |
+| Is this card high, normal or low priority, and which kind? | Medium | On card creation, as a default | Build with the tags |
+| Which project and thread (#58) | Shipped | Background | Keep; try GPT-6 Luna on the same prompt |
+| Is this a duplicate of a card or note? | Medium | Embeddings first, model confirms close matches | Later |
+
+### Revised recommendation
+
+- **Use `openai/gpt-6-luna`** for decisions, starting with the note auto-tag and triage. It costs the same as Haiku and can reason when the case is unclear. Keep Haiku 5.5 for titles.
+- **Do not use Jev router yet.** Its cost and latency change per call. Revisit once its pricing is steady.
+- **A model suggests, Miguel decides.** Show the suggestion and the reason, and make one tap undo it. Money, secrets and deletions are never decided by a model.
+- **First two builds:** (1) note auto-tag plus triage suggestion in one GPT-6 Luna call; (2) default kind and priority for cards.
+- Latency and accuracy are still untested: no OpenRouter key here. Run the eval plan below with GPT-6 Luna at `reasoning_effort` low against Haiku 5.5.
+
 ## Eval plan (for whoever builds #1)
 
 Run once with a key in `app/.dev.vars`, from a script outside the repo or under `scripts/`, never printing the key.
 
 - 20 real-looking notes: a mix of rambling voice transcripts, short typed notes, and Spanish and English. Hand-label each with one tag.
-- Run Haiku 5.5, Qwen 3.7 Flash and Llama 3.1 8B with the same prompt and `response_format` JSON.
+- Run GPT-6 Luna (low reasoning), Haiku 5.5, Qwen 3.7 Flash and Llama 3.1 8B with the same prompt and `response_format` JSON.
 - Record accuracy (right tag), valid-JSON rate, and median latency (wall clock from the Worker).
 - Ship Haiku unless a cheaper model scores within one note of it **and** is no slower.
