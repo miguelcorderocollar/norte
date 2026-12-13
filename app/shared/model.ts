@@ -214,6 +214,10 @@ export type Settings = {
   autoAdvance: boolean
   /** The one-time "we moved you on" explanation has been shown. */
   autoAdvanceNoticeSeen: boolean
+  /** In Focus on touch: swipe left to skip, right to snooze. */
+  swipeGestures: boolean
+  /** The one-time swipe hint has been shown. */
+  swipeHintSeen: boolean
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -231,6 +235,8 @@ export const DEFAULT_SETTINGS: Settings = {
   voiceDailyMinutes: 30,
   autoAdvance: true,
   autoAdvanceNoticeSeen: false,
+  swipeGestures: true,
+  swipeHintSeen: false,
 }
 
 export type HomeSummary = {

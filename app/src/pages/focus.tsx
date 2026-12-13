@@ -1,14 +1,18 @@
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { Link, useNavigate, useSearchParams } from "react-router"
 import { ArrowLeft01Icon, ArrowRight01Icon, CheckmarkCircle02Icon } from "@hugeicons/core-free-icons"
 import { kindLabel, type Card } from "@shared/model"
 import { CardView } from "@/components/card-view"
+import { SwipeCard } from "@/components/swipe-card"
+import { Kbd } from "@/components/ui/kbd"
+import { toast } from "@/components/ui/toast"
+import { snoozeQuick } from "@/lib/time"
 import { Compass, Icon } from "@/components/icons"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useAutoAdvance } from "@/lib/advance"
-import { useCards } from "@/lib/api"
+import { useCardActions, useCards, useSaveSettings, useSettings } from "@/lib/api"
 import { useFailedIds } from "@/lib/drafts"
 
 /** One card at a time, from whichever door was chosen. Leave whenever; nothing is tracked. */
@@ -29,6 +33,10 @@ export function FocusPage() {
   // A card whose send failed goes to the back, so a failure never pulls you away from the one you are on.
   const failed = useFailedIds()
   const [skipped, setSkipped] = useState<number[]>([])
+
+  const settings = useSettings()
+  const saveSettings = useSaveSettings()
+  const actions = useCardActions()
 
   const { data, isLoading } = useCards({
     status: ["waiting"],
@@ -60,6 +68,81 @@ export function FocusPage() {
             ? "Surprise me"
             : "Waiting on you"
   const left = queue.length - 1
+
+  const skip = () => {
+    if (!card || left <= 0) return
+    setSkipped((s) => [...s.filter((x) => x !== card.id), card.id])
+  }
+
+  // Shown once, with the first swipe: say what swiping does and how to turn it off.
+  const swipeHint = () => {
+    if (!settings.data || settings.data.swipeHintSeen) return undefined
+    saveSettings.mutate({ swipeHintSeen: true })
+    return (
+      <span className="flex flex-col gap-2">
+        <span>Swipe left to skip a card, right to snooze it until tomorrow.</span>
+        <span>
+          <Button size="sm" variant="outline" onClick={() => saveSettings.mutate({ swipeGestures: false })}>
+            Turn swipes off
+          </Button>
+        </span>
+      </span>
+    )
+  }
+
+  const swipeSkip = () => {
+    skip()
+    const hint = swipeHint()
+    if (hint) toast.add({ title: "Skipped. It stays waiting.", description: hint, timeout: 10_000 })
+  }
+
+  const swipeSnooze = () => {
+    if (!card) return
+    const id = card.id
+    const previous = card.deferredUntil && card.deferredUntil > Date.now() ? card.deferredUntil : null
+    const tomorrow = snoozeQuick()[0]
+    actions.defer.mutate({ id, until: tomorrow.until })
+    const hint = swipeHint()
+    const t = toast.add({
+      title: "Snoozed until tomorrow",
+      timeout: 8_000,
+      description: (
+        <span className="flex flex-col gap-2">
+          {hint ?? <span>Out of sight until then.</span>}
+          <span>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                toast.close(t)
+                actions.defer.mutate({ id, until: previous })
+              }}
+            >
+              Undo
+            </Button>
+          </span>
+        </span>
+      ),
+    })
+  }
+
+  // Keyboard: → or J skips, anywhere except while typing.
+  const skipRef = useRef(skip)
+  useEffect(() => {
+    skipRef.current = skip
+  })
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return
+      if (e.key !== "ArrowRight" && e.key.toLowerCase() !== "j") return
+      const t = e.target as HTMLElement | null
+      if (t?.closest("input, textarea, select, [contenteditable], [role='dialog']")) return
+      e.preventDefault()
+      skipRef.current()
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [])
 
   return (
     <div className="flex flex-col gap-6">
@@ -114,20 +197,22 @@ export function FocusPage() {
         </Empty>
       ) : (
         <>
-          <CardView
-            key={card.id}
-            card={card}
-            onDone={() => {
-              setCleared((n) => n + 1)
-              if (advance.enabled) advance.explain(card.id)
-              else setJustDone(card)
-            }}
-          />
+          <SwipeCard key={card.id} enabled={settings.data?.swipeGestures ?? true} canSkip={left > 0} onSkip={swipeSkip} onSnooze={swipeSnooze}>
+            <CardView
+              card={card}
+              onDone={() => {
+                setCleared((n) => n + 1)
+                if (advance.enabled) advance.explain(card.id)
+                else setJustDone(card)
+              }}
+            />
+          </SwipeCard>
           <div className="flex items-center justify-between border-t pt-4 text-sm text-muted-foreground">
             <span>{left === 0 ? "Last one here" : left === 1 ? "One more after this" : left <= 4 ? "A few more after this" : "More after this"}</span>
             {left > 0 && (
-              <Button variant="ghost" size="sm" onClick={() => setSkipped((s) => [...s.filter((x) => x !== card.id), card.id])}>
-                Skip for now
+              <Button variant="ghost" size="sm" onClick={skip}>
+                Skip
+                <Kbd className="hidden md:inline-flex">→</Kbd>
                 <Icon icon={ArrowRight01Icon} data-icon="inline-end" />
               </Button>
             )}
