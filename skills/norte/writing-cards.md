@@ -1,0 +1,135 @@
+# Writing Norte cards
+
+Miguel reads cards on his phone, often hours later, with no memory of your session. A good card lets him decide in seconds. Cards and the issues behind them work together (see the last section).
+
+## The rules
+
+1. **`ask`: one sentence, one question mark.** Plain words. Say the decision, not the topic.
+2. **`why`: two lines at most.** Why it matters now, and what the choices mean. This is the first level he reads.
+3. **`details`: the second level.** Behind "More context". What you looked at, trade-offs per choice, numbers, what happens next. Write it whenever the decision isn't trivial.
+4. **2–4 choices, and each says who acts.** "Miguel merges" / "Agent merges". Never "I", "I'll", "you". He reads choices out of context, and "I" and "you" swap meaning depending on who is reading. Say the person and the verb.
+5. **Always give a pick** (`recommended`), so he can answer with one tap.
+6. **Always give a default** (`default_action` + `default_in_days`). A real, safe plan that starts if nobody answers. Say what it is and when it applies.
+7. **Set `effort`** honestly: `tap` (seconds), `minute` (short answer), `think` (needs a calm moment).
+8. **Set `kind` and `type`.** Kind: `direction`, `architecture`, `design`, `review`, `ideas`, `only_you` (accounts, keys, money, DNS: things only Miguel can do). Type: `question` (pick or say), `offer` (extra work you could do), `approval` (ready, OK?), `task` (a to-do only he can do; put the steps in `details`).
+9. **`blocking: true` only if work is truly stopped.** It may interrupt him. Never use it to get a faster answer.
+10. **Link the work** with `links` (issue, PR, preview). Links are extras: the card must be answerable without opening them.
+11. **No jargon, no secrets, no big code.** Short sentences. Spell out names he hasn't seen. Summarise and link.
+12. **Don't ask what is already answered.** Check `decisions` and `list_cards` first. If the code or docs answer it, or a cheap default exists, decide and note it.
+
+## Who acts
+
+Every choice is a short sentence with a subject. Use "Miguel" for him and "Agent" for any agent.
+
+| Instead of | Write |
+|---|---|
+| I'll merge it | Agent merges |
+| You merge it | Miguel merges |
+| Go ahead | Agent starts the rename |
+| Not yet | Not yet (nobody merges) |
+
+Norte warns in the `ask` reply when a choice starts with "I", "I'll" or "You". It still creates the card. Treat the warning as a mistake to avoid next time.
+
+## Before and after
+
+### 1. A merge decision (real card #8)
+
+Before:
+> **ask** Merge PR #1 so main matches what's live, or let me merge it?
+> **choices** I'll merge it on GitHub · You merge it · Not yet
+
+Miguel's answer: "It is not clear who is who." Also, the ask asks the same thing twice.
+
+After:
+> **ask** Who merges PR #1 into main?
+> **why** PR #1 holds everything so far. The rules say the author doesn't merge their own PR, so it needs a decision.
+> **choices** Agent merges after a final check · Miguel merges on GitHub · Not yet · **pick** Agent merges after a final check
+> **default** Agent merges after typecheck and build pass. In 2 days.
+
+### 2. A branding round
+
+Before:
+> **ask** Thoughts on the logo?
+> **why** I made a few. Let me know what you think about them and the colours and also whether the wordmark is OK.
+> **choices** (none)
+
+After:
+> **ask** Which logo direction should Norte use?
+> **why** Three options, all work as an app icon at 64px. Option B is the simplest and the most readable on a phone.
+> **choices** A: compass · B: letter N · C: star · **pick** B
+> **default** Agent uses B and revisits at launch. In 3 days.
+> **details** What each looks like, how they read in light and dark, files in the preview link.
+> **kind** design · **effort** tap
+
+### 3. A DNS step only Miguel can do
+
+Before:
+> **ask** Can you set up the DNS?
+> **choices** Yes · No
+
+After:
+> **type** task · **kind** only_you · **effort** minute
+> **ask** Add the DNS record for norte.example?
+> **why** The app is deployed but the custom domain doesn't resolve yet.
+> **choices** Done · Can't do
+> **details** At the DNS provider, add a CNAME: name `norte`, target `norte.example-workers.dev`. Leave proxy on. Reply with a note if the provider asks for anything else.
+> **default** Agent keeps using the workers.dev address. In 7 days.
+
+### 4. A deploy approval
+
+Before:
+> **ask** Ready to deploy, ok?
+> **choices** Yes · You do it · Later
+
+After:
+> **type** approval
+> **ask** Deploy `main` (3 PRs) to production?
+> **why** Voice notes send in one tap, snooze is faster, scheduler uses fewer queries. All merged, gate green.
+> **choices** Agent deploys now · Wait, Miguel tests first · **pick** Agent deploys now
+> **default** Agent deploys tomorrow morning. In 1 day.
+> **links** the three PRs
+
+### 5. An offer of extra work
+
+Before:
+> **ask** I noticed some things that could be better, want me to do something about them?
+> **why** The cards are slow sometimes and also the settings page has an issue and I could refactor the API.
+
+After:
+> **type** offer · **kind** ideas
+> **ask** Make the card list load in under 300 ms?
+> **why** It takes about 1.2 s with 200 cards. A cache and one fewer query would fix it. About an hour of agent work.
+> **choices** Yes, Agent does it · Not now · No
+> **default** Not now: Agent leaves it and raises it again at 500 cards. In 7 days.
+
+One topic per card. The settings page and the API refactor get their own cards, only if worth asking.
+
+### 6. Too much in the first level
+
+Before:
+> **why** I looked at three libraries. Library A has 12k stars and tree-shaking but needs a polyfill. Library B is smaller (4kb) but unmaintained since 2024. Library C is what the main app uses, and it would need a wrapper because of the types.
+
+After:
+> **ask** Which date library for the scheduler?
+> **why** C is already in the app and needs only a small wrapper. A and B add a new dependency.
+> **choices** Use C · Use A · **pick** Use C
+> **details** A: 12k stars, tree-shakes, needs a polyfill. B: 4kb, unmaintained since 2024. C: used by the main app, needs a type wrapper.
+
+## Cards and issues
+
+The issue holds the long context. The card is where Miguel decides.
+
+- A card that decides or starts work **links its issue** (`links`). Its `details` still carry enough to decide on the phone without opening GitHub.
+- After he answers: **quote his answer on the issue** (with the card number), update labels or close it, then `ack` the card with the issue number.
+- **Quick cards that start no work** (a yes/no on an approval tracked elsewhere, an owner step on an existing issue) link that issue instead of creating a new one. Don't make issues just to have one.
+- When the work becomes a PR, `link` it on the card too, and again when it merges.
+
+## Checklist
+
+- [ ] One sentence ask, ends with `?`
+- [ ] `why` is two lines or fewer
+- [ ] Every choice names who acts. No "I" or "you"
+- [ ] A pick and a default with a day count
+- [ ] `kind`, `type`, `effort` set
+- [ ] `blocking` is false unless work is stopped
+- [ ] Issue or PR linked; `details` enough to decide without it

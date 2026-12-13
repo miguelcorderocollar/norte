@@ -31,6 +31,8 @@ Before asking, call `decisions` for the project once per session, and `list_card
 
 ## How to write a card
 
+Read [writing-cards.md](writing-cards.md) for the full guide with before/after examples. The short version:
+
 Miguel should be able to answer in seconds, on a phone, without opening links.
 
 | Field | Write |
@@ -46,6 +48,8 @@ Miguel should be able to answer in seconds, on a phone, without opening links.
 | `effort` | `tap` (seconds), `minute` (a short answer) or `think` (needs a calm moment). |
 | `blocking` | `true` only if work is actually stopped. It may interrupt him. |
 | `type` | `question`, `offer` ("I could do X; want it?"), `approval` ("ready; OK?") or `task` (a to-do only Miguel can do, like "Test push on your phone"; he taps Done or Can't do, with an optional note, or snoozes it. Put the steps in `details`; `check` shows the outcome). |
+
+In choices, name who acts ("Miguel merges" / "Agent merges"), never "I" or "you". Link the issue that holds the long context; keep enough in `details` to decide on the phone.
 
 Use `project` = the repo name (lowercase). Pass `asked_by: { host, agent }`, e.g. `{ host: "claude-code" }`.
 
