@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react"
 import { useLocation } from "react-router"
-import { KeyboardIcon, Mic01Icon, SentIcon } from "@hugeicons/core-free-icons"
+import { Edit02Icon, Mic01Icon, SentIcon } from "@hugeicons/core-free-icons"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { toast } from "@/components/ui/toast"
@@ -51,7 +51,7 @@ export function QuickFeedback({ aboveTabBar }: { aboveTabBar: boolean }) {
                 setTyping(true)
               }}
             >
-              <Icon icon={KeyboardIcon} data-icon="inline-start" />
+              <Icon icon={Edit02Icon} data-icon="inline-start" />
               Type instead
             </Button>
             <Button onClick={voice.stopAndSend} aria-label="Send note: stop recording and file it">
@@ -67,7 +67,7 @@ export function QuickFeedback({ aboveTabBar }: { aboveTabBar: boolean }) {
             aria-label="Add a note: type it"
             className="flex size-12 items-center justify-center rounded-xl border bg-card text-muted-foreground shadow-md transition-transform outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 active:scale-95"
           >
-            <Icon icon={KeyboardIcon} size={22} />
+            <Icon icon={Edit02Icon} size={22} />
           </button>
           <button
             type="button"
