@@ -1,3 +1,4 @@
+import { MCP_SCOPE_IDS } from "@shared/model"
 import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { Client } from "@modelcontextprotocol/sdk/client/index.js"
@@ -24,7 +25,7 @@ async function setup(extra = 0) {
     db.prepare(`INSERT INTO feedback_items (id, thread_id, author, body, status, created_at, updated_at) VALUES (?, 1, 'me', 'item', 'new', 1, 1)`).run(id)
   }
   const env = { DB } as unknown as Env
-  const server = buildServer(env, "test", { waitUntil() {} } as unknown as ExecutionContext)
+  const server = buildServer(env, { name: "test", scopes: new Set(MCP_SCOPE_IDS) }, { waitUntil() {} } as unknown as ExecutionContext)
   const [a, b] = InMemoryTransport.createLinkedPair()
   const client = new Client({ name: "t", version: "1" })
   await Promise.all([server.connect(a), client.connect(b)])

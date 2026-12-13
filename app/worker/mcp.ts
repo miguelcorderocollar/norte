@@ -19,11 +19,13 @@ import {
   MARK_OPEN,
   SEARCH_TYPES,
   STATUS_LABEL,
+  TOOL_SCOPE,
   TASK_CANT,
   TASK_DONE,
   type SearchHit,
   type CardStatus,
   type Card,
+  type McpScope,
   type ProjectStage,
 } from "@shared/model"
 import {
@@ -119,9 +121,9 @@ export function cardText(c: Card, detail = false) {
   return lines.join("\n")
 }
 
-async function footer(env: Env, project?: string) {
+async function footer(env: Env, project?: string, withFeedback = true) {
   const counts = await pendingCounts(env, project)
-  const fb = await feedbackPendingForAgent(env, project ? slugify(project) : undefined)
+  const fb = withFeedback ? await feedbackPendingForAgent(env, project ? slugify(project) : undefined) : []
   const bits: string[] = []
   if (counts.answered) bits.push(`${counts.answered} answer${counts.answered === 1 ? "" : "s"} to act on`)
   if (counts.outcomes) bits.push(`${counts.outcomes} outcome${counts.outcomes === 1 ? "" : "s"} (declined/defaulted) to read`)
@@ -187,11 +189,37 @@ export const BATCH_MAX = 15
 
 const text = (t: string) => ({ content: [{ type: "text" as const, text: t }] })
 
-export function buildServer(env: Env, machine: string, ctx: ExecutionContext) {
+/** Who is calling: a machine with a bearer key (every scope) or an app signed in with OAuth (the scopes Miguel approved). */
+export type McpClient = { name: string; scopes: ReadonlySet<string> }
+
+/** What an app gets back for a tool it has no scope for. Names the scope so the person knows what to grant. */
+export const missingScopeText = (tool: string, scope: McpScope) =>
+  `This connection can't use ${tool}: it needs the "${scope}" scope, and Miguel didn't grant it. Disconnect Norte in your app and connect it again, and tick "${scope}" when asked. Nothing was changed.`
+
+export function buildServer(env: Env, client: McpClient, ctx: ExecutionContext) {
+  const machine = client.name
+  // Feedback is its own scope. Without it, a connection sees no feedback anywhere: not in `check`, the
+  // 📬 footer, search, or the relation lines on a card, and can't point a card or a link at a feedback item.
+  const canFeedback = client.scopes.has("feedback")
+  // Write without read: write tools confirm with the card number and don't print the card back.
+  const canRead = client.scopes.has("read")
+  const foot = (project?: string) => footer(env, project, canFeedback)
+  const show = (c: Card, detail = false) => cardText(canFeedback ? c : { ...c, relations: (c.relations ?? []).filter((r) => r.other.type === "card") }, detail)
+  const needsFeedback = (what: string) => `This connection can't ${what}: it needs the "feedback" scope, and Miguel didn't grant it. Disconnect Norte in your app and connect it again, and tick "feedback" when asked. Nothing was changed.`
   const server = new McpServer(
     { name: "norte", version: "0.1.0" },
     { instructions: INSTRUCTIONS, jsonSchemaValidator: new CfWorkerJsonSchemaValidator() },
   )
+  // Every tool declares its scope in TOOL_SCOPE. One without an entry refuses to register, and a tool
+  // the connection has no scope for answers with an error that names the scope, before any handler runs.
+  const register = server.registerTool.bind(server) as (name: string, config: unknown, cb: (...args: unknown[]) => unknown) => unknown
+  server.registerTool = ((name: string, config: unknown, cb: (...args: unknown[]) => unknown) => {
+    const scope = TOOL_SCOPE[name]
+    if (!scope) throw new Error(`MCP tool "${name}" has no scope in TOOL_SCOPE (shared/model.ts)`)
+    return register(name, config, (...args: unknown[]) =>
+      client.scopes.has(scope) ? cb(...args) : { isError: true, content: [{ type: "text", text: missingScopeText(name, scope) }] },
+    )
+  }) as typeof server.registerTool
   const who = (agent?: string) => [agent, machine].filter(Boolean).join(" @ ")
 
   const askedBy = z
@@ -251,6 +279,7 @@ If Miguel already declined or answered something similar, you get that back inst
       annotations: { readOnlyHint: false, idempotentHint: false },
     },
     async (a) => {
+      if (!canFeedback && a.from_feedback?.length) return { isError: true, content: [{ type: "text" as const, text: needsFeedback("tie a card to feedback items") }] }
       const choices = a.type === "task" ? [TASK_DONE, TASK_CANT] : a.choices?.length ? a.choices : a.type === "offer" ? ["Yes", "Not now", "No"] : a.type === "approval" ? ["Approve", "Needs changes"] : []
       const r = await askCard(env, {
         project: a.project,
@@ -291,13 +320,13 @@ If Miguel already declined or answered something similar, you get that back inst
           msg = `A similar card is already waiting: #${r.card.id} "${r.card.ask}". Your ask was added to it. Carry on.`
           break
         case "declined_before":
-          msg = `Miguel already said no to something similar:\n${cardText(r.card, true)}\nDon't ask again. Use your judgement or the default. If it's genuinely different, ask again with force=true.`
+          msg = `Miguel already said no to something similar:\n${canRead ? show(r.card, true) : `#${r.card.id} (reading it needs the "read" scope)`}\nDon't ask again. Use your judgement or the default. If it's genuinely different, ask again with force=true.`
           break
         case "answered_before":
-          msg = `Miguel already answered something similar:\n${cardText(r.card, true)}\nUse that answer. If it's genuinely different, ask again with force=true.`
+          msg = `Miguel already answered something similar:\n${canRead ? show(r.card, true) : `#${r.card.id} (reading it needs the "read" scope)`}\nUse that answer. If it's genuinely different, ask again with force=true.`
           break
       }
-      return text(msg + (r.outcome === "created" ? (r.relationErrors?.length ? `\nNot related: ${r.relationErrors.join(" ")}` : "") + actorWarning(choices) + taskChoicesWarning(a.type, a.choices) + stageWarning(stage, a.kind, a.effort) : "") + (await footer(env, a.project)))
+      return text(msg + (r.outcome === "created" ? (r.relationErrors?.length ? `\nNot related: ${r.relationErrors.join(" ")}` : "") + actorWarning(choices) + taskChoicesWarning(a.type, a.choices) + stageWarning(stage, a.kind, a.effort) : "") + (await foot(a.project)))
     },
   )
 
@@ -316,16 +345,16 @@ If Miguel already declined or answered something similar, you get that back inst
     },
     async ({ project, agent, compact }) => {
       const r = await checkForAgent(env, project, who(agent))
-      const fb = await feedbackPendingForAgent(env, project ? slugify(project) : undefined)
+      const fb = canFeedback ? await feedbackPendingForAgent(env, project ? slugify(project) : undefined) : []
       await withRelations(env, [...r.answered, ...r.outcomes, ...r.needsInfo])
       const parts: string[] = []
       const guide = project ? await guidelinesForCheck(env, slugify(project), who(agent)) : ""
       if (guide) parts.push(guide)
-      if (r.answered.length) parts.push(`## Answers to act on (${r.answered.length})\n\n${r.answered.map((c) => (compact ? cardLine(c) : cardText(c, true))).join(compact ? "\n" : "\n\n")}`)
-      if (r.outcomes.length) parts.push(`## Outcomes (${r.outcomes.length})\n\n${r.outcomes.map((c) => (compact ? cardLine(c) : cardText(c, true))).join(compact ? "\n" : "\n\n")}`)
+      if (r.answered.length) parts.push(`## Answers to act on (${r.answered.length})\n\n${r.answered.map((c) => (compact ? cardLine(c) : show(c, true))).join(compact ? "\n" : "\n\n")}`)
+      if (r.outcomes.length) parts.push(`## Outcomes (${r.outcomes.length})\n\n${r.outcomes.map((c) => (compact ? cardLine(c) : show(c, true))).join(compact ? "\n" : "\n\n")}`)
       if (r.needsInfo.length)
         parts.push(
-          `## Miguel needs more context (${r.needsInfo.length})\n\nAnswer his question with \`add_context\` if the card is about your work. The card goes back to him.\n\n${r.needsInfo.map((c) => (compact ? cardLine(c) : cardText(c))).join(compact ? "\n" : "\n\n")}`,
+          `## Miguel needs more context (${r.needsInfo.length})\n\nAnswer his question with \`add_context\` if the card is about your work. The card goes back to him.\n\n${r.needsInfo.map((c) => (compact ? cardLine(c) : show(c))).join(compact ? "\n" : "\n\n")}`,
         )
       if (fb.length)
         parts.push(`## New notes (feedback)\n\n${fb.map((t) => `Thread #${t.id} "${t.title}"${t.isInbox ? INBOX_NOTE : ""}: ${t.unseenByAgent} new item(s)/comment(s). Read with feedback_read.`).join("\n")}`)
@@ -364,7 +393,7 @@ If Miguel already declined or answered something similar, you get that back inst
       const r = todo.length ? await ackCards(env, todo, who(agent)) : { results: [], projects: [] as string[] }
       for (const x of r.results) lines.push(x.ok ? { ok: true, line: `#${x.id} marked picked up.` } : { ok: false, line: x.error === "not found" ? `#${x.id}: not found.` : `#${x.id}: failed (${x.error}), not applied.` })
       const projects = new Set(r.projects)
-      return batchReply(lines, await footer(env, projects.size === 1 ? [...projects][0] : undefined))
+      return batchReply(lines, await foot(projects.size === 1 ? [...projects][0] : undefined))
     },
   )
 
@@ -379,9 +408,10 @@ If Miguel already declined or answered something similar, you get that back inst
     async ({ card_id }) => {
       const c = await getCard(env, card_id)
       if (!c) return text(`Card #${card_id} not found.`)
-      const events = await getEvents(env, c.id)
+      // Without the feedback scope, drop history lines about feedback items too.
+      const events = (await getEvents(env, c.id)).filter((e) => canFeedback || !/feedback item/i.test(e.body ?? ""))
       const hist = events.map((e) => `- ${fmtDate(e.at)} ${e.actorName ?? e.actor}: ${e.type}${e.body ? ` — ${e.body}` : ""}`).join("\n")
-      return text(`${cardText(c, true)}\n\nHistory:\n${hist}`)
+      return text(`${show(c, true)}\n\nHistory:\n${hist}`)
     },
   )
 
@@ -415,7 +445,7 @@ If Miguel already declined or answered something similar, you get that back inst
         limit,
         includeDeferred: true,
       })
-      return text(cards.length ? (compact ? cards.map(cardLine).join("\n") : cards.map((c) => cardText(c)).join("\n\n")) : "No cards match.")
+      return text(cards.length ? (compact ? cards.map(cardLine).join("\n") : cards.map((c) => show(c)).join("\n\n")) : "No cards match.")
     },
   )
 
@@ -438,7 +468,9 @@ If Miguel already declined or answered something similar, you get that back inst
       annotations: { readOnlyHint: true },
     },
     async ({ query, type, project, status, limit }) => {
-      const r = await search(env, { q: query, type, project: project ? slugify(project) : undefined, status, limit })
+      // No feedback scope, no feedback hits: ask the search for projects and cards only.
+      const types = canFeedback ? type : (type ?? [...SEARCH_TYPES]).filter((t) => t !== "feedback")
+      const r = types && types.length === 0 ? { q: query, projects: [], cards: [], feedback: [] } : await search(env, { q: query, type: types, project: project ? slugify(project) : undefined, status, limit })
       const plain = (t: string) => t.split(MARK_OPEN).join("**").split(MARK_CLOSE).join("**")
       const line = (h: SearchHit) => {
         const where = h.projectId ? ` [${h.projectId}]` : ""
@@ -475,7 +507,7 @@ If Miguel already declined or answered something similar, you get that back inst
         includeDeferred: true,
       })
       await withRelations(env, cards)
-      return text(cards.length ? cards.map((c) => cardText(c, true)).join("\n\n") : "No decisions recorded for this project yet.")
+      return text(cards.length ? cards.map((c) => show(c, true)).join("\n\n") : "No decisions recorded for this project yet.")
     },
   )
 
@@ -498,6 +530,7 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
     async ({ card_id, feedback_item_id, url, relation, title, state, agent }) => {
       if ((card_id === undefined) === (feedback_item_id === undefined)) return text("Pass exactly one of card_id or feedback_item_id.")
       const target = parseTarget(url)
+      if (!canFeedback && (feedback_item_id !== undefined || target?.type === "feedback")) return { isError: true, content: [{ type: "text" as const, text: needsFeedback("link feedback items") }] }
       if (target) {
         const self = card_id !== undefined ? { type: "card" as const, id: card_id } : { type: "feedback" as const, id: feedback_item_id! }
         const r = await addRelation(env, self, target, relation ?? "related")
@@ -557,7 +590,7 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
       const closed = c && c.status !== "waiting" && c.status !== "needs_info"
       const locked = [patch.ask && "Ask", patch.why && "Why", patch.details && "Details", patch.priority && "Priority"].filter(Boolean)
       const ignored = closed && locked.length ? `\n(${locked.join(", ")} not changed: the card is no longer waiting.)` : ""
-      return text(c ? `Updated.${ignored}\n${cardText(c)}` : `Card #${card_id} not found.`)
+      return text(c ? (canRead ? `Updated.${ignored}\n${show(c)}` : `Updated #${c.id}.${ignored}`) : `Card #${card_id} not found.`)
     },
   )
 
@@ -579,7 +612,7 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
     async ({ card_id, answer, details, recommended, choices, agent }) => {
       const c = await addContext(env, card_id, { answer, details, recommended, choices }, who(agent))
       if (!c) return text(`Card #${card_id} not found.`)
-      return text(`Added. #${c.id} is back with Miguel (${AGENT_STATUS[c.status]}). Carry on; don't wait.${await footer(env, c.projectId)}`)
+      return text(`Added. #${c.id} is back with Miguel (${AGENT_STATUS[c.status]}). Carry on; don't wait.${await foot(c.projectId)}`)
     },
   )
 
@@ -751,7 +784,7 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
   return server
 }
 
-export async function handleMcp(request: Request, env: Env, machine: string, ctx: ExecutionContext) {
+export async function handleMcp(request: Request, env: Env, client: McpClient, ctx: ExecutionContext) {
   // Building the server registers every tool and schema, which is the costly part. A POST that holds
   // only notifications (like `notifications/initialized`) needs no reply, so answer 202 without it.
   if (request.method === "POST") {
@@ -761,7 +794,7 @@ export async function handleMcp(request: Request, env: Env, machine: string, ctx
       return new Response(null, { status: 202 })
     }
   }
-  const server = buildServer(env, machine, ctx)
+  const server = buildServer(env, client, ctx)
   const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })
   await server.connect(transport)
   return transport.handleRequest(request)

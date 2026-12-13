@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react"
 import { useLocation } from "react-router"
-import { KeyboardIcon, Mic01Icon, SentIcon } from "@hugeicons/core-free-icons"
+import { Edit02Icon, Mic01Icon, SentIcon } from "@hugeicons/core-free-icons"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { toast } from "@/components/ui/toast"
@@ -13,7 +13,7 @@ import { VoiceInput } from "./voice-input"
 
 /**
  * One button on every screen. Tap: it starts recording at once. Tap Send: the note is filed and an AI picks
- * the project. The keyboard button is for when you'd rather type.
+ * the project. Next to it, a keyboard button (and "Type instead" while recording) opens a typed note, filed the same way.
  */
 export function QuickFeedback({ aboveTabBar }: { aboveTabBar: boolean }) {
   const send = useQuickFeedback()
@@ -45,15 +45,14 @@ export function QuickFeedback({ aboveTabBar }: { aboveTabBar: boolean }) {
             </button>
             <Button
               variant="ghost"
-              size="icon"
               className="ml-auto"
-              aria-label="Type it instead"
               onClick={() => {
                 voice.cancel()
                 setTyping(true)
               }}
             >
-              <Icon icon={KeyboardIcon} size={20} />
+              <Icon icon={Edit02Icon} data-icon="inline-start" />
+              Type instead
             </Button>
             <Button onClick={voice.stopAndSend} aria-label="Send note: stop recording and file it">
               <Icon icon={SentIcon} data-icon="inline-start" />
@@ -61,14 +60,24 @@ export function QuickFeedback({ aboveTabBar }: { aboveTabBar: boolean }) {
             </Button>
           </div>
         ) : (
+          <div className="pointer-events-auto flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setTyping(true)}
+            aria-label="Add a note: type it"
+            className="flex size-12 items-center justify-center rounded-xl border bg-card text-muted-foreground shadow-md transition-transform outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 active:scale-95"
+          >
+            <Icon icon={Edit02Icon} size={22} />
+          </button>
           <button
             type="button"
             onClick={voice.start}
             aria-label="Add a note: record a voice note"
-            className="pointer-events-auto flex size-12 items-center justify-center rounded-xl border bg-card text-foreground shadow-md transition-transform outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 active:scale-95"
+            className="flex size-12 items-center justify-center rounded-xl border bg-card text-foreground shadow-md transition-transform outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 active:scale-95"
           >
             <Icon icon={Mic01Icon} size={22} />
           </button>
+          </div>
         )}
       </div>
 

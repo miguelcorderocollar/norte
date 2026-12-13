@@ -59,7 +59,9 @@ export function DesktopCards() {
     priority: priorities,
     q: q || undefined,
     deferred: true,
-    order: tab === "waiting" ? "focus" : "recent",
+    // Tasks have their own tab; the others show decisions, with Done and All keeping every type (as on the phone).
+    ...(tab === "tasks" ? { type: ["task"] } : tab === "waiting" ? { excludeType: ["task"] } : {}),
+    order: tab === "waiting" || tab === "tasks" ? "focus" : "recent",
   })
   const groups = groupCards(cards.data ?? [], group)
   // The order on screen, which is the order J and K move in.
@@ -179,7 +181,7 @@ export function DesktopCards() {
               <Tabs value={tab} onValueChange={(v) => set("tab", v === "waiting" ? null : String(v))}>
                 <TabsList className="w-full">
                   {Object.entries(STATUS_TABS).map(([k, t]) => (
-                    <TabsTrigger key={k} value={k}>
+                    <TabsTrigger key={k} value={k} className="px-1.5">
                       {t.label}
                     </TabsTrigger>
                   ))}
@@ -217,7 +219,7 @@ export function DesktopCards() {
                 </section>
               ))
             ) : (
-              <p className="px-4 py-10 text-center text-sm text-muted-foreground">{tab === "waiting" && !active && !q ? "Nothing is waiting on you." : "Nothing matches."}</p>
+              <p className="px-4 py-10 text-center text-sm text-muted-foreground">{(tab === "waiting" || tab === "tasks") && !active && !q ? "Nothing is waiting on you." : "Nothing matches."}</p>
             )}
           </div>
         </ListPane>

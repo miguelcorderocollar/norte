@@ -26,6 +26,7 @@ Miguel answered by voice note. What was decided:
 - **Snooze is one tap** on every waiting card: Tomorrow (9:00 local), Next week (Monday 9:00), or Pick a time. It's optimistic, and the app moves on to the next card.
 - **`task` is a fourth card type**: a to-do only Miguel can do. He taps Done, or Can't do (with an optional note), or snoozes it. Agents read the outcome in `check` like any answer. Kind `only_you` is still the area; `task` is the shape.
 - The type shows as a small label on rows (not for plain questions) and on the card.
+- **Tasks sit apart from decisions (#108).** Focus, the waiting count, project doors, calls and pushes cover questions, offers and approvals only. Tasks get a "Tasks · N" row on Home and a Tasks tab in Cards, each row with Done, Can't do and Snooze. The digest adds one line ("3 tasks for you."). The MCP is unchanged.
 
 ## Status: v0 built, running locally (2026-12-13)
 

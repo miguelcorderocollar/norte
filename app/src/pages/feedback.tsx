@@ -1,5 +1,5 @@
 import { Markdown } from "@/components/markdown"
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Link, useLocation, useNavigate, useParams } from "react-router"
 import { Add01Icon, ArrowDown01Icon, ArrowLeft01Icon, ArrowRight01Icon, ArrowUp01Icon, BubbleChatIcon, InboxIcon, Note01Icon as NoteIcon, Search01Icon, ViewIcon } from "@hugeicons/core-free-icons"
 import { FEEDBACK_STATUSES, FEEDBACK_STATUS_LABEL, type FeedbackItem, type FeedbackStatus, type FeedbackThread, type SearchHit } from "@shared/model"
@@ -233,6 +233,14 @@ export function NewThread({ compact }: { compact?: boolean } = {}) {
 
 export type Filter = "all" | FeedbackStatus
 
+/** Only one note's text is open in full at a time. A link to a note (from search) opens it. */
+export function useNoteExpanded() {
+  return useState<number | null>(() => {
+    const m = /^#i(\d+)$/.exec(window.location.hash)
+    return m ? Number(m[1]) : null
+  })
+}
+
 /**
  * One visit to a thread: what was new for me when I opened it stays highlighted, even though we mark it seen
  * straight away; and coming from search, the note or comment in the #hash scrolls into view and flashes.
@@ -277,6 +285,7 @@ export function ThreadPage() {
   const [filter, setFilter] = useState<Filter>("all")
   const [text, setText] = useState("")
   const [tagFilter, setTagFilter] = useState<TagFilterValue>("all")
+  const [expandedId, setExpandedId] = useNoteExpanded()
 
   const isNew = useThreadVisit(id, data)
 
@@ -346,7 +355,7 @@ export function ThreadPage() {
 
       <div className="flex flex-col gap-3">
         {[...items].reverse().map((item) => (
-          <FeedbackItemView key={item.id} item={item} inbox={thread.isInbox} isNew={isNew} />
+          <FeedbackItemView key={item.id} item={item} inbox={thread.isInbox} isNew={isNew} expanded={expandedId === item.id} onExpand={(open) => setExpandedId(open ? item.id : null)} />
         ))}
         {!items.length && <p className="py-6 text-center text-sm text-muted-foreground">{text.trim() ? `Nothing matches “${text.trim()}”.` : "Nothing here."}</p>}
       </div>
@@ -454,7 +463,52 @@ function isOld(item: FeedbackItem) {
   return item.status === "seen" && Date.now() - item.createdAt > 3 * DAY
 }
 
-export function FeedbackItemView({ item, inbox, isNew }: { item: FeedbackItem; inbox: boolean; isNew: (key: string) => boolean }) {
+/** The note's text, three lines with a soft fade and "More". Short notes show whole, with no control. */
+function ClampedBody({ children, expanded, onToggle, className }: { children: string; expanded: boolean; onToggle: (open: boolean) => void; className?: string }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [overflows, setOverflows] = useState(false)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const measure = () => setOverflows(el.scrollHeight > el.clientHeight + 1 || el.dataset.open === "true")
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [children])
+  const clamped = !expanded
+  return (
+    <div className="flex flex-col items-start gap-1">
+      <div
+        ref={ref}
+        data-open={expanded}
+        style={clamped ? { maxHeight: "calc(3 * 1.625em)" } : undefined}
+        className={cn("w-full text-[15px] leading-relaxed", clamped && "overflow-hidden", clamped && overflows && "[mask-image:linear-gradient(to_bottom,black_55%,transparent)]")}
+      >
+        <Markdown className={className}>{children}</Markdown>
+      </div>
+      {overflows && (
+        <button type="button" aria-expanded={expanded} onClick={() => onToggle(!expanded)} className="-ml-1 rounded-md px-1 py-0.5 text-sm font-medium text-brand outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          {expanded ? "Less" : "More"}
+        </button>
+      )}
+    </div>
+  )
+}
+
+export function FeedbackItemView({
+  item,
+  inbox,
+  isNew,
+  expanded,
+  onExpand,
+}: {
+  item: FeedbackItem
+  inbox: boolean
+  isNew: (key: string) => boolean
+  expanded: boolean
+  onExpand: (open: boolean) => void
+}) {
   const actions = useFeedbackActions()
   const [replying, setReplying] = useState(false)
   // Old items start folded. Anything new for me, or not yet read by agents, stays open, as does anything you tap open.
@@ -523,7 +577,11 @@ export function FeedbackItemView({ item, inbox, isNew }: { item: FeedbackItem; i
       </div>
       {details}
       {statusNote}
-      {hasBody && <Markdown className={cn("text-[15px] leading-relaxed", done && "text-muted-foreground")}>{item.body}</Markdown>}
+      {hasBody && (
+        <ClampedBody expanded={expanded} onToggle={onExpand} className={cn(done && "text-muted-foreground")}>
+          {item.body}
+        </ClampedBody>
+      )}
       {item.comments.length > 0 && (
         <ol className="flex flex-col gap-2 border-l-2 pl-3">
           {item.comments.map((c) => {

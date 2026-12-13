@@ -43,6 +43,7 @@ export function FocusPage() {
 
   const { data, isLoading } = useCards({
     status: ["waiting"],
+    excludeType: ["task"],
     project,
     kind: kind ? [kind] : undefined,
     effort: effort ? [effort] : undefined,

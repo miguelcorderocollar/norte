@@ -1,13 +1,19 @@
-import { DEFAULT_SETTINGS, type Settings } from "@shared/model"
+import { HTTPException } from "hono/http-exception"
+import { DEFAULT_SETTINGS, isTranscriptionModel, type Settings } from "@shared/model"
 import { PERSON, type Env } from "./env"
 import { base64url, now, parseJson, sha256Hex } from "./util"
 
 export async function getSettings(env: Env): Promise<Settings> {
   const r = await env.DB.prepare(`SELECT data FROM settings WHERE person = ?`).bind(PERSON).first<{ data: string }>()
-  return { ...DEFAULT_SETTINGS, ...parseJson<Partial<Settings>>(r?.data, {}) }
+  const s = { ...DEFAULT_SETTINGS, ...parseJson<Partial<Settings>>(r?.data, {}) }
+  // An old free-text value that isn't on the list falls back to the default.
+  if (!isTranscriptionModel(s.transcriptionModel)) s.transcriptionModel = DEFAULT_SETTINGS.transcriptionModel
+  return s
 }
 
 export async function saveSettings(env: Env, patch: Partial<Settings>) {
+  if (patch.transcriptionModel !== undefined && !isTranscriptionModel(patch.transcriptionModel))
+    throw new HTTPException(400, { message: "Pick one of the listed transcription models." })
   const next = { ...(await getSettings(env)), ...patch }
   await env.DB.prepare(
     `INSERT INTO settings (person, data) VALUES (?, ?) ON CONFLICT(person) DO UPDATE SET data = excluded.data`,

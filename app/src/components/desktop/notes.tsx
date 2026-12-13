@@ -9,7 +9,7 @@ import { useFeedbackActions, useThread, useThreads } from "@/lib/api"
 import { sent } from "@/lib/sounds"
 import { ago } from "@/lib/time"
 import { cn } from "@/lib/utils"
-import { FeedbackItemView, groupThreads, NewThread, StatusFilter, useThreadVisit, type Filter } from "@/pages/feedback"
+import { FeedbackItemView, groupThreads, NewThread, StatusFilter, useNoteExpanded, useThreadVisit, type Filter } from "@/pages/feedback"
 import { Icon } from "../icons"
 import { TagFilter, type TagFilterValue } from "../note-tag"
 import { VoiceInput } from "../voice-input"
@@ -105,6 +105,7 @@ function Thread({ id }: { id: number }) {
   const isNew = useThreadVisit(id, data)
   const [filter, setFilter] = useState<Filter>("all")
   const [tagFilter, setTagFilter] = useState<TagFilterValue>("all")
+  const [expandedId, setExpandedId] = useNoteExpanded()
   const { hash } = useLocation()
   const scroller = useRef<HTMLDivElement>(null)
   const count = data?.items.length ?? -1
@@ -158,7 +159,7 @@ function Thread({ id }: { id: number }) {
             </div>
           )}
           {items.map((item) => (
-            <FeedbackItemView key={item.id} item={item} inbox={thread.isInbox} isNew={isNew} />
+            <FeedbackItemView key={item.id} item={item} inbox={thread.isInbox} isNew={isNew} expanded={expandedId === item.id} onExpand={(open) => setExpandedId(open ? item.id : null)} />
           ))}
           {!items.length && <p className="py-10 text-center text-sm text-muted-foreground">{data.items.length ? "Nothing matches." : "No notes yet."}</p>}
         </div>

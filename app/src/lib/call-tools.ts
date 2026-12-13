@@ -55,7 +55,7 @@ export class CallTools {
     switch (name) {
       case "list_waiting_cards": {
         const limit = Math.min(Number(a.limit) || 5, 10)
-        const q = new URLSearchParams({ status: "waiting", order: "focus", limit: "100", calls: "1" })
+        const q = new URLSearchParams({ status: "waiting", order: "focus", limit: "100", calls: "1", excludeType: "task" })
         if (a.text) q.set("q", String(a.text))
         let cards = await api<Card[]>(`/cards?${q}`)
         const project = a.project ? String(a.project).toLowerCase() : ""

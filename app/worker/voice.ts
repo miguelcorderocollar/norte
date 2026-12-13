@@ -61,7 +61,7 @@ export async function voiceUsage(env: Env): Promise<VoiceUsageToday> {
 
 /** What's waiting right now, so the agent can greet with it without a tool round trip. */
 async function snapshot(env: Env) {
-  const waiting = await listCards(env, { status: ["waiting"], order: "focus", limit: 500, callsOnly: true })
+  const waiting = await listCards(env, { status: ["waiting"], excludeType: ["task"], order: "focus", limit: 500, callsOnly: true })
   const top = waiting.slice(0, 8)
   const lines = top.map((c) => `- #${c.id} [${c.projectName}, ${c.kind}${c.blocking ? ", blocking" : ""}${c.priority !== "normal" ? `, ${c.priority} priority` : ""}, ${c.effort}] ${c.ask}`)
   return `Waiting now: ${waiting.length} card${waiting.length === 1 ? "" : "s"}.${lines.length ? `\nMost pressing first (blocking, then priority):\n${lines.join("\n")}` : ""}`

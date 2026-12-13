@@ -46,7 +46,7 @@ Shortcuts press the same buttons a click would (`data-kbd` on the choices and th
 
 | Page | Desktop layout | State |
 | --- | --- | --- |
-| **Cards** | List on the left (tabs for Waiting, Answered, Done, All; filters behind one button). The chosen card on the right. `/cards` opens the first card. After an answer the next card opens. | Built |
+| **Cards** | List on the left (tabs for Waiting, Tasks, Answered, Done, All; filters behind one button). The chosen card on the right. `/cards` opens the first card. After an answer the next card opens. | Built |
 | **Card detail** | The phone's card, with its facts and history beside it when there is room. Snooze, previous and next in the bar. | Built |
 | **Notes** | Threads on the left, grouped by project. The thread on the right, oldest note first, with the composer pinned at the bottom. Opens where something is new. | Built |
 | **Focus** | No list: one card in the middle at reading width, as calm as on the phone. The queue's doors (project, kind, quick) become a quiet strip on the left. `X` skips, `S` snoozes, `1` to `4` and `Enter` answer. | Phase 2 |
