@@ -1,6 +1,7 @@
 import { useRef } from "react"
 import { useNavigate, useParams } from "react-router"
 import { ArrowLeft01Icon } from "@hugeicons/core-free-icons"
+import type { Card, CardEvent } from "@shared/model"
 import { CardView } from "@/components/card-view"
 import { Icon } from "@/components/icons"
 import { VoiceInput } from "@/components/voice-input"
@@ -35,11 +36,42 @@ const EVENT_LABEL: Record<string, string> = {
   linked: "linked something",
 }
 
+/** What happened to the card, oldest first, and a box for a note once it's no longer waiting. */
+export function CardHistory({ card, events }: { card: Card; events: CardEvent[] }) {
+  const actions = useCardActions()
+  return (
+    <section className="flex flex-col gap-3">
+      <h3 className="text-sm font-medium text-muted-foreground">History</h3>
+      <ol className="flex flex-col gap-3">
+        {events.map((e) => (
+          <li key={e.id} className="flex flex-col gap-0.5 text-sm">
+            <span>
+              <span className="font-medium">{e.actor === "me" ? "You" : e.actor === "norte" ? "Norte" : (e.actorName ?? "An agent")}</span>{" "}
+              <span className="text-muted-foreground">
+                {EVENT_LABEL[e.type] ?? e.type} · {ago(e.at)}
+              </span>
+            </span>
+            {e.body && e.type !== "deferred" && <span className="whitespace-pre-wrap text-muted-foreground">{e.body}</span>}
+          </li>
+        ))}
+      </ol>
+      {/* While a card is waiting, notes go through its one input above. */}
+      {!["waiting", "needs_info"].includes(card.status) && (
+        <VoiceInput
+          placeholder="Add a note for the agents (doesn't change the answer)"
+          submitLabel="Add note"
+          rows={1}
+          onSubmit={(body, _via, voice) => actions.note.mutateAsync({ id: card.id, body, voice })}
+        />
+      )}
+    </section>
+  )
+}
+
 export function CardPage() {
   const id = Number(useParams().id)
   const navigate = useNavigate()
   const { data, isLoading } = useCard(id)
-  const actions = useCardActions()
   const advance = useAutoAdvance({ prefetch: true })
   const leaveRef = useRef<HTMLDivElement>(null)
 
@@ -76,31 +108,7 @@ export function CardPage() {
             </Arrive>
           </div>
           <Separator />
-          <section className="flex flex-col gap-3">
-            <h3 className="text-sm font-medium text-muted-foreground">History</h3>
-            <ol className="flex flex-col gap-3">
-              {data.events.map((e) => (
-                <li key={e.id} className="flex flex-col gap-0.5 text-sm">
-                  <span>
-                    <span className="font-medium">{e.actor === "me" ? "You" : e.actor === "norte" ? "Norte" : (e.actorName ?? "An agent")}</span>{" "}
-                    <span className="text-muted-foreground">
-                      {EVENT_LABEL[e.type] ?? e.type} · {ago(e.at)}
-                    </span>
-                  </span>
-                  {e.body && e.type !== "deferred" && <span className="whitespace-pre-wrap text-muted-foreground">{e.body}</span>}
-                </li>
-              ))}
-            </ol>
-            {/* While a card is waiting, notes go through its one input above. */}
-            {!["waiting", "needs_info"].includes(data.card.status) && (
-              <VoiceInput
-                placeholder="Add a note for the agents (doesn't change the answer)"
-                submitLabel="Add note"
-                rows={1}
-                onSubmit={(body, _via, voice) => actions.note.mutateAsync({ id: data.card.id, body, voice })}
-              />
-            )}
-          </section>
+          <CardHistory card={data.card} events={data.events} />
         </>
       )}
     </div>

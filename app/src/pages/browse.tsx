@@ -15,18 +15,18 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { useCards, useProjects } from "@/lib/api"
 import { cn } from "@/lib/utils"
 
-const STATUS_TABS = {
+export const STATUS_TABS = {
   waiting: { label: "Waiting", status: ["waiting", "needs_info"] },
   answered: { label: "Answered", status: ["answered"] },
   done: { label: "Done", status: ["picked_up", "declined", "defaulted", "withdrawn"] },
   all: { label: "All", status: [] as string[] },
 } as const
-type Tab = keyof typeof STATUS_TABS
+export type Tab = keyof typeof STATUS_TABS
 
-type Group = "project" | "priority"
+export type Group = "project" | "priority"
 
 /** Cards in groups, each group in the order of the list (projects by first appearance, priorities high to low). */
-function groupCards(cards: Card[], by: Group) {
+export function groupCards(cards: Card[], by: Group) {
   const groups = new Map<string, { key: string; cards: Card[] }>()
   for (const c of cards) {
     const key = by === "project" ? c.projectId : c.priority

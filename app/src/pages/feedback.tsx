@@ -32,7 +32,7 @@ import { useDebounced } from "@/lib/use-debounced"
 import { cn } from "@/lib/utils"
 
 /** Threads by project, newest activity first; inside a project, General comes first. Notes that aren't filed yet sit on top. */
-function groupThreads(threads: FeedbackThread[]) {
+export function groupThreads(threads: FeedbackThread[]) {
   const groups = new Map<string, { key: string; name: string | null; threads: FeedbackThread[] }>()
   const sorted = [...threads].sort((x, y) => Number(y.isInbox) - Number(x.isInbox))
   for (const t of sorted) {
@@ -148,7 +148,8 @@ export function NotesPage() {
   )
 }
 
-function NewThread() {
+/** `compact`: only a plus button, for the desktop list header. */
+export function NewThread({ compact }: { compact?: boolean } = {}) {
   const [open, setOpen] = useState(false)
   const [title, setTitle] = useState("")
   const [description, setDescription] = useState("")
@@ -160,10 +161,16 @@ function NewThread() {
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger render={<Button />}>
-        <Icon icon={Add01Icon} data-icon="inline-start" />
-        New thread
-      </DialogTrigger>
+      {compact ? (
+        <DialogTrigger render={<Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label="New thread" title="New thread" />}>
+          <Icon icon={Add01Icon} size={18} />
+        </DialogTrigger>
+      ) : (
+        <DialogTrigger render={<Button />}>
+          <Icon icon={Add01Icon} data-icon="inline-start" />
+          New thread
+        </DialogTrigger>
+      )}
       <DialogContent>
         <DialogHeader>
           <DialogTitle>New thread</DialogTitle>
@@ -224,18 +231,14 @@ function NewThread() {
   )
 }
 
-type Filter = "all" | FeedbackStatus
+export type Filter = "all" | FeedbackStatus
 
-export function ThreadPage() {
-  const id = Number(useParams().id)
-  const { data, isLoading } = useThread(id)
+/**
+ * One visit to a thread: what was new for me when I opened it stays highlighted, even though we mark it seen
+ * straight away; and coming from search, the note or comment in the #hash scrolls into view and flashes.
+ */
+export function useThreadVisit(id: number, data: { items: FeedbackItem[] } | undefined) {
   const actions = useFeedbackActions()
-  const [filter, setFilter] = useState<Filter>("all")
-  const [text, setText] = useState("")
-  const [tagFilter, setTagFilter] = useState<TagFilterValue>("all")
-
-  // What was new for me when I opened the thread stays highlighted for this visit,
-  // even though we mark it seen straight away.
   // The ref is read and written during render on purpose: it is set once, on the first load.
   /* eslint-disable react-hooks/refs */
   const newForMe = useRef<Set<string> | null>(null)
@@ -263,6 +266,19 @@ export function ThreadPage() {
     el.scrollIntoView({ block: "center" })
     el.animate([{ outline: "2px solid var(--brand)", outlineOffset: "2px" }, { outline: "2px solid transparent", outlineOffset: "2px" }], { duration: 1800, easing: "ease-out" })
   }, [data, hash])
+
+  return (key: string) => newForMe.current?.has(key) ?? false
+}
+
+export function ThreadPage() {
+  const id = Number(useParams().id)
+  const { data, isLoading } = useThread(id)
+  const actions = useFeedbackActions()
+  const [filter, setFilter] = useState<Filter>("all")
+  const [text, setText] = useState("")
+  const [tagFilter, setTagFilter] = useState<TagFilterValue>("all")
+
+  const isNew = useThreadVisit(id, data)
 
   const items = useMemo(() => {
     const all = (data?.items ?? []).filter((i) => !text.trim() || matchesAll(`${i.title} ${i.body} ${i.comments.map((c) => c.body).join(" ")}`, text))
@@ -330,7 +346,7 @@ export function ThreadPage() {
 
       <div className="flex flex-col gap-3">
         {[...items].reverse().map((item) => (
-          <FeedbackItemView key={item.id} item={item} inbox={thread.isInbox} isNew={(k) => newForMe.current?.has(k) ?? false} />
+          <FeedbackItemView key={item.id} item={item} inbox={thread.isInbox} isNew={isNew} />
         ))}
         {!items.length && <p className="py-6 text-center text-sm text-muted-foreground">{text.trim() ? `Nothing matches “${text.trim()}”.` : "Nothing here."}</p>}
       </div>
@@ -339,7 +355,7 @@ export function ThreadPage() {
 }
 
 /** Filter chips by status, with counts. Statuses nobody has are hidden, unless selected. Scrolls sideways on a phone. */
-function StatusFilter({ items, value, onChange }: { items: FeedbackItem[]; value: Filter; onChange: (f: Filter) => void }) {
+export function StatusFilter({ items, value, onChange }: { items: FeedbackItem[]; value: Filter; onChange: (f: Filter) => void }) {
   const count = (s: FeedbackStatus) => items.filter((i) => i.status === s).length
   const options: { id: Filter; label: string; n: number }[] = [
     { id: "all", label: "All", n: items.length },
@@ -438,7 +454,7 @@ function isOld(item: FeedbackItem) {
   return item.status === "seen" && Date.now() - item.createdAt > 3 * DAY
 }
 
-function FeedbackItemView({ item, inbox, isNew }: { item: FeedbackItem; inbox: boolean; isNew: (key: string) => boolean }) {
+export function FeedbackItemView({ item, inbox, isNew }: { item: FeedbackItem; inbox: boolean; isNew: (key: string) => boolean }) {
   const actions = useFeedbackActions()
   const [replying, setReplying] = useState(false)
   // Old items start folded. Anything new for me, or not yet read by agents, stays open, as does anything you tap open.
