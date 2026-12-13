@@ -1,6 +1,6 @@
 import { useRef } from "react"
 import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient, type QueryKey, type UseMutationResult } from "@tanstack/react-query"
-import type { Answer, Card, CardEvent, FeedbackItem, FeedbackStatus, FeedbackThread, HomeSummary, Priority, Project, ProjectAccent, ProjectIcon, ProjectStage, SearchResults, SearchType, Settings } from "@shared/model"
+import type { Answer, Card, CardEvent, FeedbackItem, FeedbackStatus, FeedbackThread, HomeSummary, NoteTag, Priority, Project, ProjectAccent, ProjectIcon, ProjectStage, SearchResults, SearchType, Settings } from "@shared/model"
 import { useNavigate } from "react-router"
 import { toast } from "@/components/ui/toast"
 import { clearDraft, setDraft, type Draft } from "./drafts"
@@ -525,6 +525,8 @@ export function useFeedbackActions() {
           body: v.body.trim(),
           title: v.body.trim().split(/\s+/).slice(0, 8).join(" "),
           titleSource: "fallback",
+          tag: null,
+          tagSource: null,
           links: [],
           relations: [],
           statusNote: null,
@@ -566,6 +568,7 @@ export function useFeedbackActions() {
       id: number
       body?: string
       title?: string
+      tag?: NoteTag | null
       status?: FeedbackStatus
       note?: string
     }>({
@@ -578,6 +581,7 @@ export function useFeedbackActions() {
           ...(v.body && { body: v.body }),
           ...(v.title?.trim() && { title: v.title.trim(), titleSource: "manual" as const }),
           ...(v.status && { status: v.status }),
+          ...(v.tag !== undefined && { tag: v.tag, tagSource: v.tag ? ("manual" as const) : null }),
         }))
       },
     }),

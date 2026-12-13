@@ -195,7 +195,7 @@ export function CardsPage() {
             <section key={g.key} className="flex flex-col gap-2">
               <GroupHeader by={group} group={g} />
               {g.cards.map((c) => (
-                <CardRow key={c.id} card={c} quickSnooze hideProject={group === "project"} />
+                <CardRow key={c.id} card={c} quickSnooze hideProject={group === "project"} hidePriority={group === "priority"} />
               ))}
             </section>
           ))}

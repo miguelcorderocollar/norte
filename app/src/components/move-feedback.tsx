@@ -42,7 +42,7 @@ export function MoveFeedback() {
               ))}
               {!g.threads.length && (
                 <button type="button" className={row} onClick={() => move({ projectId: g.id }, g.name)}>
-                  <span className="font-medium">Start a thread in {g.name}</span>
+                  <span className="font-medium">General in {g.name}</span>
                 </button>
               )}
             </section>

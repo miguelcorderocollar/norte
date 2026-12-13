@@ -1,9 +1,9 @@
 import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { describe, expect, it, vi } from "vitest"
-import { upsertProject } from "./cards"
+import { ensureGeneralThread, upsertProject } from "./cards"
 import type { Env } from "./env"
-import { addItem, createThread, getThread, listThreads } from "./feedback"
+import { addItem, createThread, getThread, listThreads, updateThread } from "./feedback"
 import { addQuickItem, inboxThreadId, itemPlacement, moveItem, parseRoute, ROUTE_MODEL, routePrompt, routeQuickItem } from "./routing"
 import { search } from "./search"
 import { fakeD1 } from "./test/fake-d1"
@@ -227,6 +227,16 @@ describe("quick feedback routing (#32)", () => {
       const ts = await listThreads(env, { projectId: "cancha" })
       expect(ts.filter((t) => t.isGeneral)).toHaveLength(1)
       expect(ts[0]).toMatchObject({ title: "General", isGeneral: true })
+    })
+
+    it("General can't be closed, and a closed one is reopened when a note needs it", async () => {
+      const { env, db } = setup()
+      await upsertProject(env, { project: "cancha", name: "Cancha" })
+      const g = (await listThreads(env, { projectId: "cancha" })).find((t) => t.isGeneral)!
+      expect((await updateThread(env, g.id, { status: "closed" }))!.thread.status).toBe("open")
+      db.exec(`UPDATE feedback_threads SET status = 'closed' WHERE id = ${g.id}`)
+      expect(await ensureGeneralThread(env, "cancha")).toBe(g.id)
+      expect((await getThread(env, g.id))!.thread.status).toBe("open")
     })
 
     it("the migration backfills a General thread for each existing project", () => {

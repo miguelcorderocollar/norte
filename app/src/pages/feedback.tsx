@@ -14,6 +14,7 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group"
+import { NoteTagChip, TagFilter, type TagFilterValue } from "@/components/note-tag"
 import { LinkChips } from "@/components/link-chips"
 import { RelationChips } from "@/components/relation-chips"
 import { STATUS_STYLE, StatusBadge } from "@/components/status-badge"
@@ -231,6 +232,7 @@ export function ThreadPage() {
   const actions = useFeedbackActions()
   const [filter, setFilter] = useState<Filter>("all")
   const [text, setText] = useState("")
+  const [tagFilter, setTagFilter] = useState<TagFilterValue>("all")
 
   // What was new for me when I opened the thread stays highlighted for this visit,
   // even though we mark it seen straight away.
@@ -264,8 +266,9 @@ export function ThreadPage() {
 
   const items = useMemo(() => {
     const all = (data?.items ?? []).filter((i) => !text.trim() || matchesAll(`${i.title} ${i.body} ${i.comments.map((c) => c.body).join(" ")}`, text))
-    return filter === "all" ? all : all.filter((i) => i.status === filter)
-  }, [data, filter, text])
+    const byStatus = filter === "all" ? all : all.filter((i) => i.status === filter)
+    return tagFilter === "all" ? byStatus : byStatus.filter((i) => i.tag === tagFilter)
+  }, [data, filter, text, tagFilter])
 
   if (isLoading) return <Skeleton className="h-40 w-full rounded-3xl" />
   if (!data) return <p className="text-muted-foreground">Thread not found.</p>
@@ -286,7 +289,7 @@ export function ThreadPage() {
         title={thread.title}
         description={thread.projectName || undefined}
         action={
-          thread.isInbox ? undefined : (
+          thread.isInbox || thread.isGeneral ? undefined : (
             <Button
               variant="outline"
               size="sm"
@@ -322,6 +325,7 @@ export function ThreadPage() {
       <div className="flex flex-col gap-3">
         <FilterBox value={text} onChange={setText} placeholder="Filter notes and comments" />
         <StatusFilter items={data.items} value={filter} onChange={setFilter} />
+        <TagFilter items={data.items} value={tagFilter} onChange={setTagFilter} />
       </div>
 
       <div className="flex flex-col gap-3">
@@ -456,6 +460,7 @@ function FeedbackItemView({ item, inbox, isNew }: { item: FeedbackItem; inbox: b
       <StatusBadge status={item.status} />
       <span className="font-medium text-foreground">{item.author === "me" ? "You" : (item.authorName ?? "An agent")}</span>
       <span>{ago(item.createdAt)}</span>
+      <NoteTagChip item={item} readOnly={folded} />
       {isNew(`i${item.id}`) && <Badge>New reply</Badge>}
       {item.filing && (
         <Badge variant="outline" className="animate-pulse border-brand/40 text-brand">

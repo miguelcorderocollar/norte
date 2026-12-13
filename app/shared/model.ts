@@ -209,6 +209,12 @@ export type FeedbackComment = {
   createdAt: number
 }
 
+/** What a note is: one tag at most. Jev picks it, Miguel can change or clear it. */
+export const NOTE_TAGS = ["bug", "idea", "ui", "task", "question"] as const
+export type NoteTag = (typeof NOTE_TAGS)[number]
+export const isNoteTag = (v: unknown): v is NoteTag => typeof v === "string" && (NOTE_TAGS as readonly string[]).includes(v)
+export const NOTE_TAG_LABEL: Record<NoteTag, string> = { bug: "Bug", idea: "Idea", ui: "UI", task: "Task", question: "Question" }
+
 export type FeedbackItem = {
   id: number
   threadId: number
@@ -218,6 +224,9 @@ export type FeedbackItem = {
   /** Short title: first words at once, then a model title; "manual" once Miguel edits it. */
   title: string
   titleSource: "fallback" | "auto" | "manual"
+  /** Null when untagged. "manual" always wins over "auto". */
+  tag: NoteTag | null
+  tagSource: "auto" | "manual" | null
   status: FeedbackStatus
   /** A quick note whose project is still being worked out ("Filing…"). */
   filing: boolean

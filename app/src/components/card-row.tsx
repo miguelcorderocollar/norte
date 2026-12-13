@@ -56,7 +56,18 @@ function useLongPress(onOpen: () => void) {
  * `quickSnooze` (Browse): a clock button snoozes for a day in one tap; long-press or right-click gives the choices.
  * `hideProject`: the list is already under that project, so the row gives its width to the title.
  */
-export function CardRow({ card, quickSnooze = false, hideProject = false }: { card: Card; quickSnooze?: boolean; hideProject?: boolean }) {
+export function CardRow({
+  card,
+  quickSnooze = false,
+  hideProject = false,
+  hidePriority = false,
+}: {
+  card: Card
+  quickSnooze?: boolean
+  hideProject?: boolean
+  /** The list is already grouped by priority. */
+  hidePriority?: boolean
+}) {
   const [menu, setMenu] = useState(false)
   const snooze = useSnooze(card)
   const press = useLongPress(() => quickSnooze && setMenu(true))
@@ -68,13 +79,14 @@ export function CardRow({ card, quickSnooze = false, hideProject = false }: { ca
   // One word of state at most, in the quiet line. No chips: they squeezed the title.
   const state =
     card.status === "needs_info" ? "Asked for more" : !waiting ? STATUS_LABEL[card.status] : card.followups.at(-1)?.a ? "New context" : deferred ? "Later" : null
-  const bits = [!hideProject && card.projectName, card.type !== "question" && TYPE_LABEL[card.type], state, ago(card.updatedAt)].filter(Boolean) as string[]
+  const bits = [card.type !== "question" && TYPE_LABEL[card.type], state, ago(card.updatedAt)].filter(Boolean) as string[]
   return (
     <div className="flex flex-col rounded-xl border bg-card">
       <div className="flex items-center">
-        <Item render={<Link to={`/cards/${card.id}`} />} className="min-w-0 flex-1 gap-3 rounded-xl px-3.5 py-3 select-none [-webkit-touch-callout:none]" {...(canSnooze ? press : {})}>
+        <Item render={<Link to={`/cards/${card.id}`} />} className="min-w-0 flex-1 flex-nowrap gap-3 rounded-xl px-3.5 py-3 select-none [-webkit-touch-callout:none]" {...(canSnooze ? press : {})}>
           {!hideProject && (
-            <ItemMedia variant="icon">
+            <ItemMedia variant="icon" title={card.projectName}>
+              <span className="sr-only">{card.projectName}</span>
               <ProjectMark name={card.projectName} icon={card.projectIcon} accent={card.projectAccent} />
             </ItemMedia>
           )}
@@ -86,7 +98,7 @@ export function CardRow({ card, quickSnooze = false, hideProject = false }: { ca
             </ItemDescription>
           </ItemContent>
           <ItemActions className="gap-1">
-            {waiting && <PriorityMark priority={card.priority} />}
+            {waiting && !hidePriority && <PriorityMark priority={card.priority} />}
             {!canSnooze && <Icon icon={ArrowRight01Icon} size={16} className="text-muted-foreground" />}
           </ItemActions>
         </Item>

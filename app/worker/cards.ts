@@ -166,6 +166,8 @@ export async function ensureGeneralThread(env: Env, projectId: string) {
   )
     .bind(PERSON, projectId, "Notes for the whole project. Start a thread for a topic of its own.", t, t)
     .run()
+  // A General thread is never closed; if one was, open it again so notes aren't lost.
+  await env.DB.prepare(`UPDATE feedback_threads SET status = 'open' WHERE project_id = ? AND is_general = 1 AND status = 'closed'`).bind(projectId).run()
   return (await env.DB.prepare(`SELECT id FROM feedback_threads WHERE project_id = ? AND is_general = 1`).bind(projectId).first<{ id: number }>())!.id
 }
 

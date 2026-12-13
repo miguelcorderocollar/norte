@@ -614,7 +614,7 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
     {
       title: "Read a notes thread (feedback)",
       description:
-        "Read a notes (feedback) thread. Items and comments you haven't seen are marked [NEW]. Set mark_seen=true once you've taken them in (new items move to 'seen').",
+        "Read a notes (feedback) thread. Items and comments you haven't seen are marked [NEW]. Items carry a tag in brackets (bug, idea, ui, task, question) when there is one: auto means a model chose it, otherwise Miguel did. Set mark_seen=true once you've taken them in (new items move to 'seen').",
       inputSchema: { thread_id: z.number().int(), mark_seen: z.boolean().default(true), only_open: z.boolean().default(false).describe("Hide addressed/won't-do items") },
     },
     async ({ thread_id, mark_seen, only_open }) => {
@@ -628,8 +628,9 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
             .map((m) => `    ${m.author === "me" && !m.seenByAgentAt ? "[NEW] " : ""}${m.author === "me" ? "Miguel" : (m.authorName ?? "agent")}: ${m.body}`)
             .join("\n")
           const links = [...i.relations.map((x) => `    ${relationText(x)}`), ...i.links.map((l) => `    link ${linkText(l)}`)].join("\n")
+          const tag = i.tag ? ` [${i.tag}${i.tagSource === "auto" ? ", auto" : ""}]` : ""
           const note = i.statusNote ? `\n    status note: ${i.statusNote}` : ""
-          return `- ${isNew ? "[NEW] " : ""}item ${i.id} "${i.title}" (${i.status}) ${i.author === "me" ? "Miguel" : (i.authorName ?? "agent")}: ${i.body}${note}${links ? `\n${links}` : ""}${comments ? `\n${comments}` : ""}`
+          return `- ${isNew ? "[NEW] " : ""}item ${i.id} "${i.title}"${tag} (${i.status}) ${i.author === "me" ? "Miguel" : (i.authorName ?? "agent")}: ${i.body}${note}${links ? `\n${links}` : ""}${comments ? `\n${comments}` : ""}`
         })
         .join("\n")
       if (mark_seen) await markSeenByAgent(env, thread_id)
