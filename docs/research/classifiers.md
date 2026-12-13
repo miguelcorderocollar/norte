@@ -51,11 +51,47 @@ OpenRouter's public API gives no latency numbers without a key, so latency below
 
 Duplicate detection (embeddings) is the third thing, once there are enough notes for it to matter.
 
+## Update: decision models (Jev and GPT-6 Luna)
+
+Miguel meant decision models, not plain classifiers: models that weigh a case and choose, such as Jev and GPT-6 Luna. Checked on OpenRouter the same day.
+
+| Model | Price ($ per M, in / out) | What it is | Fit |
+|---|---|---|---|
+| `openai/gpt-6-luna` | 0.10 / 0.50 (cached input 0.01; batch half price) | OpenAI's fast, cheap GPT-6 tier, built for high-volume work. Has `reasoning_effort` and structured output. | **Best fit.** Same price as Haiku 5.5, but can think a little before it answers, so it suits judgement calls. |
+| `openai/gpt-6-luna-pro` | 0.10 / 0.50, but "pro" mode spends far more reasoning tokens | Same model, more thinking. | Real cost is higher and unpredictable. Only for rare, high-stakes calls. |
+| `typesafe/jev-1.14` (alias `~typesafe/jev-latest`) | **0.042 in, output free** | TypeSafe's decision model ([OpenRouter guide](https://openrouter.ai/docs/guides/community/jev)). You send state plus typed questions and get typed answers with probabilities, not text. Questions: **Choice** (pick one option), **Noul** (does this hold? probability of yes), **Score** (where on an ordered scale). Called at `POST /api/alpha/decisions` (alpha API, can change). 262K context. | **Best fit for pure decisions.** Cheapest option, and the probabilities replace "parse the model's JSON and trust a made-up confidence". |
+| `typesafe/jev-router` | Not fixed (it depends on the model it picks) | A router that uses Jev to pick a chat model and reasoning effort. Not the same as calling Jev directly. | Skip. |
+| `openai/gpt-5.6-luna` | 0.20 / 1.20 | Previous generation. | Skip: GPT-6 Luna is cheaper and newer. |
+
+Cost stays tiny. About 800 tokens in per decision: Jev is about **$0.034 per 1,000 decisions** (output is free). GPT-6 Luna with a short answer and a little reasoning is about $0.15–0.30.
+
+Jev does not write text, titles or explanations. Use it for the yes/no, pick-one and rate-it questions below, and keep a chat model (Haiku 5.5 or GPT-6 Luna) for titles and anything that needs words.
+
+### Decisions Norte could hand to a model
+
+| Decision | Value | When it acts | Verdict |
+|---|---|---|---|
+| Does this note become a card, an issue, or just stay a note? | High: less triage for Miguel | On save, as a suggestion | **Build first** |
+| Should an agent's question be asked at all, or does a guideline already answer it? | High: fewer cards | Before a card is shown, with the guideline text | Try next, with a "why" Miguel can see |
+| Is this card high, normal or low priority, and which kind? | Medium | On card creation, as a default | Build with the tags |
+| Which project and thread (#58) | Shipped | Background | Keep. Try Jev Choice on the same prompt: it gives real probabilities, so the 0.6 confidence cut-off becomes a measured number |
+| Can an agent's approval card be answered by itself? (a Noul "is this reversible and in scope?" check, as in TypeSafe's [permission-prompt cookbook](https://openrouter.ai/docs/guides/community/jev)) | High: Miguel sees fewer taps | Only low-risk, reversible approvals, always logged and undoable | Idea for later. Never money, secrets or deletions. |
+| Is this a duplicate of a card or note? | Medium | Embeddings first, model confirms close matches | Later |
+
+### Revised recommendation
+
+- **Use Jev (`typesafe/jev-1.14`) for the decisions**: tag (Choice), "is this a bug / blocking / duplicate?" (Noul), priority (Score). It is the cheapest, returns probabilities Norte can threshold, and needs no output parsing. It is on an alpha API, so keep the call behind one small function (like `TITLE_MODEL`) and fall back to no tag if it fails.
+- **Use GPT-6 Luna as the backup** and for decisions that need a written reason. Same price as Haiku 5.5, with `reasoning_effort`. Keep Haiku 5.5 for titles.
+- Do not use Jev router.
+- **A model suggests, Miguel decides.** Show the suggestion and the reason, and make one tap undo it. Money, secrets and deletions are never decided by a model.
+- **First two builds:** (1) note auto-tag and triage as Jev Choice and Noul questions, in the same background step as the title; (2) default kind and priority for cards.
+- Latency and accuracy are still untested: no OpenRouter key here. Run the eval plan below with GPT-6 Luna at `reasoning_effort` low against Haiku 5.5.
+
 ## Eval plan (for whoever builds #1)
 
 Run once with a key in `app/.dev.vars`, from a script outside the repo or under `scripts/`, never printing the key.
 
 - 20 real-looking notes: a mix of rambling voice transcripts, short typed notes, and Spanish and English. Hand-label each with one tag.
-- Run Haiku 5.5, Qwen 3.7 Flash and Llama 3.1 8B with the same prompt and `response_format` JSON.
+- Run Jev 1.14, GPT-6 Luna (low reasoning), Haiku 5.5, Qwen 3.7 Flash and Llama 3.1 8B with the same prompt and `response_format` JSON.
 - Record accuracy (right tag), valid-JSON rate, and median latency (wall clock from the Worker).
 - Ship Haiku unless a cheaper model scores within one note of it **and** is no slower.
