@@ -92,7 +92,7 @@ Miguel keeps long-running feedback threads ("Norte v0, first week"). `check` tel
 
 1. `feedback_read` the thread. New items are marked [NEW]. Reading marks them seen, so he can tell you've read them.
 2. For each item you'll handle, set `feedback_status` to `in_progress`, then `addressed` with a `note` saying what changed (commit, PR, file).
-3. When the item leads to an issue or PR, `link` it with `feedback_item_id`.
+3. When the item leads to an issue or PR, pass `link` (the URL, plus `link_state` open / merged / closed if you know it) in the same `feedback_status` call: with `in_progress` once the issue or PR exists, and again with `addressed` (`link_state: merged`). Miguel sees the status and the chips at a glance. The separate `link` tool does the same for a card or when you aren't changing status.
 4. Use `feedback_reply` to ask a short question or explain a `wont_do`.
 5. Don't mark something addressed until it's merged or otherwise really done.
 

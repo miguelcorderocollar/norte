@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Link, useLocation, useNavigate, useParams } from "react-router"
-import { Add01Icon, ArrowLeft01Icon, ArrowRight01Icon, BubbleChatIcon, CheckmarkCircle02Icon, Search01Icon, ViewIcon } from "@hugeicons/core-free-icons"
+import { Add01Icon, ArrowLeft01Icon, ArrowRight01Icon, BubbleChatIcon, Search01Icon, ViewIcon } from "@hugeicons/core-free-icons"
 import { FEEDBACK_STATUSES, FEEDBACK_STATUS_LABEL, type FeedbackItem, type FeedbackStatus, type SearchHit } from "@shared/model"
 import { PageHeader } from "@/components/app-shell"
 import { Icon } from "@/components/icons"
@@ -14,6 +14,7 @@ import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group"
 import { LinkChips } from "@/components/link-chips"
+import { STATUS_STYLE, StatusBadge } from "@/components/status-badge"
 import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@/components/ui/item"
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -96,6 +97,8 @@ export function FeedbackPage() {
                   {[
                     t.projectName,
                     `${t.itemCount} ${t.itemCount === 1 ? "item" : "items"}`,
+                    t.itemCount > 0 ? `${t.doneCount} done` : "",
+                    t.inProgressCount > 0 ? `${t.inProgressCount} in progress` : "",
                     t.unseenByAgent > 0 ? "agents haven't read your latest" : "agents are up to date",
                     ago(t.updatedAt),
                   ]
@@ -207,7 +210,7 @@ function NewThread() {
   )
 }
 
-type Filter = "all" | "open" | "done"
+type Filter = "all" | FeedbackStatus
 
 export function ThreadPage() {
   const id = Number(useParams().id)
@@ -248,9 +251,7 @@ export function ThreadPage() {
 
   const items = useMemo(() => {
     const all = (data?.items ?? []).filter((i) => !text.trim() || matchesAll(`${i.body} ${i.comments.map((c) => c.body).join(" ")}`, text))
-    if (filter === "open") return all.filter((i) => i.status !== "addressed" && i.status !== "wont_do")
-    if (filter === "done") return all.filter((i) => i.status === "addressed" || i.status === "wont_do")
-    return all
+    return filter === "all" ? all : all.filter((i) => i.status === filter)
   }, [data, filter, text])
 
   if (isLoading) return <Skeleton className="h-40 w-full rounded-3xl" />
@@ -302,13 +303,7 @@ export function ThreadPage() {
 
       <div className="flex flex-col gap-3">
         <FilterBox value={text} onChange={setText} placeholder="Filter notes and comments" />
-        <Tabs value={filter} onValueChange={(v) => setFilter(v as Filter)}>
-          <TabsList>
-            <TabsTrigger value="all">All</TabsTrigger>
-            <TabsTrigger value="open">Still open</TabsTrigger>
-            <TabsTrigger value="done">Done</TabsTrigger>
-          </TabsList>
-        </Tabs>
+        <StatusFilter items={data.items} value={filter} onChange={setFilter} />
       </div>
 
       <div className="flex flex-col gap-3">
@@ -317,6 +312,38 @@ export function ThreadPage() {
         ))}
         {!items.length && <p className="py-6 text-center text-sm text-muted-foreground">{text.trim() ? `Nothing matches “${text.trim()}”.` : "Nothing here."}</p>}
       </div>
+    </div>
+  )
+}
+
+/** Filter chips by status, with counts. Statuses nobody has are hidden, unless selected. Scrolls sideways on a phone. */
+function StatusFilter({ items, value, onChange }: { items: FeedbackItem[]; value: Filter; onChange: (f: Filter) => void }) {
+  const count = (s: FeedbackStatus) => items.filter((i) => i.status === s).length
+  const options: { id: Filter; label: string; n: number }[] = [
+    { id: "all", label: "All", n: items.length },
+    ...FEEDBACK_STATUSES.map((s) => ({ id: s as Filter, label: FEEDBACK_STATUS_LABEL[s], n: count(s) })).filter((o) => o.n > 0 || o.id === value),
+  ]
+  return (
+    <div role="group" aria-label="Filter by status" className="-mx-4 flex gap-1.5 overflow-x-auto px-4 pb-1 md:mx-0 md:px-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      {options.map((o) => {
+        const on = o.id === value
+        return (
+          <button
+            key={o.id}
+            type="button"
+            aria-pressed={on}
+            onClick={() => onChange(o.id)}
+            className={cn(
+              "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-3 text-sm transition-colors focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none",
+              on ? "border-foreground bg-foreground text-background" : "bg-card text-muted-foreground hover:bg-muted",
+            )}
+          >
+            {o.id !== "all" && <span className={cn("size-1.5 rounded-full", STATUS_STYLE[o.id].dot)} />}
+            {o.label}
+            <span className={cn("text-xs tabular-nums", on ? "text-background/70" : "text-muted-foreground/70")}>{o.n}</span>
+          </button>
+        )
+      })}
     </div>
   )
 }
@@ -354,7 +381,10 @@ function FeedbackItemView({ item, isNew }: { item: FeedbackItem; isNew: (key: st
         <SeenMark author={item.author} seenByAgentAt={item.seenByAgentAt} />
       </div>
       <p className={cn("text-[15px] leading-relaxed whitespace-pre-wrap", done && "text-muted-foreground")}>{item.body}</p>
-      <LinkChips links={item.links} />
+      <div className="flex flex-wrap items-center gap-1.5">
+        <StatusBadge status={item.status} className="h-7 px-2.5" />
+        <LinkChips links={item.links} className="contents" />
+      </div>
       {item.comments.length > 0 && (
         <ol className="flex flex-col gap-2 border-l-2 pl-3">
           {item.comments.map((c) => {
@@ -399,7 +429,6 @@ function FeedbackItemView({ item, isNew }: { item: FeedbackItem; isNew: (key: st
             }
           >
             <SelectTrigger size="sm" className="w-40" aria-label="Status">
-              {item.status === "addressed" && <Icon icon={CheckmarkCircle02Icon} className="text-brand" />}
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
