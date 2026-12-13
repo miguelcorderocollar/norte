@@ -234,6 +234,14 @@ export async function updateProjectSettings(env: Env, id: string, patch: Project
   return getProject(env, id)
 }
 
+/** Archiving hides a project's cards, but waiting ones would still default unseen. So refuse while any wait. */
+export async function archiveBlocker(env: Env, id: string): Promise<string | null> {
+  const p = await getProject(env, id)
+  if (!p || p.archivedAt) return null
+  if (p.waiting === 0) return null
+  return `Answer or withdraw its ${p.waiting} waiting card${p.waiting === 1 ? "" : "s"} first.`
+}
+
 export const GUIDELINES_MAX = 4000
 
 /** Check a project PATCH body from the app. Returns the cleaned patch, or an error message. */

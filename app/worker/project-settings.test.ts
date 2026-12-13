@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
-import { askCard, getProject, listCards, listProjects, parseProjectPatch, updateProjectSettings } from "./cards"
+import { archiveBlocker, askCard, getProject, listCards, listProjects, parseProjectPatch, updateProjectSettings } from "./cards"
 import type { Env } from "./env"
 import { autonomyText, guidelinesNotice } from "./stage"
 import { fakeD1 } from "./test/fake-d1"
@@ -33,17 +33,26 @@ describe("project settings", () => {
     expect(Math.round((r2.card.defaultAt - r2.card.createdAt) / day)).toBe(1)
   })
 
-  it("refuses ask on an archived project and restores it", async () => {
-    const { env } = setup()
+  it("won't archive a project that has waiting cards", async () => {
+    const { db, env } = setup()
     await askCard(env, { ...ask, project: "p" })
+    expect(await archiveBlocker(env, "p")).toBe("Answer or withdraw its 1 waiting card first.")
+    db.exec(`UPDATE cards SET status = 'answered'`)
+    expect(await archiveBlocker(env, "p")).toBeNull()
+  })
+
+  it("refuses ask on an archived project and restores it", async () => {
+    const { db, env } = setup()
+    await askCard(env, { ...ask, project: "p" })
+    db.exec(`UPDATE cards SET status = 'answered'`)
     await updateProjectSettings(env, "p", { archived: true })
     expect((await askCard(env, { ...ask, project: "p", ask: "Something else entirely new" })).outcome).toBe("archived")
     expect(await listProjects(env)).toHaveLength(0)
     expect(await listProjects(env, { includeArchived: true })).toHaveLength(1)
-    expect(await listCards(env, { status: ["waiting"] })).toHaveLength(0)
+    expect(await listCards(env, { status: ["answered"] })).toHaveLength(0)
     await updateProjectSettings(env, "p", { archived: false })
     expect(await listProjects(env)).toHaveLength(1)
-    expect(await listCards(env, { status: ["waiting"] })).toHaveLength(1)
+    expect(await listCards(env, { status: ["answered"] })).toHaveLength(1)
   })
 
   it("filters muted and call-less projects where asked", async () => {

@@ -13,6 +13,7 @@ import {
   undoAnswer,
   getCard,
   getEvents,
+  archiveBlocker,
   getProject,
   homeSummary,
   listCards,
@@ -213,6 +214,10 @@ api.get("/projects/:pid", async (c) => {
 api.patch("/projects/:pid", async (c) => {
   const parsed = parseProjectPatch(await c.req.json().catch(() => null))
   if (!parsed.ok) return c.json({ error: parsed.error }, 400)
+  if (parsed.patch.archived) {
+    const blocker = await archiveBlocker(c.env, c.req.param("pid"))
+    if (blocker) return c.json({ error: blocker }, 409)
+  }
   const p = await updateProjectSettings(c.env, c.req.param("pid"), parsed.patch)
   return p ? c.json(p) : c.json({ error: "Not found" }, 404)
 })
