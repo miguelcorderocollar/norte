@@ -408,17 +408,21 @@ export async function askCard(env: Env, input: AskInput): Promise<AskOutcome> {
 export async function updateCardByAgent(
   env: Env,
   id: number,
-  patch: { why?: string; details?: string; links?: LinkInput[]; defaultAction?: string; defaultInDays?: number; note?: string; blocking?: boolean; priority?: Priority },
+  patch: { ask?: string; why?: string; details?: string; links?: LinkInput[]; defaultAction?: string; defaultInDays?: number; note?: string; blocking?: boolean; priority?: Priority },
   agent: string,
 ) {
   const card = await getCard(env, id)
   if (!card) return null
   // Priority orders Miguel's queue. A card that's no longer waiting isn't in it, so leave it alone.
-  if (card.status !== "waiting" && card.status !== "needs_info") patch = { ...patch, priority: undefined }
+  const open = card.status === "waiting" || card.status === "needs_info"
+  if (!open) patch = { ...patch, priority: undefined }
+  // The ask is the title Miguel decides on: only fix it while he hasn't answered.
+  const nextAsk = open && patch.ask?.trim() && patch.ask.trim() !== card.ask ? patch.ask.trim() : null
   await env.DB.prepare(
-    `UPDATE cards SET why = ?, details = ?, links = ?, default_action = ?, default_at = ?, blocking = ?, priority = ?, updated_at = ? WHERE id = ?`,
+    `UPDATE cards SET ask = ?, why = ?, details = ?, links = ?, default_action = ?, default_at = ?, blocking = ?, priority = ?, updated_at = ? WHERE id = ?`,
   )
     .bind(
+      nextAsk ?? card.ask,
       patch.why ?? card.why,
       patch.details ?? card.details,
       JSON.stringify(patch.links ? mergeLinks(card.links, normalizeLinks(patch.links)) : card.links),
@@ -430,6 +434,7 @@ export async function updateCardByAgent(
       id,
     )
     .run()
+  if (nextAsk) await addEvent(env, id, "agent", "retitled", `Ask changed from "${card.ask}" to "${nextAsk}"`, agent)
   await addEvent(env, id, "agent", patch.note ? "note" : "updated", patch.note ?? "Updated the card", agent)
   return getCard(env, id)
 }

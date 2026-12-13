@@ -203,13 +203,14 @@ export async function setItemStatus(env: Env, itemId: number, status: FeedbackSt
   const t = now()
   const text = note?.trim() || null
   if (by === "agent") {
-    await env.DB.prepare(`UPDATE feedback_items SET status = ?, status_note = ?, status_note_at = ?, updated_at = ? WHERE id = ?`)
+    const res = await env.DB.prepare(`UPDATE feedback_items SET status = ?, status_note = ?, status_note_at = ?, updated_at = ? WHERE id = ?`)
       .bind(status, text, text ? t : null, t, itemId)
       .run()
-  } else {
-    await env.DB.prepare(`UPDATE feedback_items SET status = ?, updated_at = ? WHERE id = ?`).bind(status, t, itemId).run()
-    if (text) await addComment(env, itemId, text, "me")
+    return res.meta.changes > 0
   }
+  const res = await env.DB.prepare(`UPDATE feedback_items SET status = ?, updated_at = ? WHERE id = ?`).bind(status, t, itemId).run()
+  if (res.meta.changes > 0 && text) await addComment(env, itemId, text, "me")
+  return res.meta.changes > 0
 }
 
 /** Agent marks Miguel's items and comments as seen. Items move from "new" to "seen". */
