@@ -1,4 +1,4 @@
-import type { FeedbackComment, FeedbackItem, FeedbackStatus, FeedbackThread } from "@shared/model"
+import { isNoteTag, type FeedbackComment, type FeedbackItem, type FeedbackStatus, type FeedbackThread, type NoteTag } from "@shared/model"
 import { linkIdentity, mergeLinks, readLinks, type Link } from "@shared/links"
 import { upsertProject } from "./cards"
 import { PERSON, type Env } from "./env"
@@ -89,6 +89,8 @@ export async function getThread(env: Env, id: number) {
     body: i.body as string,
     title: (i.title as string) || fallbackTitle(i.body as string),
     titleSource: ((i.title_source as string) ?? "fallback") as FeedbackItem["titleSource"],
+    tag: isNoteTag(i.tag) ? i.tag : null,
+    tagSource: isNoteTag(i.tag) ? ((i.tag_source as string) === "manual" ? "manual" : "auto") : null,
     status: i.status as FeedbackStatus,
     filing: isPending((i.routing as string) ?? null, i.created_at as number),
     seenByAgentAt: (i.seen_by_agent_at as number) ?? null,
@@ -255,4 +257,10 @@ export async function deleteMyItem(env: Env, itemId: number) {
     env.DB.prepare(`DELETE FROM feedback_items WHERE id = ?`).bind(itemId),
   ])
   return true
+}
+
+/** Miguel sets or clears a note's tag. Either way it is "manual": the model never overwrites it (a clear stays cleared). */
+export async function setItemTag(env: Env, itemId: number, tag: NoteTag | null) {
+  const res = await env.DB.prepare(`UPDATE feedback_items SET tag = ?, tag_source = 'manual' WHERE id = ?`).bind(tag, itemId).run()
+  return res.meta.changes > 0
 }
