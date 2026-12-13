@@ -41,6 +41,8 @@ function showFiling(qc: QueryClient, body: string) {
     body,
     title: body.split(/\s+/).slice(0, 8).join(" "),
     titleSource: "fallback",
+    tag: null,
+    tagSource: null,
     links: [], relations: [], statusNote: null, statusNoteAt: null,
     status: "new",
     filing: true,
