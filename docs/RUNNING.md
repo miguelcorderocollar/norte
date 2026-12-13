@@ -55,6 +55,10 @@ Open that URL on the Android phone in Chrome, then **Add to Home screen**, then 
 
 The `cf` CLI and `cloudflare.config.ts` are new (late 2026) and replace `wrangler.jsonc`. If a step above has drifted, `npx cf --help` is the source of truth.
 
+## CI
+
+`.github/workflows/ci.yml` runs on every pull request and on pushes to `main`. In `app/` it runs `npm ci`, `npm run typecheck`, the Worker `tsc`, `npm run lint`, `npm test` and `npm run build`. It needs no secrets. To get the same result locally, run those commands in that order.
+
 ## What's where
 
 | Path | What |

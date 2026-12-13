@@ -370,7 +370,7 @@ export async function requestMoreInfo(env: Env, id: number, question: string, vi
  * The agent answers Miguel's follow-up. The card goes back to waiting, gets at
  * least a day before its default applies, and is included in the next digest.
  */
-export async function addContext(env: Env, id: number, input: { answer: string; details?: string }, by: string) {
+export async function addContext(env: Env, id: number, input: { answer: string; details?: string; recommended?: string; choices?: string[] }, by: string) {
   const card = await getCard(env, id)
   if (!card) return null
   const t = now()
@@ -378,12 +378,18 @@ export async function addContext(env: Env, id: number, input: { answer: string; 
   const open = followups.findLastIndex((f) => !f.a)
   if (open >= 0) followups[open] = { ...followups[open], a: input.answer.trim(), answeredAt: t, by }
   else followups.push({ q: "(no question; the agent added context)", a: input.answer.trim(), askedAt: t, answeredAt: t, by })
+  const choices = input.choices?.map((c) => c.trim()).filter(Boolean)
+  const nextChoices = choices?.length ? choices : card.choices
+  const nextPick = input.recommended?.trim() || card.recommended
+  const changes: string[] = []
+  if (input.recommended?.trim() && nextPick !== card.recommended) changes.push(`Pick changed: ${card.recommended ?? "none"} → ${nextPick}`)
+  if (choices?.length && JSON.stringify(choices) !== JSON.stringify(card.choices)) changes.push(`Choices now: ${choices.join(" | ")}`)
   await env.DB.prepare(
-    `UPDATE cards SET status = CASE WHEN status = 'needs_info' THEN 'waiting' ELSE status END, followups = ?, details = ?, default_at = MAX(default_at, ?), notified_at = NULL, updated_at = ? WHERE id = ?`,
+    `UPDATE cards SET status = CASE WHEN status = 'needs_info' THEN 'waiting' ELSE status END, followups = ?, details = ?, choices = ?, recommended = ?, default_at = MAX(default_at, ?), notified_at = NULL, updated_at = ? WHERE id = ?`,
   )
-    .bind(JSON.stringify(followups), input.details?.trim() || card.details, t + DAY, t, id)
+    .bind(JSON.stringify(followups), input.details?.trim() || card.details, JSON.stringify(nextChoices), nextPick, t + DAY, t, id)
     .run()
-  await addEvent(env, id, "agent", "context_added", input.answer.trim(), by)
+  await addEvent(env, id, "agent", "context_added", [input.answer.trim(), ...changes].join("\n\n"), by)
   await touchProject(env, card.projectId)
   return getCard(env, id)
 }
