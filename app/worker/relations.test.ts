@@ -93,6 +93,22 @@ describe("relations", () => {
     await getThread(env, f.threadId)
     expect(counter.queries).toBeLessThanOrEqual(5)
   })
+
+  it("loads relations for long lists in chunks, without duplicates across chunks", async () => {
+    const { env, counter } = setup()
+    const a = (await ask(env, "First card in a long list")).card
+    const b = (await ask(env, "Second card in a long list")).card
+    await addRelation(env, { type: "card", id: b.id }, { type: "card", id: a.id }, "follows")
+    // 60 ids would need 122 bound parameters in one statement, over D1's limit.
+    const list = Array.from({ length: 60 }, (_, i) => ({ id: 1000 + i, relations: [] as typeof a.relations }))
+    list[0] = { id: a.id, relations: [] }
+    list[50] = { id: b.id, relations: [] }
+    counter.queries = 0
+    await withRelations(env, list)
+    expect(counter.queries).toBe(2)
+    expect(list[0].relations).toHaveLength(1)
+    expect(list[50].relations).toHaveLength(1)
+  })
 })
 
 describe("feedback status notes", () => {

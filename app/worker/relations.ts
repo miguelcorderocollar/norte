@@ -34,19 +34,31 @@ function side(r: Row, prefix: "from" | "to") {
       }
 }
 
-/** Relations for many things of one type in one query, as each one sees them. */
+const RELATION_CHUNK = 40
+
+/** Relations for many things of one type (one query per 40 ids), as each one sees them. */
 export async function loadRelations(env: Env, type: RelationRef["type"], ids: number[]): Promise<Map<number, Relation[]>> {
   const out = new Map<number, Relation[]>()
   if (!ids.length) return out
-  const ph = ids.map(() => "?").join(",")
-  const { results } = await env.DB.prepare(
-    `${SELECT} WHERE r.person = ? AND ((r.from_type = ? AND r.from_id IN (${ph})) OR (r.to_type = ? AND r.to_id IN (${ph}))) ORDER BY r.id`,
-  )
-    .bind(PERSON, type, ...ids, type, ...ids)
-    .all()
+  // D1 caps bound parameters per statement (about 100), and each id binds twice.
+  const results: Record<string, unknown>[] = []
+  for (let i = 0; i < ids.length; i += RELATION_CHUNK) {
+    const chunk = ids.slice(i, i + RELATION_CHUNK)
+    const ph = chunk.map(() => "?").join(",")
+    const res = await env.DB.prepare(
+      `${SELECT} WHERE r.person = ? AND ((r.from_type = ? AND r.from_id IN (${ph})) OR (r.to_type = ? AND r.to_id IN (${ph}))) ORDER BY r.id`,
+    )
+      .bind(PERSON, type, ...chunk, type, ...chunk)
+      .all()
+    results.push(...res.results)
+  }
+  const seen = new Set<number>()
   const mine = new Set(ids)
   const push = (id: number, rel: Relation) => out.set(id, [...(out.get(id) ?? []), rel])
   for (const r of results) {
+    // A relation between two ids in different chunks comes back twice.
+    if (seen.has(r.id as number)) continue
+    seen.add(r.id as number)
     const kind = r.kind as RelationKind
     if (r.from_type === type && mine.has(r.from_id as number)) push(r.from_id as number, { id: r.id as number, kind, direction: "out", other: side(r, "to") })
     if (r.to_type === type && mine.has(r.to_id as number)) push(r.to_id as number, { id: r.id as number, kind, direction: "in", other: side(r, "from") })
@@ -62,8 +74,11 @@ export async function withRelations<T extends { id: number; relations: Relation[
 }
 
 async function exists(env: Env, ref: RelationRef) {
-  const table = ref.type === "card" ? "cards" : "feedback_items"
-  return !!(await env.DB.prepare(`SELECT id FROM ${table} WHERE id = ?`).bind(ref.id).first())
+  const sql =
+    ref.type === "card"
+      ? `SELECT id FROM cards WHERE id = ? AND person = ?`
+      : `SELECT i.id FROM feedback_items i JOIN feedback_threads t ON t.id = i.thread_id WHERE i.id = ? AND t.person = ?`
+  return !!(await env.DB.prepare(sql).bind(ref.id, PERSON).first())
 }
 
 export type RelateResult = { ok: true; created: boolean; kind: RelationKind; from: RelationRef; to: RelationRef } | { ok: false; error: string }
