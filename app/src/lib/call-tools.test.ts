@@ -26,7 +26,7 @@ describe("voice tools run on the first call", () => {
     const out = await tools.run("snooze_card", { id: 7, hours: 24 })
     expect(out.status).toBe("done")
     expect(api).toHaveBeenCalledWith("/cards/7/defer", expect.objectContaining({ method: "POST" }))
-    expect(chimes).toEqual(["done"])
+    expect(chimes).toEqual(["snooze"])
     expect(log[0][0]).toMatchObject({ tool: "snooze_card", cardId: 7 })
     await log[0][1]!()
     expect(api).toHaveBeenLastCalledWith("/cards/7/defer", { method: "POST", json: { until: null } })
