@@ -39,3 +39,21 @@ self.addEventListener("notificationclick", (event) => {
     })(),
   )
 })
+
+// Offline: keep the app itself (page, scripts, styles) so it opens with no connection. Data lives in the app's own saved cache.
+self.addEventListener("fetch", (event) => {
+  const req = event.request
+  const url = new URL(req.url)
+  if (req.method !== "GET" || url.origin !== self.location.origin || url.pathname.startsWith("/api/")) return
+  event.respondWith(
+    fetch(req)
+      .then((res) => {
+        if (res.ok) {
+          const copy = res.clone()
+          event.waitUntil(caches.open("norte-app").then((c) => c.put(req.mode === "navigate" ? "/" : req, copy)))
+        }
+        return res
+      })
+      .catch(async () => (await caches.match(req.mode === "navigate" ? "/" : req)) ?? Response.error()),
+  )
+})

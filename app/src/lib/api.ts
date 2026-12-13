@@ -151,6 +151,8 @@ type Snapshot = [QueryKey, unknown][]
 type Undo = (qc: QueryClient) => void
 
 type OptimisticOptions<V, R> = {
+  /** Set for actions that survive a reload while offline (see lib/offline.ts). */
+  mutationKey?: QueryKey
   mutationFn: (v: V) => Promise<R>
   /** Query-key prefixes this action changes. Without `apply` returning its own undo, they are snapshotted and restored on failure. */
   touches: QueryKey[] | ((v: V) => QueryKey[])
@@ -177,6 +179,7 @@ export function useOptimistic<V, R = unknown>(o: OptimisticOptions<V, R>) {
   // Variables after a voice note's transcript was filled in, so failure handlers see the real text, not the placeholder.
   const filled = useRef(new WeakMap<object, V>()).current
   const m: UseMutationResult<R, Error, V, { undo: Undo }> = useMutation<R, Error, V, { undo: Undo }>({
+    mutationKey: o.mutationKey,
     mutationFn: async (v) => {
       const voice = (v as { voice?: VoiceNote }).voice
       if (!voice || !o.fill) return o.mutationFn(v)
@@ -332,6 +335,17 @@ function patchCard(qc: QueryClient, id: number, fn: (c: Card) => Card, event?: {
   }
 }
 
+/** What each card action sends. Shared with the offline queue, which replays them after a reload. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const CARD_BODIES: Record<string, (v: any) => unknown> = {
+  answer: (v) => v.answer,
+  decline: (v) => ({ reason: v.reason }),
+  defer: (v) => ({ until: v.until }),
+  "more-info": (v) => ({ question: v.question, via: v.via }),
+  priority: (v) => ({ priority: v.priority }),
+  note: (v) => ({ body: v.body }),
+}
+
 const startedAt = new WeakMap<object, number>()
 const succeededAt = new Map<number, number>()
 
@@ -347,6 +361,7 @@ function useCardMutation<V extends { id: number }>(
   const navigate = useNavigate()
   return useOptimistic<V, Card>({
     failTitle,
+    mutationKey: ["card", path],
     touches: (v) => cardKeys(v.id),
     fill,
     mutationFn: (v) => api<Card>(`/cards/${v.id}/${path}`, { method: "POST", json: body(v) }),
@@ -373,7 +388,7 @@ export function useCardActions() {
     answer: useCardMutation<{ id: number; answer: Answer; voice?: VoiceNote }>(
       "Your answer didn't go through",
       "answer",
-      (v) => v.answer,
+      CARD_BODIES["answer"],
       (c, v) => ({
         ...c,
         status: "answered",
@@ -392,7 +407,7 @@ export function useCardActions() {
     decline: useCardMutation<{ id: number; reason?: string }>(
       "Couldn't decline it",
       "decline",
-      (v) => ({ reason: v.reason }),
+      CARD_BODIES["decline"],
       (c, v) => ({
         ...c,
         status: "declined",
@@ -405,7 +420,7 @@ export function useCardActions() {
     defer: useCardMutation<{ id: number; until: number | null }>(
       "Couldn't snooze it",
       "defer",
-      (v) => ({ until: v.until }),
+      CARD_BODIES["defer"],
       (c, v) => ({ ...c, deferredUntil: v.until })
     ),
     moreInfo: useCardMutation<{
@@ -416,7 +431,7 @@ export function useCardActions() {
     }>(
       "Couldn't ask for more",
       "more-info",
-      (v) => ({ question: v.question, via: v.via }),
+      CARD_BODIES["more-info"],
       (c, v) => ({
         ...c,
         status: "needs_info",
@@ -430,14 +445,14 @@ export function useCardActions() {
     priority: useCardMutation<{ id: number; priority: Priority }>(
       "Couldn't change the priority",
       "priority",
-      (v) => ({ priority: v.priority }),
+      CARD_BODIES["priority"],
       (c, v) => ({ ...c, priority: v.priority }),
       (v) => ({ type: "priority", body: `→ ${v.priority}` })
     ),
     note: useCardMutation<{ id: number; body: string; voice?: VoiceNote }>(
       "Your note didn't go through",
       "note",
-      (v) => ({ body: v.body }),
+      CARD_BODIES["note"],
       (c) => c,
       (v) => ({ type: "note", body: v.body }),
       (v) => ({ mode: "note", text: v.body }),

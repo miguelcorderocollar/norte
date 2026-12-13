@@ -7,6 +7,7 @@ import { Kbd } from "./ui/kbd"
 import { useSearchDialog } from "./search"
 import { QuickFeedback } from "./quick-feedback"
 import { MoveFeedback } from "./move-feedback"
+import { OfflineChip } from "./offline-chip"
 
 const NAV = [
   { to: "/", label: "Home", icon: Home01Icon, end: true },
@@ -77,6 +78,7 @@ export function AppShell() {
 
       <QuickFeedback aboveTabBar={!focus} />
       <MoveFeedback />
+      <OfflineChip />
 
       {/* Phone tab bar */}
       {!focus && (
