@@ -1,6 +1,8 @@
-import { betterAuth } from "better-auth"
-import { APIError } from "better-auth/api"
-import { magicLink } from "better-auth/plugins"
+import { betterAuth, type BetterAuthPlugin } from "better-auth"
+import { APIError, createAuthMiddleware } from "better-auth/api"
+import { jwt, magicLink } from "better-auth/plugins"
+import { mcp } from "@better-auth/mcp"
+import { MCP_SCOPE_IDS } from "@shared/model"
 import type { Env } from "./env"
 
 const list = (v?: string) =>
@@ -29,21 +31,63 @@ async function sendLink(env: Env, email: string, url: string) {
   if (!res.ok) throw new APIError("INTERNAL_SERVER_ERROR", { message: `Couldn't send the email (${res.status}).` })
 }
 
+/** The MCP server's address: the protected resource that OAuth tokens are bound to. */
+export const mcpResource = (env: Env, origin: string) => `${new URL(env.BETTER_AUTH_URL || origin).origin}/mcp`
+
+/** How long an access token lives. A revoked connection stops working at once anyway: every call checks it. */
+const ACCESS_TOKEN_SECONDS = 60 * 60
+const REFRESH_TOKEN_SECONDS = 60 * 60 * 24 * 90
+
+/** Registration is open, and the name is what the consent screen shows. Keep it a name. */
+const MAX_CLIENT_NAME = 200
+
 /**
- * Better Auth, cached per env and origin.
+ * Two small rules for the OAuth endpoints.
+ * - Registration refuses an absurd `client_name`.
+ * - Refresh tokens are only issued when the app asks for `offline_access`, and Claude.ai and ChatGPT
+ *   don't always. Without one the app would have to sign in again every hour, so every request gets it.
+ */
+const oauthRules = {
+  id: "norte-oauth-rules",
+  hooks: {
+    before: [
+      {
+        matcher: (ctx: { path?: string }) => ctx.path === "/oauth2/register",
+        handler: createAuthMiddleware(async (ctx) => {
+          const name = (ctx.body as { client_name?: unknown } | undefined)?.client_name
+          if (typeof name === "string" && name.length > MAX_CLIENT_NAME)
+            throw new APIError("BAD_REQUEST", { error: "invalid_client_metadata", error_description: `client_name is longer than ${MAX_CLIENT_NAME} characters` })
+        }),
+      },
+      {
+        matcher: (ctx: { path?: string }) => ctx.path === "/oauth2/authorize",
+        handler: createAuthMiddleware(async (ctx) => {
+          const scope = typeof ctx.query?.scope === "string" ? ctx.query.scope : ""
+          if (!scope || scope.split(/\s+/).includes("offline_access")) return
+          return { context: { query: { ...ctx.query, scope: `${scope} offline_access` } } }
+        }),
+      },
+    ],
+  },
+} satisfies BetterAuthPlugin
+
+/**
+ * Better Auth, one instance per isolate and configuration.
  * Only allow-listed people get in: GitHub by login, magic links by email.
+ *
+ * Building it costs CPU (plugins, adapter, option checks), and its context also holds what the MCP route
+ * reuses on every call: the cached signing keys (`jwksCacheKey` is the adapter), so a token check
+ * doesn't read `jwks` from D1 or import the key again. So it is cached at module level, keyed on what the
+ * config reads. Keying on the `env` object doesn't work: workerd and the dev server hand out a new one per request.
  */
 export function getAuth(env: Env, origin: string) {
-  // Building Better Auth costs CPU on every call (plugins, adapter, option checks). The config only
-  // depends on env and origin, so keep one instance per isolate and origin.
-  let byOrigin = cache.get(env)
-  if (!byOrigin) cache.set(env, (byOrigin = new Map()))
-  let auth = byOrigin.get(origin)
-  if (!auth) byOrigin.set(origin, (auth = buildAuth(env, origin)))
+  const key = [origin, env.BETTER_AUTH_URL, env.BETTER_AUTH_SECRET, env.ALLOWED_GITHUB, env.ALLOWED_EMAILS, env.GITHUB_CLIENT_ID, env.EMAIL_FROM].join("\u0000")
+  let auth = cache.get(key)
+  if (!auth) cache.set(key, (auth = buildAuth(env, origin)))
   return auth
 }
 
-const cache = new WeakMap<Env, Map<string, ReturnType<typeof buildAuth>>>()
+const cache = new Map<string, ReturnType<typeof buildAuth>>()
 
 function buildAuth(env: Env, origin: string) {
   const allowedGithub = list(env.ALLOWED_GITHUB)
@@ -77,6 +121,26 @@ function buildAuth(env: Env, origin: string) {
           }
         : undefined,
     plugins: [
+      // MCP sign-in (#85): Norte is an OAuth 2.1 server for its own /mcp, so Claude.ai, ChatGPT and other
+      // remote MCP clients can connect. Sign-in during the flow is the sign-in above, so the allow-list applies.
+      jwt({ jwks: { keyPairConfig: { alg: "ES256" } } }),
+      mcp({
+        resource: mcpResource(env, origin),
+        resources: [{ identifier: mcpResource(env, origin), signingAlgorithm: "ES256" }],
+        loginPage: "/",
+        consentPage: "/oauth/consent",
+        scopes: [...MCP_SCOPE_IDS, "offline_access"],
+        clientRegistrationDefaultScopes: [...MCP_SCOPE_IDS],
+        clientRegistrationAllowedScopes: [...MCP_SCOPE_IDS, "offline_access"],
+        grantTypes: ["authorization_code", "refresh_token"],
+        // Claude.ai and ChatGPT register themselves. A registration alone gives no access: only
+        // an allow-listed person can approve it on the consent screen.
+        allowDynamicClientRegistration: true,
+        allowUnauthenticatedClientRegistration: true,
+        accessTokenExpiresIn: ACCESS_TOKEN_SECONDS,
+        refreshTokenExpiresIn: REFRESH_TOKEN_SECONDS,
+      }),
+      oauthRules,
       magicLink({
         expiresIn: 600,
         sendMagicLink: async ({ email, url }) => {

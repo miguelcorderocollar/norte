@@ -374,3 +374,48 @@ export type SearchResults = {
   cards: SearchHit[]
   feedback: SearchHit[]
 }
+
+// ---------- MCP sign-in (OAuth) scopes (#85) ----------
+
+export const MCP_SCOPES = [
+  { id: "read", label: "Read cards", hint: "See your cards, answers, projects and search them." },
+  { id: "write", label: "Ask and act on cards", hint: "Ask you things, acknowledge answers, link work, and change or withdraw its own cards." },
+  { id: "feedback", label: "Feedback threads", hint: "Read your feedback threads, reply, and mark items seen or addressed." },
+] as const
+export type McpScope = (typeof MCP_SCOPES)[number]["id"]
+export const MCP_SCOPE_IDS = MCP_SCOPES.map((s) => s.id) as McpScope[]
+
+/** Which scope each MCP tool needs. A tool missing here refuses to register, so a new tool can't ship unprotected. */
+export const TOOL_SCOPE: Record<string, McpScope> = {
+  check: "read",
+  get_card: "read",
+  list_cards: "read",
+  search: "read",
+  decisions: "read",
+  projects: "read",
+  ask: "write",
+  ack: "write",
+  link: "write",
+  update_card: "write",
+  add_context: "write",
+  withdraw: "write",
+  set_project: "write",
+  feedback_threads: "feedback",
+  feedback_read: "feedback",
+  feedback_reply: "feedback",
+  feedback_status: "feedback",
+}
+
+/** One app connected with OAuth, as Settings shows it. */
+export type Connection = {
+  /** The OAuth client id: pass it to DELETE /api/connections/:id. */
+  id: string
+  name: string
+  uri: string | null
+  scopes: string[]
+  connectedAt: number
+  lastUsedAt: number | null
+}
+
+/** An app names itself, so what we show of it is cut short. */
+export const shortAppName = (name: string, max = 60) => (name.length > max ? `${name.slice(0, max - 1).trimEnd()}…` : name)
