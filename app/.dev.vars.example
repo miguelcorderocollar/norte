@@ -8,6 +8,12 @@ OPENROUTER_API_KEY=
 VAPID_PUBLIC_KEY=
 VAPID_PRIVATE_JWK=
 
-# Cloudflare Access (production only; leave empty locally)
-ACCESS_TEAM_DOMAIN=
-ACCESS_AUD=
+# Sign-in (Better Auth): `openssl rand -base64 32` for the secret.
+BETTER_AUTH_SECRET=
+# GitHub OAuth app (callback: <origin>/api/auth/callback/github). Optional locally.
+GITHUB_CLIENT_ID=
+GITHUB_CLIENT_SECRET=
+# Who may sign in by magic link, comma-separated.
+ALLOWED_EMAILS=
+# Resend key for magic-link emails. Empty: links are printed to the dev server log.
+RESEND_API_KEY=

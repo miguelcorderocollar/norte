@@ -32,6 +32,7 @@ export async function api<T>(path: string, init?: RequestInit & { json?: unknown
 }
 
 export type Me = {
+  user: { name: string; email: string; image: string | null } | null
   dev: boolean
   push: { configured: boolean; publicKey: string | null; devices: number }
   transcription: boolean
@@ -63,7 +64,13 @@ function qs(q: CardQuery) {
   return p.toString()
 }
 
-export const useMe = () => useQuery({ queryKey: ["me"], queryFn: () => api<Me>("/me"), staleTime: 60_000 })
+export const useMe = () =>
+  useQuery({
+    queryKey: ["me"],
+    queryFn: () => api<Me>("/me"),
+    staleTime: 60_000,
+    retry: (n, e) => !(e instanceof ApiError && e.status === 401) && n < 1,
+  })
 export const useHome = () => useQuery({ queryKey: ["home"], queryFn: () => api<HomeSummary>("/home") })
 export const useCards = (q: CardQuery, opts?: { enabled?: boolean }) =>
   useQuery({ queryKey: ["cards", q], queryFn: () => api<Card[]>(`/cards?${qs(q)}`), ...opts })

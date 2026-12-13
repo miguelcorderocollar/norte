@@ -13,7 +13,7 @@ Updated 2026-12-13 to match v0 as built (in `app/`). How to run it: [RUNNING.md]
 | App | React 19 + Vite, React Router, TanStack Query, Tailwind 4, shadcn/ui on Base UI, Hugeicons. Installable PWA. |
 | Push | Web Push with VAPID, signed with WebCrypto. Pushes carry no payload; the service worker asks the API what to show. |
 | Voice | Browser records; the Worker sends the audio to OpenRouter (`openai/whisper-large-v3-turbo` by default) and returns text. Audio is never stored. |
-| Auth | App: Cloudflare Access in production, open in local dev. Agents: one bearer token per machine, stored hashed, revocable in Settings. |
+| Auth | App: Better Auth in the Worker. You sign in with GitHub (allow-listed login) or a magic link (allow-listed email, sent with Resend). Sessions are stored in D1 and last 90 days. Open in local dev. Agents: one bearer token per machine, stored hashed, revocable in Settings. |
 | Scheduler | Cron every 15 minutes: apply expired defaults, then send a digest if one is due. |
 
 ## One sentence
@@ -107,7 +107,7 @@ Nothing is deleted. "I can come back to anything" (VISION.md) means every card i
 *Decision 4 = Cloudflare, free tier.*
 
 - **Always on:** Cloudflare Workers + D1. Nothing to patch. Local first; deployment steps in [RUNNING.md](RUNNING.md).
-- **Phone login:** Cloudflare Access (passkey or email code). One person.
+- **Phone login:** Better Auth: GitHub or a magic link, allow-listed. One person for now; passkeys can come later. (Cloudflare Access was the plan, but its free plan needs a card on file.)
 - **Agent tokens:** one per machine, for `/mcp` only, revocable in Settings.
 - **What's stored:** summaries, choices, links and answers. Not code. Agents are told in the skill: never put secrets or code in a card.
 - **Leaves the store:** voice audio, to the transcription model. Nothing else goes to a third party.

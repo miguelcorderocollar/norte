@@ -39,18 +39,19 @@ Open that URL on the Android phone in Chrome, then **Add to Home screen**, then 
 
 ## Deploying to Cloudflare
 
-**Current deployment (2026-12-13):** https://norte.mcc-apps.workers.dev. The database is empty, and it's locked: every API route returns 401 until Cloudflare Access is set up, and `/mcp` only accepts keys created in the deployed app. The account's workers.dev subdomain is `mcc-apps` (changeable in the dashboard).
+**Live:** https://norte.mcc-apps.workers.dev. The account's workers.dev subdomain is `mcc-apps` (changeable in the dashboard).
 
-Redeploy: `cd app && npx cf deploy --provision --secrets-file <file>`. Secrets persist between deploys, so the file is only needed when a secret changes. The first deploy has to run in a terminal, because `cf` registers the workers.dev subdomain through an interactive prompt.
+**Sign-in** is Better Auth inside the Worker, with no Cloudflare Access and no card on file:
+- **GitHub:** only the logins in `ALLOWED_GITHUB` (in `cloudflare.config.ts`). The OAuth app "Norte" lives under GitHub → Settings → Developer settings → OAuth Apps. Its callback is `<origin>/api/auth/callback/github`.
+- **Magic link:** only addresses in the `ALLOWED_EMAILS` secret. Sent with Resend, using a send-only key limited to one domain. Anyone else gets the same "check your email" answer, but no email.
+- **Sessions** last 90 days and are stored in D1. The Better Auth tables are created by `migrations/0003_auth.sql` (regenerate with `node scripts/auth-schema.mjs`).
+- **Locally**, the app stays open when you're not signed in (`DEV_MODE=true`), and magic links are printed to the dev server log when `RESEND_API_KEY` is empty.
 
-First deploy (done 2026-12-13):
-1. A Cloudflare account (free plan) and `npx cf login` (Miguel).
-2. `npx cf deploy --provision --secrets-file <file>` creates the D1 database and uploads the secrets. The file holds `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_JWK` (fresh keys from `npm run vapid`), `OPENROUTER_API_KEY`, `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` (empty until step 3), `DEV_MODE=false`, and a random `DEV_MCP_TOKEN`. Both dev secrets have to exist because they're declared, but they do nothing unless `DEV_MODE` is `"true"`. **Never set it to true in production.** Delete the file afterwards.
+**Production secrets:** `BETTER_AUTH_SECRET`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `ALLOWED_EMAILS`, `RESEND_API_KEY`, `OPENROUTER_API_KEY`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_JWK`, plus `DEV_MODE=false` and a random `DEV_MCP_TOKEN`. Both dev secrets must exist because they're declared, but they do nothing unless `DEV_MODE` is `"true"`. **Never set it to true in production.**
 
-Still to do:
+**Redeploy:** `cd app && npx cf deploy --provision`. Secrets persist between deploys. To change some, add `--secrets-file <json>` with just those keys; it updates only the keys it contains. Check with `npx cf workers secrets list`. The very first deploy had to run in a terminal, because `cf` registers the workers.dev subdomain through an interactive prompt.
 
-3. **Cloudflare Access.** Miguel opens Zero Trust once in the dashboard (team name, free plan). Then: **Cloudflare Access** (Zero Trust, free up to 50 users): one self-hosted application for the Worker's hostname, allowing Miguel's email. Add a **bypass** policy for the path `/mcp`, because agents authenticate with their own tokens. Copy the team domain (`https://<team>.cloudflareaccess.com`) and the application's AUD tag into the two secrets.
-4. Settings → Agents → **Create key** for each machine, then run the install script with the production URL and that key.
+**After signing in:** Settings → Agents → **Create key** for each machine, then `scripts/install-agent-setup.sh https://norte.mcc-apps.workers.dev <key> --apply`.
 
 The `cf` CLI and `cloudflare.config.ts` are new (late 2026) and replace `wrangler.jsonc`. If a step above has drifted, `npx cf --help` is the source of truth.
 

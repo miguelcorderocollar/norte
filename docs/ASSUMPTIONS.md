@@ -27,7 +27,9 @@ Things I decided myself because they're cheap to undo, and things I assumed beca
 | **No unread counts** anywhere; words like "a few waiting" | VISION.md: no counts, no streaks, nothing that feels like a chore. | `softCount` in `shared/model.ts`. |
 | **"Ask for more" pauses the default**, then gives at least a day once context arrives | Asking means he's engaged; the default shouldn't fire while the agent owes an answer. | `addContext` in `worker/cards.ts`. |
 | **Agents can add feedback items**, marked as theirs | Lets an agent ask for feedback on something specific. | Also a card. |
-| **Web app open in local dev**; Cloudflare Access in production; per-machine tokens for `/mcp` | No login to build in v0, and phone login gets passkeys for free. | `worker/index.ts`. |
+| **Sign-in: Better Auth, GitHub + magic link**, allow-listed (GitHub login `miguelcorderocollar`; emails in a secret). Open in local dev | Miguel chose A+B (2026-12-13). Cloudflare Access was dropped because its free plan needs a card on file. | `worker/auth.ts`. |
+| **Magic links are sent from `norte@cancha.miguelcorderocollar.com`** | It's the only domain verified in Resend. A send-only key limited to that domain | Verify a `norte.` subdomain in Resend and change `EMAIL_FROM`. |
+| **workers.dev subdomain `mcc-apps`** | Neutral, doesn't expose the email handle. Applies to all Workers on the account | Change it in the dashboard. |
 | **Seed data**: round 1 as answered cards, round 2 as open cards, 3 labelled examples, one feedback thread | So every area has something real in it on day one. | `seed?reset=1`. |
 | Agents **never block** on Norte | If Norte is down or silent, use the default and note it. | Don't undo this one. |
 | GitHub repo created **private**, as the brief said | — | `gh repo edit` |

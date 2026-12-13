@@ -16,9 +16,22 @@ import { FocusPage } from "@/pages/focus"
 import { HomePage } from "@/pages/home"
 import { ProjectPage, ProjectsPage } from "@/pages/projects"
 import { SettingsPage } from "@/pages/settings"
+import { SignInPage } from "@/pages/signin"
+import { ApiError, useMe } from "@/lib/api"
+
+/** Everything behind sign-in. Local dev stays open, so the API answers /me even when signed out. */
+function Gate({ children }: { children: React.ReactNode }) {
+  const me = useMe()
+  if (me.isLoading) return null
+  if (me.error instanceof ApiError && me.error.status === 401)
+    return <SignInPage />
+  return <>{children}</>
+}
 
 const queryClient = new QueryClient({
-  defaultOptions: { queries: { staleTime: 10_000, refetchOnWindowFocus: true, retry: 1 } },
+  defaultOptions: {
+    queries: { staleTime: 10_000, refetchOnWindowFocus: true, retry: 1 },
+  },
 })
 
 registerServiceWorker()
@@ -30,20 +43,22 @@ createRoot(document.getElementById("root")!).render(
         <TooltipProvider>
           <Toaster>
             <BrowserRouter>
-              <Routes>
-                <Route element={<AppShell />}>
-                  <Route index element={<HomePage />} />
-                  <Route path="focus" element={<FocusPage />} />
-                  <Route path="browse" element={<BrowsePage />} />
-                  <Route path="cards/:id" element={<CardPage />} />
-                  <Route path="projects" element={<ProjectsPage />} />
-                  <Route path="projects/:id" element={<ProjectPage />} />
-                  <Route path="feedback" element={<FeedbackPage />} />
-                  <Route path="feedback/:id" element={<ThreadPage />} />
-                  <Route path="settings" element={<SettingsPage />} />
-                  <Route path="*" element={<HomePage />} />
-                </Route>
-              </Routes>
+              <Gate>
+                <Routes>
+                  <Route element={<AppShell />}>
+                    <Route index element={<HomePage />} />
+                    <Route path="focus" element={<FocusPage />} />
+                    <Route path="browse" element={<BrowsePage />} />
+                    <Route path="cards/:id" element={<CardPage />} />
+                    <Route path="projects" element={<ProjectsPage />} />
+                    <Route path="projects/:id" element={<ProjectPage />} />
+                    <Route path="feedback" element={<FeedbackPage />} />
+                    <Route path="feedback/:id" element={<ThreadPage />} />
+                    <Route path="settings" element={<SettingsPage />} />
+                    <Route path="*" element={<HomePage />} />
+                  </Route>
+                </Routes>
+              </Gate>
             </BrowserRouter>
           </Toaster>
         </TooltipProvider>

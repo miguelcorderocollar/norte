@@ -18,6 +18,7 @@ import { Switch } from "@/components/ui/switch"
 import { toast } from "@/components/ui/toast"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { api, useMe, useSaveSettings, useSettings } from "@/lib/api"
+import { authClient } from "@/lib/auth"
 import { currentSubscription, disablePush, enablePush, pushSupported } from "@/lib/push"
 import { ago } from "@/lib/time"
 
@@ -45,6 +46,7 @@ export function SettingsPage() {
       <VoiceCard s={s} set={set} />
       <AgentsCard />
       <AppearanceCard />
+      <AccountCard />
     </div>
   )
 }
@@ -420,6 +422,34 @@ function AppearanceCard() {
           <ToggleGroupItem value="dark">Dark</ToggleGroupItem>
         </ToggleGroup>
       </CardContent>
+    </Card>
+  )
+}
+
+function AccountCard() {
+  const me = useMe()
+  const qc = useQueryClient()
+  const user = me.data?.user
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Account</CardTitle>
+        <CardDescription>{user ? `Signed in as ${user.name || user.email} (${user.email}).` : "Not signed in (local dev is open without signing in)."}</CardDescription>
+      </CardHeader>
+      {user && (
+        <CardContent>
+          <Button
+            variant="outline"
+            onClick={async () => {
+              await authClient.signOut()
+              qc.clear()
+              location.href = "/"
+            }}
+          >
+            Sign out
+          </Button>
+        </CardContent>
+      )}
     </Card>
   )
 }

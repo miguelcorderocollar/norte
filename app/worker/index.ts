@@ -1,5 +1,5 @@
 import { Hono, type Context, type Next } from "hono"
-import { createRemoteJWKSet, jwtVerify } from "jose"
+import { getAuth } from "./auth"
 import type { Answer, FeedbackStatus, Settings } from "@shared/model"
 import {
   addMyNote,
@@ -52,24 +52,21 @@ app.use("*", async (c, next) => {
 
 // ---------- auth ----------
 
-let jwks: ReturnType<typeof createRemoteJWKSet> | null = null
-
-/** The web app: open in local dev; behind Cloudflare Access in production. */
+/**
+ * The web app needs a signed-in, allow-listed person (Better Auth: GitHub or magic link).
+ * In local dev it stays open when nobody is signed in, so seeding and screenshots work.
+ */
 async function requireMe(c: Context<App>, next: Next) {
-  if (isDev(c.env)) return next()
-  const team = c.env.ACCESS_TEAM_DOMAIN
-  const aud = c.env.ACCESS_AUD
-  const assertion = c.req.header("Cf-Access-Jwt-Assertion")
-  if (!team || !aud) return c.json({ error: "Set ACCESS_TEAM_DOMAIN and ACCESS_AUD (see docs/RUNNING.md)." }, 401)
-  if (!assertion) return c.json({ error: "Not signed in." }, 401)
-  try {
-    jwks ??= createRemoteJWKSet(new URL(`https://${team}/cdn-cgi/access/certs`))
-    await jwtVerify(assertion, jwks, { issuer: `https://${team}`, audience: aud })
-    return next()
-  } catch {
-    return c.json({ error: "Invalid Access token." }, 401)
-  }
+  const session = await getAuth(c.env, new URL(c.req.url).origin).api.getSession({ headers: c.req.raw.headers })
+  if (session || isDev(c.env)) return next()
+  return c.json({ error: "Not signed in." }, 401)
 }
+
+// What the sign-in screen can offer. Public: it's shown before you're signed in.
+app.get("/api/signin-options", (c) => c.json({ github: !!(c.env.GITHUB_CLIENT_ID && c.env.GITHUB_CLIENT_SECRET), email: true }))
+
+// Sign-in routes. Mounted before the guarded API.
+app.on(["GET", "POST"], "/api/auth/*", (c) => getAuth(c.env, new URL(c.req.url).origin).handler(c.req.raw))
 
 // ---------- MCP (agents, bearer token) ----------
 
@@ -93,13 +90,16 @@ api.use("*", requireMe)
 const id = (c: Context<App>) => Number(c.req.param("id"))
 const list = (v?: string) => (v ? v.split(",").filter(Boolean) : undefined)
 
-api.get("/me", async (c) =>
-  c.json({
+api.get("/me", async (c) => {
+  const session = await getAuth(c.env, new URL(c.req.url).origin).api.getSession({ headers: c.req.raw.headers })
+  return c.json({
+    user: session ? { name: session.user.name, email: session.user.email, image: session.user.image ?? null } : null,
+    signIn: { github: !!(c.env.GITHUB_CLIENT_ID && c.env.GITHUB_CLIENT_SECRET), email: true },
     dev: isDev(c.env),
     push: { configured: pushConfigured(c.env), publicKey: c.env.VAPID_PUBLIC_KEY ?? null, devices: await countSubscriptions(c.env) },
     transcription: !!c.env.OPENROUTER_API_KEY,
-  }),
-)
+  })
+})
 
 api.get("/home", async (c) => c.json(await homeSummary(c.env)))
 
