@@ -1,8 +1,10 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient, type QueryKey } from "@tanstack/react-query"
+import { useRef } from "react"
+import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient, type QueryKey, type UseMutationResult } from "@tanstack/react-query"
 import type { Answer, Card, CardEvent, FeedbackItem, FeedbackStatus, FeedbackThread, HomeSummary, Project, SearchResults, SearchType, Settings } from "@shared/model"
 import { useNavigate } from "react-router"
 import { toast } from "@/components/ui/toast"
 import { clearDraft, setDraft, type Draft } from "./drafts"
+import { transcribeNote, VoiceFailed, type VoiceNote } from "./voice-note"
 import type { VoiceCall, VoiceUsageToday } from "@shared/voice"
 
 /** Searching starts at this many characters: one letter matches too much to help. */
@@ -148,10 +150,13 @@ type OptimisticOptions<V, R> = {
   failTitle: string
   /** Prefixes to refetch afterwards. Default: what the action touches. */
   refresh?: QueryKey[] | ((v: V) => QueryKey[])
-  onFail?: (e: Error, v: V) => void
+  /** `v` has the transcript filled in; `sent` is what `apply` saw (same object for non-voice sends). */
+  onFail?: (e: Error, v: V, sent: V) => void
   onOk?: (v: V) => void
   /** A button on the failure toast, e.g. "Open". */
   failAction?: (v: V) => { label: string; onClick: () => void } | undefined
+  /** For variables that can carry a `voice` note: put the real transcript where the placeholder text is. The server write waits for it. */
+  fill?: (v: V, text: string) => V
 }
 
 const keysOf = <V>(k: QueryKey[] | ((v: V) => QueryKey[]), v: V) => (typeof k === "function" ? k(v) : k)
@@ -159,8 +164,22 @@ const keysOf = <V>(k: QueryKey[] | ((v: V) => QueryKey[]), v: V) => (typeof k ==
 /** One helper for every mutation, so each is optimistic with rollback in the same way. */
 export function useOptimistic<V, R = unknown>(o: OptimisticOptions<V, R>) {
   const qc = useQueryClient()
-  return useMutation<R, Error, V, { undo: Undo }>({
-    mutationFn: o.mutationFn,
+  // Variables after a voice note's transcript was filled in, so failure handlers see the real text, not the placeholder.
+  const filled = useRef(new WeakMap<object, V>()).current
+  const m: UseMutationResult<R, Error, V, { undo: Undo }> = useMutation<R, Error, V, { undo: Undo }>({
+    mutationFn: async (v) => {
+      const voice = (v as { voice?: VoiceNote }).voice
+      if (!voice || !o.fill) return o.mutationFn(v)
+      let text: string
+      try {
+        text = await voice.text
+      } catch (e) {
+        throw new VoiceFailed((e as Error).message)
+      }
+      const f = o.fill(v, text)
+      filled.set(v as object, f)
+      return o.mutationFn(f)
+    },
     onMutate: async (v) => {
       const touches = keysOf(o.touches, v)
       await Promise.all(touches.map((queryKey) => qc.cancelQueries({ queryKey })))
@@ -175,19 +194,35 @@ export function useOptimistic<V, R = unknown>(o: OptimisticOptions<V, R>) {
       }
     },
     onSuccess: (_d, v) => o.onOk?.(v),
-    onError: (e, v, ctx) => {
+    onError: (e, sent, ctx) => {
       ctx?.undo(qc)
-      const action = o.failAction?.(v)
+      const voice = (sent as { voice?: VoiceNote }).voice
+      if (e instanceof VoiceFailed && voice) {
+        // The note never left: keep the audio and offer another go. Stays until dealt with.
+        toast.add({
+          title: "Couldn't turn your voice note into text",
+          description: `${e.message.replace(/\.?$/, ".")} Your recording is kept.`,
+          type: "error",
+          timeout: 0,
+          actionProps: { children: "Retry", onClick: () => m.mutate({ ...sent, voice: transcribeNote(voice.blob, voice.prefix) }) },
+        })
+        return
+      }
+      const v = filled.get(sent as object) ?? sent
+      // The transcript is in but the write failed: unless the action has its own way back, offer a resend of the text so it isn't lost.
+      const action = o.failAction?.(v) ?? (voice ? { label: "Retry", onClick: () => m.mutate({ ...v, voice: undefined }) } : undefined)
       toast.add({
         title: o.failTitle,
         description: e.message,
         type: "error",
+        ...(voice && !o.failAction && { timeout: 0 }),
         ...(action && { actionProps: { children: action.label, onClick: action.onClick } }),
       })
-      o.onFail?.(e, v)
+      o.onFail?.(e, v, sent)
     },
     onSettled: (_d, _e, v) => Promise.all(keysOf(o.refresh ?? o.touches, v).map((queryKey) => qc.invalidateQueries({ queryKey }))),
   })
+  return m
 }
 
 let tempId = -1
@@ -295,12 +330,14 @@ function useCardMutation<V extends { id: number }>(
   body: (v: V) => unknown,
   patch: (c: Card, v: V) => Card,
   event?: (v: V) => { type: string; body: string | null },
-  draft?: (v: V) => Draft | undefined
+  draft?: (v: V) => Draft | undefined,
+  fill?: (v: V, text: string) => V
 ) {
   const navigate = useNavigate()
   return useOptimistic<V, Card>({
     failTitle,
     touches: (v) => cardKeys(v.id),
+    fill,
     mutationFn: (v) => api<Card>(`/cards/${v.id}/${path}`, { method: "POST", json: body(v) }),
     apply: (qc, v) => {
       startedAt.set(v, Date.now())
@@ -313,8 +350,8 @@ function useCardMutation<V extends { id: number }>(
     },
     // Don't pull you back: keep what you typed for this card, send it to the back of the queue, and offer a way to it.
     // Unless a later send for the same card already went through: then the failed one is moot.
-    onFail: (_e, v) => {
-      if ((succeededAt.get(v.id) ?? 0) < (startedAt.get(v) ?? 0)) setDraft(v.id, draft?.(v) ?? {}, path !== "note")
+    onFail: (_e, v, sent) => {
+      if ((succeededAt.get(v.id) ?? 0) < (startedAt.get(sent) ?? 0)) setDraft(v.id, draft?.(v) ?? {}, path !== "note")
     },
     failAction: (v) => ({ label: "Open", onClick: () => navigate(`/cards/${v.id}`) }),
   })
@@ -322,7 +359,7 @@ function useCardMutation<V extends { id: number }>(
 
 export function useCardActions() {
   return {
-    answer: useCardMutation<{ id: number; answer: Answer }>(
+    answer: useCardMutation<{ id: number; answer: Answer; voice?: VoiceNote }>(
       "Your answer didn't go through",
       "answer",
       (v) => v.answer,
@@ -338,7 +375,8 @@ export function useCardActions() {
         type: "answered",
         body: [v.answer.choice && `Chose: ${v.answer.choice}`, v.answer.text].filter(Boolean).join("\n"),
       }),
-      (v) => ({ mode: "reply", picked: v.answer.choice ?? null, text: v.answer.via === "tap" ? undefined : v.answer.text })
+      (v) => ({ mode: "reply", picked: v.answer.choice ?? null, text: v.answer.via === "tap" ? undefined : v.answer.text }),
+      (v, text) => ({ ...v, answer: { ...v.answer, text } })
     ),
     decline: useCardMutation<{ id: number; reason?: string }>(
       "Couldn't decline it",
@@ -363,6 +401,7 @@ export function useCardActions() {
       id: number
       question: string
       via: "text" | "voice"
+      voice?: VoiceNote
     }>(
       "Couldn't ask for more",
       "more-info",
@@ -374,15 +413,17 @@ export function useCardActions() {
         followups: [...c.followups, { q: v.question.trim(), askedAt: Date.now(), via: v.via }],
       }),
       (v) => ({ type: "more_info_requested", body: v.question.trim() }),
-      (v) => ({ mode: "ask", text: v.question })
+      (v) => ({ mode: "ask", text: v.question }),
+      (v, text) => ({ ...v, question: text })
     ),
-    note: useCardMutation<{ id: number; body: string }>(
+    note: useCardMutation<{ id: number; body: string; voice?: VoiceNote }>(
       "Your note didn't go through",
       "note",
       (v) => ({ body: v.body }),
       (c) => c,
       (v) => ({ type: "note", body: v.body }),
-      (v) => ({ mode: "note", text: v.body })
+      (v) => ({ mode: "note", text: v.body }),
+      (v, text) => ({ ...v, body: text })
     ),
   }
 }
@@ -439,7 +480,8 @@ export function useFeedbackActions() {
           ...(v.description !== undefined && { description: v.description }),
         })),
     }),
-    addItem: useOptimistic<{ threadId: number; body: string }>({
+    addItem: useOptimistic<{ threadId: number; body: string; voice?: VoiceNote }>({
+      fill: (v, text) => ({ ...v, body: text }),
       failTitle: "Your note didn't go through",
       touches: FB,
       mutationFn: (v) =>
@@ -490,7 +532,8 @@ export function useFeedbackActions() {
         }))
       },
     }),
-    comment: useOptimistic<{ itemId: number; body: string }>({
+    comment: useOptimistic<{ itemId: number; body: string; voice?: VoiceNote }>({
+      fill: (v, text) => ({ ...v, body: text }),
       failTitle: "Your comment didn't go through",
       touches: FB,
       mutationFn: (v) =>

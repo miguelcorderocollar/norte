@@ -9,13 +9,18 @@ function pickMime() {
 }
 
 /** Record a voice note, send it for transcription, hand back the text. The audio never persists. */
-export function useVoiceNote(onText: (text: string) => void, onError: (message: string) => void) {
+export function useVoiceNote(onText: (text: string) => void, onError: (message: string) => void, onSend?: (blob: Blob) => void) {
   const [state, setState] = useState<State>("idle")
   const [seconds, setSeconds] = useState(0)
   const recorder = useRef<MediaRecorder | null>(null)
   const chunks = useRef<Blob[]>([])
   const timer = useRef<number | null>(null)
   const cancelled = useRef(false)
+  const sending = useRef(false)
+  const sendRef = useRef(onSend)
+  useEffect(() => {
+    sendRef.current = onSend
+  })
 
   const cleanup = () => {
     if (timer.current) window.clearInterval(timer.current)
@@ -36,12 +41,19 @@ export function useVoiceNote(onText: (text: string) => void, onError: (message: 
       const rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined)
       chunks.current = []
       cancelled.current = false
+      sending.current = false
       rec.ondataavailable = (e) => e.data.size && chunks.current.push(e.data)
       rec.onstop = async () => {
         const blob = new Blob(chunks.current, { type: rec.mimeType || mime || "audio/webm" })
         cleanup()
         if (cancelled.current || blob.size === 0) {
           setState("idle")
+          return
+        }
+        if (sending.current && sendRef.current) {
+          // One tap: hand the audio on and move on. Transcribing happens behind the send.
+          setState("idle")
+          sendRef.current(blob)
           return
         }
         setState("transcribing")
@@ -71,5 +83,11 @@ export function useVoiceNote(onText: (text: string) => void, onError: (message: 
     stop()
   }, [stop])
 
-  return { state, seconds, start, stop, cancel }
+  /** Stop and send in one go: the audio goes to `onSend` without waiting for the transcript. */
+  const stopAndSend = useCallback(() => {
+    sending.current = true
+    stop()
+  }, [stop])
+
+  return { state, seconds, start, stop, stopAndSend, cancel }
 }

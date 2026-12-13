@@ -4,6 +4,7 @@ import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupText, InputGro
 import { Spinner } from "@/components/ui/spinner"
 import { toast } from "@/components/ui/toast"
 import { useVoiceNote } from "@/lib/voice"
+import { pendingText, transcribeNote, type VoiceNote } from "@/lib/voice-note"
 import { Icon } from "./icons"
 
 type Props = {
@@ -11,7 +12,8 @@ type Props = {
   submitLabel?: string
   /** Only for things that really have to wait. Optimistic actions don't need it. */
   busy?: boolean
-  onSubmit: (text: string, via: "text" | "voice") => void | Promise<unknown>
+  /** A one-tap voice send passes `voice`: `text` is then only a "Transcribing…" placeholder for the screen. Pass `voice` on to the mutation, which writes the real transcript. */
+  onSubmit: (text: string, via: "text" | "voice", voice?: VoiceNote) => void | Promise<unknown>
   autoFocus?: boolean
   rows?: number
   /** Text to put back, e.g. what you had typed when a send failed. Only fills an empty box; a new `n` is a new draft. */
@@ -36,7 +38,16 @@ export function VoiceInput({ placeholder = "Type, or tap the mic and talk", subm
     setUsedVoice(true)
   }, [])
   const onError = useCallback((m: string) => toast.add({ title: "Voice note", description: m, type: "error" }), [])
-  const voice = useVoiceNote(onText, onError)
+  const sendVoice = useCallback(
+    (blob: Blob) => {
+      const prefix = text.trim()
+      setText("")
+      setUsedVoice(false)
+      Promise.resolve(onSubmit(pendingText(prefix), "voice", transcribeNote(blob, prefix))).catch(() => {}) // failures are reported by the mutation
+    },
+    [text, onSubmit]
+  )
+  const voice = useVoiceNote(onText, onError, sendVoice)
 
   // Clear at once: the action is optimistic. If it fails, the words come back so nothing is lost.
   const submit = () => {
@@ -56,7 +67,7 @@ export function VoiceInput({ placeholder = "Type, or tap the mic and talk", subm
       <InputGroupTextarea
         value={text}
         onChange={(e) => setText(e.target.value)}
-        placeholder={recording ? "Listening… tap stop when you're done" : transcribing ? "Turning your note into text…" : placeholder}
+        placeholder={recording ? `Listening… tap ${submitLabel} to send, or Stop to edit first` : transcribing ? "Turning your note into text…" : placeholder}
         rows={rows}
         autoFocus={autoFocus}
         disabled={transcribing}
@@ -66,9 +77,9 @@ export function VoiceInput({ placeholder = "Type, or tap the mic and talk", subm
       />
       <InputGroupAddon align="block-end">
         {recording ? (
-          <InputGroupButton variant="destructive" size="sm" onClick={voice.stop} aria-label="Stop recording">
+          <InputGroupButton variant="outline" size="sm" onClick={voice.stop} aria-label="Stop recording, to edit the text first">
             <Icon icon={StopIcon} data-icon="inline-start" />
-            {Math.floor(voice.seconds / 60)}:{String(voice.seconds % 60).padStart(2, "0")}
+            Stop {Math.floor(voice.seconds / 60)}:{String(voice.seconds % 60).padStart(2, "0")}
           </InputGroupButton>
         ) : (
           <InputGroupButton variant="ghost" size="sm" onClick={voice.start} disabled={transcribing || busy} aria-label="Record a voice note">
@@ -83,7 +94,14 @@ export function VoiceInput({ placeholder = "Type, or tap the mic and talk", subm
             </button>
           </InputGroupText>
         )}
-        <InputGroupButton variant="default" size="sm" className="ml-auto" onClick={submit} disabled={!text.trim() || busy || recording || transcribing}>
+        <InputGroupButton
+          variant="default"
+          size="sm"
+          className="ml-auto"
+          onClick={recording ? voice.stopAndSend : submit}
+          disabled={recording ? false : !text.trim() || busy || transcribing}
+          aria-label={recording ? `${submitLabel}: stop recording and send` : undefined}
+        >
           {busy ? <Spinner data-icon="inline-start" /> : <Icon icon={SentIcon} data-icon="inline-start" />}
           {submitLabel}
         </InputGroupButton>
