@@ -1,10 +1,10 @@
 import { ackCard, addContext, answerCard, askCard, requestMoreInfo, updateProjectSettings, upsertProject, type AskInput } from "./cards"
 import type { Env } from "./env"
-import { addItem, createThread } from "./feedback"
+import { addItem, addItemLink, createThread } from "./feedback"
 
 const NORTE_BASE = {
   project: "norte",
-  links: [{ label: "Repo", url: "https://github.com/miguelcorderocollar/norte" }],
+  links: ["https://github.com/miguelcorderocollar/norte"],
   askedBy: { host: "claude-code", agent: "norte-builder", machine: "laptop" },
   force: true,
 } satisfies Partial<AskInput>
@@ -180,7 +180,11 @@ export async function seed(env: Env, reset = false) {
       defaultAction: "Leave it open.",
       kind: "review",
       effort: "tap",
-      links: [{ label: "PR #12", url: "https://github.com/" }],
+      links: [
+        { url: "https://github.com/miguelcorderocollar/norte/pull/12", title: "Add the export button", state: "open" },
+        "https://github.com/miguelcorderocollar/norte/issues/9",
+        "https://linear.app/acme/issue/ENG-42/export-button",
+      ],
     },
     {
       type: "question",
@@ -218,12 +222,14 @@ export async function seed(env: Env, reset = false) {
     description: "Add anything as you use it, whenever. Agents read this thread, mark what they've seen, and reply.",
     project: "norte",
   })
-  await addItem(
+  const first = await addItem(
     env,
     fb.thread.id,
     "This is where long feedback lives. Add items as you go; I'll mark each one seen, reply, and say when it's addressed.",
     "agent",
     "norte-builder @ laptop",
   )
+  await addItemLink(env, first, { provider: "github", kind: "pr", key: "norte#1", url: "https://github.com/miguelcorderocollar/norte/pull/1", state: "merged" })
+  await addItemLink(env, first, { provider: "github", kind: "issue", key: "norte#3", url: "https://github.com/miguelcorderocollar/norte/issues/3" })
   return { seeded: true }
 }
