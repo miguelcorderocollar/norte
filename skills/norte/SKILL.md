@@ -42,7 +42,7 @@ Miguel should be able to answer in seconds, on a phone, without opening links.
 | `default_action` + `default_in_days` | What you'll do if nobody answers, and when. Required. Make it a real, safe plan. |
 | `reply_to` | `branch`, `thread` (URL or ID of this session), and `plan`: what happens with the answer. |
 | `links` | PR, doc, preview. Optional extras, never needed to answer. |
-| `kind` | `direction`, `architecture`, `design`, `code`, `review`, `ideas` or `practical`. |
+| `kind` | `direction`, `architecture` (also how something is implemented), `design`, `review`, `ideas` or `only_you` (accounts, keys, money: things only Miguel can do). Old `code` and `practical` still work. |
 | `effort` | `tap` (seconds), `minute` (a short answer) or `think` (needs a calm moment). |
 | `blocking` | `true` only if work is actually stopped. It may interrupt him. |
 | `type` | `question`, `offer` ("I could do X; want it?") or `approval` ("ready; OK?"). |

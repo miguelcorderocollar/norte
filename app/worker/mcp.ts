@@ -8,6 +8,7 @@ import {
   EFFORT_IDS,
   FEEDBACK_STATUSES,
   KIND_IDS,
+  normalizeKind,
   KINDS,
   STATUS_LABEL,
   type CardStatus,
@@ -155,7 +156,9 @@ If Miguel already declined or answered something similar, you get that back inst
           })
           .optional(),
         links: z.array(z.object({ label: z.string(), url: z.string() })).max(6).optional(),
-        kind: z.enum(KIND_IDS),
+        kind: z
+          .preprocess((v) => (typeof v === "string" ? normalizeKind(v) : v), z.enum(KIND_IDS))
+          .describe("Old names `code` and `practical` still work (mapped to architecture and only_you)."),
         effort: z.enum(EFFORT_IDS).describe("tap = seconds; minute = a short answer; think = needs a calm moment"),
         blocking: z.boolean().default(false).describe("True only if work is actually stopped until answered."),
         asked_by: askedBy,
@@ -285,15 +288,20 @@ If Miguel already declined or answered something similar, you get that back inst
       inputSchema: {
         project: z.string().optional(),
         status: z.array(z.enum(CARD_STATUSES)).optional().describe("Default: waiting"),
+        kind: z
+          .array(z.preprocess((v) => (typeof v === "string" ? normalizeKind(v) : v), z.enum(KIND_IDS)))
+          .optional()
+          .describe("Only these kinds. Old names `code` and `practical` still work."),
         query: z.string().optional().describe("Search text in ask/why/answer"),
         limit: z.number().int().min(1).max(100).default(30),
       },
       annotations: { readOnlyHint: true },
     },
-    async ({ project, status, query, limit }) => {
+    async ({ project, status, kind, query, limit }) => {
       const cards = await listCards(env, {
         projectId: project ? slugify(project) : undefined,
         status: status ?? ["waiting"],
+        kind,
         q: query,
         limit,
         includeDeferred: true,

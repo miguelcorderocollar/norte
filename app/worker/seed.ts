@@ -58,13 +58,13 @@ export async function seed(env: Env, reset = false) {
   const round2: Omit<AskInput, "project">[] = [
     {
       type: "question",
-      ask: "Keep these 7 kinds: direction, architecture, design & UI, code, review, ideas, practical?",
-      why: "You asked me to be critical. I added Direction (what/why/scope) and Review (check something done), and kept Practical for things only you can do.",
-      choices: ["Keep the 7", "Fold Code into Architecture", "Drop Review"],
-      recommended: "Keep the 7",
+      ask: "Keep these 6 kinds: direction, architecture, design & UI, review, ideas, only you?",
+      why: "You asked me to be critical. I added Direction (what/why/scope) and Review (check something done), and kept a kind for things only you can do (Only you).",
+      choices: ["Keep the 6", "Split Code out of Architecture", "Drop Review"],
+      recommended: "Keep the 6",
       details:
-        "Why these and not others:\n\n• Direction: what to build, scope, priorities. Most of what agents should ask you.\n• Architecture: structure, data, tech choices. Expensive to undo.\n• Design & UI: look, feel, flows, words. Taste.\n• Code: how something is implemented. Rare; agents should mostly decide.\n• Review: check something that's done (PRs, a page, a doc).\n• Ideas: open-ended offers and possibilities.\n• Practical: accounts, keys, money. Only you can do it.\n\nDropped from earlier drafts: 'bug' (agents should fix, not ask) and 'urgent' (that's the blocking flag, not a kind). Effort (tap, a minute, real thinking) is separate, so 'something quick' works across all kinds.",
-      defaultAction: "Keep the 7 and revisit after two weeks of real cards.",
+        "Why these and not others:\n\n• Direction: what to build, scope, priorities. Most of what agents should ask you.\n• Architecture: structure, data, tech choices, how something is implemented. Expensive to undo.\n• Design & UI: look, feel, flows, words. Taste.\n• Review: check something that's done (PRs, a page, a doc).\n• Ideas: open-ended offers and possibilities.\n• Only you: accounts, keys, money. Only you can do it.\n\nDropped from earlier drafts: 'bug' (agents should fix, not ask) and 'urgent' (that's the blocking flag, not a kind). Effort (tap, a minute, real thinking) is separate, so 'something quick' works across all kinds.",
+      defaultAction: "Keep the 6 and revisit after two weeks of real cards.",
       kind: "direction",
       effort: "tap",
     },
@@ -106,7 +106,7 @@ export async function seed(env: Env, reset = false) {
       why: "It's how agents learn to ask and check. While Norte only runs locally, agents can reach it only when the dev server is up.",
       recommended: "Yes",
       defaultAction: "Leave the install script for you to run (scripts/install-agent-setup.sh).",
-      kind: "practical",
+      kind: "only_you",
       effort: "tap",
     },
     {
@@ -118,7 +118,7 @@ export async function seed(env: Env, reset = false) {
       details:
         "What deploying needs from you: a Cloudflare account (free), `npx cf login`, then `npm run deploy`. I'd then set the secrets (VAPID keys, OpenRouter key) and put the app behind Cloudflare Access so only you can open it, with /mcp left open for agents' tokens. About 30 minutes together. Steps are in docs/RUNNING.md.",
       defaultAction: "Keep iterating locally; ask again after the first feedback round.",
-      kind: "practical",
+      kind: "only_you",
       effort: "tap",
     },
     {
@@ -127,7 +127,7 @@ export async function seed(env: Env, reset = false) {
       why: "About $0.0002 a minute, good at Spanish and English. You can change it in Settings.",
       recommended: "Approve",
       defaultAction: "Use it.",
-      kind: "practical",
+      kind: "only_you",
       effort: "tap",
     },
     {
