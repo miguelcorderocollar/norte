@@ -1,4 +1,6 @@
-import { COUNT_LABELS, totalCounts, type VoiceCall, type VoiceCounts } from "@shared/voice"
+import { Link } from "react-router"
+import { actionHref, COUNT_LABELS, totalCounts, type VoiceAction, type VoiceCall, type VoiceCounts } from "@shared/voice"
+import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 
 export const mmss = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`
@@ -44,7 +46,57 @@ export function CallSummaryCard({ call }: { call: VoiceCall }) {
         </dl>
       )}
       {call.projects.length > 0 && <p className="text-sm text-muted-foreground">In {call.projects.map((p) => p.name).join(", ")}</p>}
+      <ActionList actions={call.actions} />
       {call.summary && <p className="text-[15px] leading-relaxed">{call.summary}</p>}
     </section>
+  )
+}
+
+/**
+ * What a call did, one row each, linking to the card or feedback item. While the call is on, `onUndo` shows
+ * an Undo where the action can be taken back, and links open in a new tab so the call isn't dropped.
+ */
+export function ActionList({
+  actions,
+  live = false,
+  onUndo,
+  className,
+}: {
+  actions: (VoiceAction & { undo?: unknown; undone?: boolean })[]
+  live?: boolean
+  onUndo?: (at: number) => void
+  className?: string
+}) {
+  if (!actions.length) return null
+  return (
+    <ul className={cn("flex w-full flex-col gap-1.5", className)} aria-label="What this call did">
+      {actions.map((a) => {
+        const href = actionHref(a)
+        return (
+          <li key={a.at} className={cn("flex items-center gap-2 rounded-2xl border bg-card py-2 pr-2 pl-3 text-sm", a.undone && "opacity-60")}>
+            <span className={cn("min-w-0 flex-1 leading-snug", a.undone && "line-through")}>
+              {href ? (
+                <Link to={href} {...(live && { target: "_blank", rel: "noopener" })} className="underline-offset-2 hover:underline">
+                  {a.text}
+                </Link>
+              ) : (
+                a.text
+              )}
+            </span>
+            {a.undone ? (
+              <span className="shrink-0 text-xs text-muted-foreground">Undone</span>
+            ) : (
+              live &&
+              !!a.undo &&
+              onUndo && (
+                <Button variant="ghost" size="sm" className="shrink-0" onClick={() => onUndo(a.at)}>
+                  Undo
+                </Button>
+              )
+            )}
+          </li>
+        )
+      })}
+    </ul>
   )
 }

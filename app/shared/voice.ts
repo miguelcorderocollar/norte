@@ -41,7 +41,13 @@ export function callCost(u: VoiceUsage, seconds: number) {
   return tokens + (seconds / 60) * VOICE_TRANSCRIBE_PER_MIN
 }
 
-export type VoiceAction = { tool: string; cardId?: number; text: string; at: number }
+/** `threadId` and `itemId` are set for feedback added in a call, so the summary can link to it. */
+export type VoiceAction = { tool: string; cardId?: number; threadId?: number; itemId?: number; text: string; at: number }
+
+/** Where things a call touched live in the app. */
+export const feedbackHref = (threadId: number, itemId?: number) => `/feedback/${threadId}${itemId ? `#i${itemId}` : ""}`
+export const actionHref = (a: Pick<VoiceAction, "cardId" | "threadId" | "itemId">) =>
+  a.threadId ? feedbackHref(a.threadId, a.itemId) : a.cardId ? `/cards/${a.cardId}` : null
 
 /** What a call did, in the words of the summary. Each write tool maps to one. */
 export type VoiceCounts = { answered: number; more: number; snoozed: number; declined: number; notes: number; feedback: number }
@@ -101,7 +107,7 @@ export type VoiceSession = {
   remainingSeconds: number
 }
 
-/** Tools the model can call. They run on the phone, against the signed-in API. `write` ones need a spoken yes first. */
+/** Tools the model can call. They run on the phone, against the signed-in API. `write` ones change things and run as soon as they are called. */
 export const VOICE_TOOLS = [
   {
     name: "list_waiting_cards",
@@ -125,16 +131,15 @@ export const VOICE_TOOLS = [
   {
     name: "answer_card",
     write: true,
-    description: "Answer a card with one of its choices and/or a short text. Read the answer back and wait for a yes before confirmed=true.",
+    description: "Answer a card with one of its choices and/or a short text.",
     parameters: {
       type: "object",
       properties: {
         id: { type: "integer" },
         choice: { type: "string", description: "Exactly one of the card's choices." },
-        text: { type: "string", description: "Free-text answer, in Miguel's words." },
-        confirmed: { type: "boolean", description: "false to propose (the phone returns the read-back); true only after Miguel said yes to that read-back." },
+        text: { type: "string", description: "Free-text answer, in Miguel's words." }
       },
-      required: ["id", "confirmed"],
+      required: ["id"],
     },
   },
   {
@@ -143,18 +148,18 @@ export const VOICE_TOOLS = [
     description: "Ask the agent for more context on a card. The card goes back to Miguel's list until an agent answers.",
     parameters: {
       type: "object",
-      properties: { id: { type: "integer" }, question: { type: "string" }, confirmed: { type: "boolean" } },
-      required: ["id", "question", "confirmed"],
+      properties: { id: { type: "integer" }, question: { type: "string" } },
+      required: ["id", "question"],
     },
   },
   {
     name: "snooze_card",
     write: true,
-    description: "Hide a card for a while. It comes back after the time.",
+    description: "Snooze a card: hide it for a while, and it comes back after the time. Use when Miguel says snooze, later or tomorrow.",
     parameters: {
       type: "object",
-      properties: { id: { type: "integer" }, hours: { type: "number", description: "Hours from now, 1 to 336." }, confirmed: { type: "boolean" } },
-      required: ["id", "hours", "confirmed"],
+      properties: { id: { type: "integer" }, hours: { type: "number", description: "Hours from now, 1 to 336." } },
+      required: ["id", "hours"],
     },
   },
   {
@@ -163,8 +168,8 @@ export const VOICE_TOOLS = [
     description: "Decline a card: Miguel says no. Goes on the project's no-list, so use it only when he clearly means no.",
     parameters: {
       type: "object",
-      properties: { id: { type: "integer" }, reason: { type: "string" }, confirmed: { type: "boolean" } },
-      required: ["id", "confirmed"],
+      properties: { id: { type: "integer" }, reason: { type: "string" } },
+      required: ["id"],
     },
   },
   {
@@ -173,8 +178,8 @@ export const VOICE_TOOLS = [
     description: "Add a note from Miguel to a card, for the agent to read.",
     parameters: {
       type: "object",
-      properties: { id: { type: "integer" }, body: { type: "string" }, confirmed: { type: "boolean" } },
-      required: ["id", "body", "confirmed"],
+      properties: { id: { type: "integer" }, body: { type: "string" } },
+      required: ["id", "body"],
     },
   },
   {
@@ -192,16 +197,16 @@ export const VOICE_TOOLS = [
   {
     name: "add_feedback",
     write: true,
-    description: "Add a feedback item for Miguel. With thread_id it goes into that thread; without, it starts a new thread named by title.",
+    description:
+      "Save a feedback item from Miguel. It goes into the project's most recent open feedback thread, or into the thread you name. It never creates a thread. It runs at once: then say a few words and carry on.",
     parameters: {
       type: "object",
       properties: {
         body: { type: "string", description: "What Miguel wants to say, in his words, cleaned up lightly." },
-        thread_id: { type: "integer" },
-        title: { type: "string", description: "Thread title when starting a new one." },
-        confirmed: { type: "boolean" },
+        project: { type: "string", description: "Project name or id, when Miguel names one. Without it, the most recent open thread of any project." },
+        thread_id: { type: "integer", description: "Only when you know the exact thread." },
       },
-      required: ["body", "confirmed"],
+      required: ["body"],
     },
   },
   {

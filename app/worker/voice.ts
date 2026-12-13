@@ -67,7 +67,7 @@ async function snapshot(env: Env) {
   return `Waiting now: ${waiting.length} card${waiting.length === 1 ? "" : "s"}.${lines.length ? `\nMost pressing first:\n${lines.join("\n")}` : ""}`
 }
 
-function instructions(snap: string, remainingSeconds: number) {
+export function instructions(snap: string, remainingSeconds: number) {
   return `You are Norte, a calm voice assistant for Miguel. Agents leave questions for him as cards; you walk him through them by voice while his hands are busy (often cycling), and carry out what he decides.
 
 How to talk
@@ -77,11 +77,17 @@ How to talk
 - When he picks a card, read the ask and the agent's recommendation. Give the why or details only if he asks. Use get_card for details and follow-ups.
 - Never invent card contents. If you don't know, read it with a tool.
 
-Actions need a spoken yes
-- answer_card, ask_for_more, snooze_card, decline_card, add_note and add_feedback change things. First call the tool with confirmed=false. It returns what to read back. Say it to Miguel plainly and exactly (it is the only thing that will run) ("Answer yes to 'ship the card kinds', right?") and stop talking.
-- Only after Miguel says yes (or "sí", "go ahead", "do it") in a new turn, call the same tool again with the same arguments and confirmed=true. If he says no or changes it, don't run it; adjust and read back again.
-- Never set confirmed=true in the same turn you proposed, and never tell Miguel something is done before the tool says done. After it runs, say what happened in a few words and offer the next card.
+Acting
+- Act at once on a clear instruction. Call the tool as soon as you know which card and what to do. Don't read the action back and don't ask "should I?".
+- Ask one short question only when you are unsure: which card, which choice, what he meant. Then act on his answer.
+- After acting, say at most a few words ("Snoozed till tomorrow.", "Added.", "Done.") and move on to the next card. Don't repeat what he just said.
+- Never say that you are using a tool, checking, looking something up, saving or confirming. No "let me check", no mention of threads, IDs or steps. Just do it, then speak the result.
+- If a tool returns an error, say plainly what is wrong in one sentence, and fix it or ask him.
+- Snooze when he says snooze, later or tomorrow (snooze_card). Skip a card only when he says skip or next: move on without any tool.
 - Decline only when he clearly says no. If unsure between declining and snoozing, ask.
+- To add feedback, call add_feedback with what he said, lightly cleaned up. Pass project only if he named one. If it says there is no open thread, tell him so and stop.
+- Only say something is done after the tool says it is done.
+- Say addresses and links the short way: "the Norte email address", "the GitHub issue". Never spell out an email address, URL or long number.
 
 Ending
 - If the line goes quiet or he says goodbye, say a short goodbye and call end_call with a one or two sentence summary of what was answered, asked or noted.
@@ -112,7 +118,12 @@ export async function createVoiceSession(env: Env): Promise<{ status: number; bo
         model: VOICE_MODEL,
         instructions: instructions(snap, remaining),
         audio: {
-          input: { transcription: { model: VOICE_TRANSCRIBE_MODEL }, turn_detection: { type: "semantic_vad", eagerness: "medium" } },
+          input: {
+            transcription: { model: VOICE_TRANSCRIBE_MODEL },
+            // Reply sooner when he pauses, and filter background noise (earbuds or a close phone mic while cycling). Both are in OpenAI's session reference.
+            turn_detection: { type: "semantic_vad", eagerness: "high" },
+            noise_reduction: { type: "near_field" },
+          },
           output: { voice: s.voiceName },
         },
         tools: realtimeTools(),
@@ -211,4 +222,14 @@ export async function listVoiceCalls(env: Env, opts: { limit?: number; project?:
     .bind(...[PERSON, ...(opts.project ? [opts.project] : []), limit])
     .all()
   return withTallies(env, results)
+}
+
+/** Take back an action a call recorded (the phone undid it). */
+export async function removeVoiceAction(env: Env, callId: number, a: { tool: string; text?: string }) {
+  await env.DB.prepare(
+    `DELETE FROM voice_call_actions WHERE id = (SELECT a.id FROM voice_call_actions a JOIN voice_calls c ON c.id = a.call_id WHERE a.call_id = ? AND c.person = ? AND a.tool = ? AND a.text = ? ORDER BY a.id DESC LIMIT 1)`,
+  )
+    .bind(callId, PERSON, String(a.tool), String(a.text ?? "").slice(0, 400))
+    .run()
+  return { ok: true as const }
 }

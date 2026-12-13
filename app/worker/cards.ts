@@ -82,9 +82,10 @@ export async function addEvent(
   body?: string | null,
   actorName?: string | null,
 ) {
-  await env.DB.prepare(`INSERT INTO card_events (card_id, at, actor, actor_name, type, body) VALUES (?, ?, ?, ?, ?, ?)`)
+  const res = await env.DB.prepare(`INSERT INTO card_events (card_id, at, actor, actor_name, type, body) VALUES (?, ?, ?, ?, ?, ?)`)
     .bind(cardId, now(), actor, actorName ?? null, type, body ?? null)
     .run()
+  return res.meta.last_row_id as number
 }
 
 // ---------- projects ----------
@@ -335,20 +336,27 @@ export async function declineCard(env: Env, id: number, reason?: string) {
   return getCard(env, id)
 }
 
-export async function deferCard(env: Env, id: number, until: number) {
+/** Snooze until a time, or `null` to take the snooze back. */
+export async function deferCard(env: Env, id: number, until: number | null) {
   const card = await getCard(env, id)
   if (!card) return null
   await env.DB.prepare(`UPDATE cards SET deferred_until = ?, updated_at = ? WHERE id = ?`).bind(until, now(), id).run()
-  await addEvent(env, id, "me", "deferred", new Date(until).toISOString())
+  await addEvent(env, id, "me", until === null ? "undeferred" : "deferred", until === null ? null : new Date(until).toISOString())
   return getCard(env, id)
 }
 
 export async function addMyNote(env: Env, id: number, body: string) {
   const card = await getCard(env, id)
   if (!card) return null
-  await addEvent(env, id, "me", "note", body)
+  const eventId = await addEvent(env, id, "me", "note", body)
   await env.DB.prepare(`UPDATE cards SET updated_at = ? WHERE id = ?`).bind(now(), id).run()
-  return card
+  return { card, eventId }
+}
+
+/** Take back a note Miguel just added. Only his own notes. */
+export async function removeMyNote(env: Env, cardId: number, eventId: number) {
+  const res = await env.DB.prepare(`DELETE FROM card_events WHERE id = ? AND card_id = ? AND type = 'note' AND actor = 'me'`).bind(eventId, cardId).run()
+  return res.meta.changes > 0
 }
 
 /** "I need more to answer this." The card goes back to the agents with Miguel's question. */

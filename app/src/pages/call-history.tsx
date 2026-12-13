@@ -3,7 +3,7 @@ import { Link } from "react-router"
 import { ArrowLeft01Icon } from "@hugeicons/core-free-icons"
 import { Icon } from "@/components/icons"
 import { PageHeader } from "@/components/app-shell"
-import { CountChips, mmss, money } from "@/components/call-summary"
+import { ActionList, CountChips, mmss, money } from "@/components/call-summary"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -67,6 +67,7 @@ export function CallHistoryPage() {
               </div>
               <CountChips counts={c.counts} />
               {c.projects.length > 0 && <p className="text-xs text-muted-foreground">{c.projects.map((p) => p.name).join(", ")}</p>}
+              <ActionList actions={c.actions} />
               {c.summary && <p className="text-sm leading-relaxed text-muted-foreground">{c.summary}</p>}
             </li>
           ))}

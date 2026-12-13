@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button"
 import { callSupported, useVoiceCall, type CallState } from "@/lib/call"
 import { useHome, useMe, useVoiceCalls, useVoiceUsage } from "@/lib/api"
 import { ago } from "@/lib/time"
-import { CallSummaryCard, CountChips, mmss } from "@/components/call-summary"
+import { ActionList, CallSummaryCard, CountChips, mmss } from "@/components/call-summary"
 import { cn } from "@/lib/utils"
 import { softCount } from "@shared/model"
 
@@ -84,7 +84,7 @@ export function CallPage() {
         {call.state === "idle" && (
           <div className="flex flex-col items-center gap-1 text-center text-sm text-muted-foreground">
             <p>{home.data ? `${softCount(home.data.waiting).replace(/^./, (c) => c.toUpperCase())}. Norte will walk you through it.` : "Norte will walk you through what's waiting."}</p>
-            <p>Hands-free. It reads every action back and waits for your yes.</p>
+            <p>Hands-free. Say what to do and it does it, with a chime.</p>
           </div>
         )}
 
@@ -106,6 +106,8 @@ export function CallPage() {
             <AlertDescription>Open Norte in Chrome, on the phone or the desktop.</AlertDescription>
           </Alert>
         )}
+
+        {active && <ActionList actions={call.actions} live onUndo={call.undo} />}
 
         {(active || call.state === "ended") && call.lines.length > 0 && (
           <ul className="mt-2 flex max-h-[38svh] w-full flex-col gap-2 overflow-y-auto rounded-3xl border bg-card p-3 text-[15px]" aria-label="Transcript">
