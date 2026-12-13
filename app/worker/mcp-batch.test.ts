@@ -3,24 +3,24 @@ import { join } from "node:path"
 import { Client } from "@modelcontextprotocol/sdk/client/index.js"
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js"
 import { describe, expect, it } from "vitest"
-import { answerCard } from "./cards"
+import { answerCard, updateCardByAgent } from "./cards"
 import type { Env } from "./env"
-import { buildServer } from "./mcp"
+import { BATCH_MAX, buildServer } from "./mcp"
 import { fakeD1 } from "./test/fake-d1"
 
-async function setup() {
-  const { db, DB } = fakeD1()
+async function setup(extra = 0) {
+  const { db, DB, counter } = fakeD1()
   for (const f of readdirSync("migrations").sort()) db.exec(readFileSync(join("migrations", f), "utf8"))
   db.exec(`INSERT INTO projects (id, name, created_at, last_activity_at) VALUES ('p', 'P', 1, 1)`)
   const soon = Date.now() + 100000
-  for (const id of [1, 2, 3]) {
+  for (const id of [1, 2, 3, ...Array.from({ length: extra }, (_, i) => 100 + i)]) {
     db.prepare(
       `INSERT INTO cards (id, project_id, type, ask, why, default_action, default_at, kind, effort, status, created_at, updated_at)
        VALUES (?, 'p', 'question', ?, 'w', 'do it', ?, 'ideas', 'tap', 'waiting', 1, 1)`,
     ).run(id, `Card ${id}?`, soon)
   }
   db.exec(`INSERT INTO feedback_threads (id, project_id, title, created_at, updated_at) VALUES (1, 'p', 'T', 1, 1)`)
-  for (const id of [1, 2, 3]) {
+  for (const id of [1, 2, 3, ...Array.from({ length: extra }, (_, i) => 100 + i)]) {
     db.prepare(`INSERT INTO feedback_items (id, thread_id, author, body, status, created_at, updated_at) VALUES (?, 1, 'me', 'item', 'new', 1, 1)`).run(id)
   }
   const env = { DB } as unknown as Env
@@ -32,7 +32,7 @@ async function setup() {
     const r = (await client.callTool({ name, arguments: args })) as { content: { text: string }[]; isError?: boolean }
     return { text: r.content[0].text, isError: !!r.isError }
   }
-  return { db, env, call }
+  return { db, env, call, counter }
 }
 
 describe("ack", () => {
@@ -152,5 +152,53 @@ describe("compact", () => {
     const r = await call("list_cards", { project: "p", compact: true })
     expect(r.text.split("\n")).toHaveLength(3)
     expect(r.text).toContain("#1 [p] Card 1? → Waiting on Miguel")
+  })
+})
+
+describe("batch limits", () => {
+  const ids = (n: number) => Array.from({ length: n }, (_, i) => 100 + i)
+
+  it("acks the largest batch under D1's per-request query limit", async () => {
+    const { call, counter, env } = await setup(BATCH_MAX)
+    for (const id of ids(BATCH_MAX)) await answerCard(env, id, { choice: "Yes", via: "tap" })
+    counter.queries = 0
+    const r = await call("ack", { cards: ids(BATCH_MAX).map((card_id) => ({ card_id, what_i_did: "Did it" })) })
+    expect(r.text).toContain(`${BATCH_MAX} of ${BATCH_MAX} done`)
+    expect(counter.queries).toBeLessThan(45)
+  })
+
+  it("sets the largest feedback batch, with links, under the query limit", async () => {
+    const { call, counter, db } = await setup(BATCH_MAX)
+    counter.queries = 0
+    const r = await call("feedback_status", {
+      items: ids(BATCH_MAX).map((item_id) => ({ item_id, status: "addressed", note: "ok", link: `https://github.com/o/r/pull/${item_id}` })),
+    })
+    expect(r.text).toContain(`${BATCH_MAX} of ${BATCH_MAX} done`)
+    expect(counter.queries).toBeLessThan(45)
+    expect(db.prepare(`SELECT COUNT(*) n FROM feedback_items WHERE status = 'addressed'`).get()).toEqual({ n: BATCH_MAX })
+  })
+
+  it("refuses more than the cap and changes nothing", async () => {
+    const { call, db } = await setup(BATCH_MAX + 1)
+    const r = await call("feedback_status", { items: ids(BATCH_MAX + 1).map((item_id) => ({ item_id, status: "seen" })) })
+    expect(r.isError).toBe(true)
+    expect(db.prepare(`SELECT COUNT(*) n FROM feedback_items WHERE status = 'seen'`).get()).toEqual({ n: 0 })
+  })
+
+  it("errors when a single item is half given next to items", async () => {
+    const { call, db } = await setup()
+    const r = await call("feedback_status", { item_id: 1, items: [{ item_id: 2, status: "seen" }] })
+    expect(r.isError).toBe(true)
+    expect(db.prepare(`SELECT COUNT(*) n FROM feedback_items WHERE status = 'seen'`).get()).toEqual({ n: 0 })
+  })
+})
+
+describe("update_card after an answer", () => {
+  it("leaves ask, why and details as Miguel saw them (the status check is in the SQL)", async () => {
+    const { db, env } = await setup()
+    await answerCard(env, 1, { choice: "Yes", via: "tap" })
+    await updateCardByAgent(env, 1, { ask: "New?", why: "New why", details: "New details", note: "n" }, "a")
+    expect(db.prepare(`SELECT ask, why, details FROM cards WHERE id = 1`).get()).toEqual({ ask: "Card 1?", why: "w", details: null })
+    expect(db.prepare(`SELECT COUNT(*) n FROM card_events WHERE type = 'retitled'`).get()).toEqual({ n: 0 })
   })
 })

@@ -413,30 +413,71 @@ export async function updateCardByAgent(
 ) {
   const card = await getCard(env, id)
   if (!card) return null
-  // Priority orders Miguel's queue. A card that's no longer waiting isn't in it, so leave it alone.
-  const open = card.status === "waiting" || card.status === "needs_info"
-  if (!open) patch = { ...patch, priority: undefined }
-  // The ask is the title Miguel decides on: only fix it while he hasn't answered.
-  const nextAsk = open && patch.ask?.trim() && patch.ask.trim() !== card.ask ? patch.ask.trim() : null
-  await env.DB.prepare(
-    `UPDATE cards SET ask = ?, why = ?, details = ?, links = ?, default_action = ?, default_at = ?, blocking = ?, priority = ?, updated_at = ? WHERE id = ?`,
+  // Priority orders Miguel's queue, and the ask, why and details are what he decides on. Once the card
+  // isn't waiting any more they stay as he saw them. The status check is in the SQL, so an answer that
+  // lands between our read and our write wins.
+  const OPEN = `status IN ('waiting', 'needs_info')`
+  const nextAsk = patch.ask?.trim() && patch.ask.trim() !== card.ask ? patch.ask.trim() : null
+  const text = patch.why !== undefined || patch.details !== undefined || nextAsk
+  const t = now()
+  const textStmt = env.DB.prepare(`UPDATE cards SET ask = ?, why = ?, details = ?, updated_at = ? WHERE id = ? AND ${OPEN}`).bind(
+    nextAsk ?? card.ask,
+    patch.why ?? card.why,
+    patch.details ?? card.details,
+    t,
+    id,
   )
-    .bind(
-      nextAsk ?? card.ask,
-      patch.why ?? card.why,
-      patch.details ?? card.details,
-      JSON.stringify(patch.links ? mergeLinks(card.links, normalizeLinks(patch.links)) : card.links),
-      patch.defaultAction ?? card.defaultAction,
-      patch.defaultInDays !== undefined ? now() + patch.defaultInDays * DAY : card.defaultAt,
-      (patch.blocking ?? card.blocking) ? 1 : 0,
-      patch.priority ?? card.priority,
-      now(),
-      id,
-    )
-    .run()
-  if (nextAsk) await addEvent(env, id, "agent", "retitled", `Ask changed from "${card.ask}" to "${nextAsk}"`, agent)
+  const restStmt = env.DB.prepare(
+    `UPDATE cards SET links = ?, default_action = ?, default_at = ?, blocking = ?, priority = CASE WHEN ${OPEN} THEN ? ELSE priority END, updated_at = ? WHERE id = ?`,
+  ).bind(
+    JSON.stringify(patch.links ? mergeLinks(card.links, normalizeLinks(patch.links)) : card.links),
+    patch.defaultAction ?? card.defaultAction,
+    patch.defaultInDays !== undefined ? t + patch.defaultInDays * DAY : card.defaultAt,
+    (patch.blocking ?? card.blocking) ? 1 : 0,
+    patch.priority ?? card.priority,
+    t,
+    id,
+  )
+  const res = await env.DB.batch(text ? [textStmt, restStmt] : [restStmt])
+  const textApplied = text ? res[0].meta.changes > 0 : false
+  if (nextAsk && textApplied) await addEvent(env, id, "agent", "retitled", `Ask changed from "${card.ask}" to "${nextAsk}"`, agent)
   await addEvent(env, id, "agent", patch.note ? "note" : "updated", patch.note ?? "Updated the card", agent)
   return getCard(env, id)
+}
+
+/**
+ * Ack several cards cheaply: one read for all of them, then one atomic batch per card (so a card is
+ * written whole or not at all), then one project touch per project. Keeps a batch within D1's
+ * per-request query limit. A throw on one card is reported for that card and doesn't stop the others.
+ */
+export async function ackCards(env: Env, items: { id: number; note: string }[], by: string) {
+  const ids = [...new Set(items.map((i) => i.id))]
+  const { results } = await env.DB.prepare(`SELECT id, project_id FROM cards WHERE id IN (${ids.map(() => "?").join(",")}) AND person = ?`).bind(...ids, PERSON).all<{ id: number; project_id: string }>()
+  const project = new Map(results.map((r) => [r.id, r.project_id]))
+  const out: { id: number; ok: boolean; error?: string }[] = []
+  const touched = new Set<string>()
+  for (const { id, note } of items) {
+    const pid = project.get(id)
+    if (!pid) {
+      out.push({ id, ok: false, error: "not found" })
+      continue
+    }
+    const t = now()
+    try {
+      await env.DB.batch([
+        env.DB.prepare(
+          `UPDATE cards SET status = CASE WHEN status IN ('answered','defaulted') THEN 'picked_up' ELSE status END, picked_up_at = ?, picked_up_by = ?, pickup_note = ?, delivered_at = COALESCE(delivered_at, ?), updated_at = ? WHERE id = ?`,
+        ).bind(t, by, note, t, t, id),
+        env.DB.prepare(`INSERT INTO card_events (card_id, at, actor, actor_name, type, body) VALUES (?, ?, 'agent', ?, 'picked_up', ?)`).bind(id, t, by || null, note),
+      ])
+      touched.add(pid)
+      out.push({ id, ok: true })
+    } catch (e) {
+      out.push({ id, ok: false, error: e instanceof Error ? e.message : String(e) })
+    }
+  }
+  if (touched.size) await env.DB.batch([...touched].map((pid) => env.DB.prepare(`UPDATE projects SET last_activity_at = ? WHERE id = ?`).bind(now(), pid)))
+  return { results: out, projects: [...touched] }
 }
 
 /** Add one link to a card in any status (e.g. the PR a decision led to) without rewriting the card. */

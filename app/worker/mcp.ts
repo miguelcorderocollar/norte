@@ -27,7 +27,7 @@ import {
   type ProjectStage,
 } from "@shared/model"
 import {
-  ackCard,
+  ackCards,
   addCardLink,
   addEvent,
   addContext,
@@ -52,7 +52,7 @@ import {
   getThread,
   listThreads,
   markSeenByAgent,
-  setItemStatus,
+  setItemStatuses,
 } from "./feedback"
 import { notifyOnAsk } from "./notify"
 import { search } from "./search"
@@ -181,6 +181,9 @@ function batchReply(lines: { ok: boolean; line: string }[], extra = "") {
   const head = lines.length > 1 ? `${lines.length - bad} of ${lines.length} done${bad ? `, ${bad} failed` : ""}.\n` : ""
   return { ...text(head + lines.map((l) => l.line).join("\n") + extra), ...(bad === lines.length ? { isError: true } : {}) }
 }
+
+/** D1's free plan allows about 50 queries per request. A batch item costs about 2, plus the shared reads. */
+export const BATCH_MAX = 15
 
 const text = (t: string) => ({ content: [{ type: "text" as const, text: t }] })
 
@@ -339,32 +342,28 @@ If Miguel already declined or answered something similar, you get that back inst
     {
       title: "Say you acted on an answer",
       description:
-        "Mark an answered or defaulted card as picked up, with one line on what you did. Miguel sees it on the card. One card: `card_id` + `what_i_did`. Several: `cards: [{ card_id, what_i_did? }]`, where an item without its own `what_i_did` uses the top-level one. Each card gets its own result line; a card that isn't found doesn't stop the others.",
+        "Mark an answered or defaulted card as picked up, with one line on what you did. Miguel sees it on the card. One card: `card_id` + `what_i_did`. Several: `cards: [{ card_id, what_i_did? }]`, where an item without its own `what_i_did` uses the top-level one. Each card gets its own result line; a card that isn't found doesn't stop the others. At most 15 per call.",
       inputSchema: {
         card_id: z.number().int().optional(),
         what_i_did: z.string().min(3).max(500).optional().describe("One line on what you did. With `cards`, the default for items that don't have their own."),
-        cards: z.array(z.object({ card_id: z.number().int(), what_i_did: z.string().min(3).max(500).optional() })).min(1).max(50).optional(),
+        cards: z.array(z.object({ card_id: z.number().int(), what_i_did: z.string().min(3).max(500).optional() })).min(1).max(BATCH_MAX).optional(),
         agent: z.string().optional(),
       },
     },
     async ({ card_id, what_i_did, cards, agent }) => {
       const items = [...(card_id !== undefined ? [{ card_id, what_i_did }] : []), ...(cards ?? [])]
       if (!items.length) return { ...text("Pass `card_id` and `what_i_did`, or `cards: [{ card_id, what_i_did }]`."), isError: true }
+      if (items.length > BATCH_MAX) return { ...text(`Too many cards: ${items.length}. Send at most ${BATCH_MAX} per call; nothing was acked.`), isError: true }
       const lines: { ok: boolean; line: string }[] = []
-      const projects = new Set<string>()
+      const todo: { id: number; note: string }[] = []
       for (const it of items) {
         const note = it.what_i_did ?? what_i_did
-        if (!note) {
-          lines.push({ ok: false, line: `#${it.card_id}: not acked, say what you did (\`what_i_did\`).` })
-          continue
-        }
-        const c = await ackCard(env, it.card_id, note, who(agent))
-        if (!c) lines.push({ ok: false, line: `#${it.card_id}: not found.` })
-        else {
-          projects.add(c.projectId)
-          lines.push({ ok: true, line: `#${c.id} marked picked up.` })
-        }
+        if (note) todo.push({ id: it.card_id, note })
+        else lines.push({ ok: false, line: `#${it.card_id}: not acked, say what you did (\`what_i_did\`).` })
       }
+      const r = todo.length ? await ackCards(env, todo, who(agent)) : { results: [], projects: [] as string[] }
+      for (const x of r.results) lines.push(x.ok ? { ok: true, line: `#${x.id} marked picked up.` } : { ok: false, line: x.error === "not found" ? `#${x.id}: not found.` : `#${x.id}: failed (${x.error}), not applied.` })
+      const projects = new Set(r.projects)
       return batchReply(lines, await footer(env, projects.size === 1 ? [...projects][0] : undefined))
     },
   )
@@ -523,7 +522,7 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
     "update_card",
     {
       title: "Add to a waiting card",
-      description: "Fix or add to a card that's still waiting: correct its `ask` (title), `why` or `details`, add links or a note, or change your default, blocking flag or priority. A changed ask is logged in the card's history. Once Miguel has answered, the ask can't change (priority neither).",
+      description: "Fix or add to a card that's still waiting: correct its `ask` (title), `why` or `details`, add links or a note, or change your default, blocking flag or priority. A changed ask is logged in the card's history. Once Miguel has answered, the ask, why, details and priority can't change.",
       inputSchema: {
         card_id: z.number().int(),
         ask: z.string().min(3).max(240).optional().describe("Replaces the card's title. Only while the card is waiting."),
@@ -556,7 +555,8 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
         who(agent),
       )
       const closed = c && c.status !== "waiting" && c.status !== "needs_info"
-      const ignored = closed && (patch.priority || patch.ask) ? `\n(${[patch.ask && "Ask", patch.priority && "Priority"].filter(Boolean).join(" and ")} not changed: the card is no longer waiting.)` : ""
+      const locked = [patch.ask && "Ask", patch.why && "Why", patch.details && "Details", patch.priority && "Priority"].filter(Boolean)
+      const ignored = closed && locked.length ? `\n(${locked.join(", ")} not changed: the card is no longer waiting.)` : ""
       return text(c ? `Updated.${ignored}\n${cardText(c)}` : `Card #${card_id} not found.`)
     },
   )
@@ -698,7 +698,7 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
     "feedback_status",
     {
       title: "Set feedback item statuses",
-      description: "Move an item to seen / in_progress / addressed / wont_do. The optional note shows as one muted line under the status; it does not post a comment (use `feedback_reply` for a real reply), and a change without a note clears the old note. When you make a card from an item, pass `from_feedback` to `ask` so Miguel sees the card on the item. Pass `link` (the issue or PR URL) in the same call when the item leads to one: set it with in_progress, and again with addressed and `link_state` merged/closed. Miguel sees status and linked issues/PRs at a glance. Several items in one call: `items: [{ item_id, status, note?, link?, link_title?, link_state? }]`; each gets its own result and a bad id doesn't stop the rest. " + LINKS_HELP,
+      description: "Move an item to seen / in_progress / addressed / wont_do. The optional note shows as one muted line under the status; it does not post a comment (use `feedback_reply` for a real reply), and a change without a note clears the old note. When you make a card from an item, pass `from_feedback` to `ask` so Miguel sees the card on the item. Pass `link` (the issue or PR URL) in the same call when the item leads to one: set it with in_progress, and again with addressed and `link_state` merged/closed. Miguel sees status and linked issues/PRs at a glance. Several items in one call: `items: [{ item_id, status, note?, link?, link_title?, link_state? }]`; each gets its own result and a bad id doesn't stop the rest. At most 15 per call. " + LINKS_HELP,
       inputSchema: {
         item_id: z.number().int().optional(),
         status: z.enum(FEEDBACK_STATUSES).optional(),
@@ -718,28 +718,31 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
             }),
           )
           .min(1)
-          .max(50)
+          .max(BATCH_MAX)
           .optional()
           .describe("Several items at once. Same fields as the single call."),
         agent: z.string().optional(),
       },
     },
     async ({ item_id, status, note, link, link_title, link_state, items }) => {
+      if ((item_id === undefined) !== (status === undefined)) return { ...text("Pass `item_id` and `status` together, or use `items`. Nothing was changed."), isError: true }
       const all = [...(item_id !== undefined && status ? [{ item_id, status, note, link, link_title, link_state }] : []), ...(items ?? [])]
       if (!all.length) return { ...text("Pass `item_id` and `status`, or `items: [{ item_id, status }]`."), isError: true }
+      if (all.length > BATCH_MAX) return { ...text(`Too many items: ${all.length}. Send at most ${BATCH_MAX} per call; nothing was changed.`), isError: true }
       const lines: { ok: boolean; line: string }[] = []
+      const todo: { id: number; status: (typeof all)[number]["status"]; note?: string; link?: Link | null }[] = []
       for (const it of all) {
         const parsed = it.link ? normalizeLink({ url: it.link, title: it.link_title, state: it.link_state }) : null
-        if (it.link && !parsed) {
-          lines.push({ ok: false, line: `Item ${it.item_id}: not changed, link must be an http(s) URL.` })
-          continue
-        }
-        if (!(await setItemStatus(env, it.item_id, it.status, "agent", it.note))) {
-          lines.push({ ok: false, line: `Item ${it.item_id}: not found.` })
-          continue
-        }
-        const merged = parsed ? await addItemLink(env, it.item_id, parsed) : null
-        lines.push({ ok: true, line: `Item ${it.item_id} → ${it.status}.${merged ? ` Linked ${linkText(merged)}.` : ""}` })
+        if (it.link && !parsed) lines.push({ ok: false, line: `Item ${it.item_id}: not changed, link must be an http(s) URL.` })
+        else todo.push({ id: it.item_id, status: it.status, note: it.note, link: parsed })
+      }
+      const byId = new Map(todo.map((t) => [t.id, t.status]))
+      for (const r of todo.length ? await setItemStatuses(env, todo) : []) {
+        lines.push(
+          r.ok
+            ? { ok: true, line: `Item ${r.id} → ${byId.get(r.id)}.${r.link ? ` Linked ${linkText(r.link)}.` : ""}` }
+            : { ok: false, line: r.error === "not found" ? `Item ${r.id}: not found.` : `Item ${r.id}: failed (${r.error}), not applied.` },
+        )
       }
       return batchReply(lines)
     },
