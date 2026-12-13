@@ -30,6 +30,17 @@ Every project has a stage, and may have guidelines. `check` with `project` shows
 - **Live**: real users. Ask before user-facing changes, data migrations and anything risky.
 - **Guidelines** are the project's own rules on how free you are and what is or isn't a card. They win over the general advice here.
 
+Setting up a new project? `set_project` takes `stage` and `guidelines` too, so propose them (from the repo's AGENTS.md, for example) instead of carding Miguel. That works only until he saves them in the app: after that `set_project` refuses those two fields, and you ask with a card to change them. The "agents may" toggles are app-only.
+
+### Agents may…
+
+The same block lists what you may do without asking: **merge PRs**, **deploy to production**, **change production data**, **spend money** (with a monthly cap when on). A toggle that is off means: ask with a card first, then wait for the answer before you do it (carry on with other work meanwhile). A toggle that is on still doesn't cover what the guidelines forbid, and spending stays within the cap. Re-read it when `check` shows it again: Miguel changes these.
+
+Other project settings you'll notice:
+- **Default wait:** if you don't pass `default_in_days`, the project's own wait applies.
+- **Archived:** `ask` refuses with "project archived" and creates no card. Don't retry or work around it; carry on with your default, and tell Miguel in chat if it matters.
+- **Muted:** cards still arrive, but Miguel isn't pushed. Ask as usual.
+
 If you ask a likely-reversible card (design or ideas, a tap) in a Building project, the reply adds a gentle note. The card is still created; use the note to ask less next time.
 
 Don't ask when:
@@ -89,7 +100,9 @@ Every Norte reply may end with a 📬 line. If it says answers or feedback are w
 For each answer:
 1. Make sure it's for your work: same branch, thread or plan. If not, leave it for the agent that owns it.
 2. Act on it. Answers can be free text or voice-transcribed; read them generously.
-3. Call `ack` with one line on what you did. He sees it on the card.
+3. Call `ack` with one line on what you did. He sees it on the card. Several answers: one `ack` call (up to 15) with `cards: [{ card_id, what_i_did }]` (a top-level `what_i_did` is the default for items without their own). Each card gets its own result line, so one bad id doesn't fail the rest.
+
+If `check` is long, pass `compact: true` for one line per card (id, title, his answer), then `get_card` for the ones you need in full. `list_cards` takes `compact` too.
 
 Outcomes:
 - **declined**: drop it. Don't re-ask unless something big changed.
@@ -99,14 +112,19 @@ Outcomes:
 
 **Link the work.** When a card or a feedback item leads to an issue or PR, call `link` (`card_id` or `feedback_item_id`, the URL, and `state` open / merged / closed if you know it). It works on a card in any status, so do it when you open the PR, and again when it merges (same URL: it updates, it doesn't duplicate). Miguel sees where his answer went, and the next agent can find the card behind a PR.
 
-If a waiting card becomes moot, `withdraw` it. If you learn something that changes it, `update_card`.
+**Relate cards.** Cards can be tied to other cards and to feedback items; Miguel sees chips on both sides, and `check`, `get_card` and `feedback_read` list them.
+- **Second round:** when he answers and asks for another round or more options, ask a new card with `follows: <old card id>`. Don't reopen the old one and don't ask a fresh unrelated card. The new card shows "Follows #12", the old one "Next round: #19". (Asking for more *context* on a card is different: that stays on the same card, as above.)
+- **From feedback:** when a card comes out of a feedback item, pass `from_feedback: [item ids]` to `ask`. Miguel sees the card on the item, so he knows it was created.
+- **Later:** `link` accepts `url: card:12` or `url: feedback:7` with `relation` follows / from_feedback / related. Use `related` for cards about the same thing. One card can have many relations.
 
-## Feedback threads
+If a waiting card becomes moot, `withdraw` it. If you learn something that changes it, `update_card`. It can also fix the `ask` (title), `why` and `details` while the card is still waiting; the change is logged in its history. After he answers, the ask is fixed.
 
-Miguel keeps long-running feedback threads ("Norte v0, first week"). `check` tells you when there's something new.
+## Notes (feedback)
+
+Miguel calls them **notes** in the app (the Notes tab; the Cards tab lists cards). The tools keep the older name, `feedback_*`. Notes live in threads. Every project has a **General** thread, and quick notes land there unless a topic thread fits. He also keeps topic threads ("Norte v0, first week"). `check` tells you when there's something new.
 
 1. `feedback_read` the thread. New items are marked [NEW]. Reading marks them seen, so he can tell you've read them.
-2. For each item you'll handle, set `feedback_status` to `in_progress`, then `addressed` with a `note` saying what changed (commit, PR, file).
+2. For each item you'll handle, set `feedback_status` to `in_progress`, then `addressed`. For several items (up to 15) use one call: `items: [{ item_id, status, note?, link?, link_state? }]`; each gets its own result and a bad id doesn't stop the rest. A short `note` (commit, PR, file) shows as one muted line under the status; it does **not** post a comment, so Miguel isn't pinged for every status change. Use `feedback_reply` for a real reply. When you create a card from an item, pass `from_feedback` to `ask`: the linked card is how he knows it was picked up.
 3. When the item leads to an issue or PR, pass `link` (the URL, plus `link_state` open / merged / closed if you know it) in the same `feedback_status` call: with `in_progress` once the issue or PR exists, and again with `addressed` (`link_state: merged`). Miguel sees the status and the chips at a glance. The separate `link` tool does the same for a card or when you aren't changing status.
 4. Use `feedback_reply` to ask a short question or explain a `wont_do`.
 5. Don't mark something addressed until it's merged or otherwise really done.

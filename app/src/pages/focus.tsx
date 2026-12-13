@@ -11,9 +11,12 @@ import { Compass, Icon } from "@/components/icons"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
+import { track } from "@/lib/analytics"
 import { useAutoAdvance } from "@/lib/advance"
 import { useCardActions, useCards, useSaveSettings, useSettings } from "@/lib/api"
 import { useFailedIds } from "@/lib/drafts"
+import { ghostOut, playSound } from "@/lib/sounds"
+import { Arrive } from "@/components/feel"
 
 /** One card at a time, from whichever door was chosen. Leave whenever; nothing is tracked. */
 export function FocusPage() {
@@ -37,9 +40,11 @@ export function FocusPage() {
   const settings = useSettings()
   const saveSettings = useSaveSettings()
   const actions = useCardActions()
+  const leaveRef = useRef<HTMLDivElement>(null)
 
   const { data, isLoading } = useCards({
     status: ["waiting"],
+    excludeType: ["task"],
     project,
     kind: kind ? [kind] : undefined,
     effort: effort ? [effort] : undefined,
@@ -91,6 +96,7 @@ export function FocusPage() {
   }
 
   const swipeSkip = () => {
+    track("swipe", { direction: "left" })
     skip()
     const hint = swipeHint()
     if (hint) toast.add({ title: "Skipped. It stays waiting.", description: hint, timeout: 10_000 })
@@ -101,7 +107,9 @@ export function FocusPage() {
     const id = card.id
     const previous = card.deferredUntil && card.deferredUntil > Date.now() ? card.deferredUntil : null
     const tomorrow = snoozeQuick()[0]
-    actions.defer.mutate({ id, until: tomorrow.until })
+    track("swipe", { direction: "right" })
+    actions.defer.mutate({ id, until: tomorrow.until, from: "swipe" })
+    playSound("snooze")
     const hint = swipeHint()
     const t = toast.add({
       title: "Snoozed until tomorrow",
@@ -197,16 +205,21 @@ export function FocusPage() {
         </Empty>
       ) : (
         <>
-          <SwipeCard key={card.id} enabled={settings.data?.swipeGestures ?? true} canSkip={left > 0} onSkip={swipeSkip} onSnooze={swipeSnooze}>
+          <div ref={leaveRef}>
+          <Arrive key={card.id}>
+          <SwipeCard enabled={settings.data?.swipeGestures ?? true} canSkip={left > 0} onSkip={swipeSkip} onSnooze={swipeSnooze}>
             <CardView
               card={card}
               onDone={() => {
+                ghostOut(leaveRef.current)
                 setCleared((n) => n + 1)
                 if (advance.enabled) advance.explain(card.id)
                 else setJustDone(card)
               }}
             />
           </SwipeCard>
+          </Arrive>
+          </div>
           <div className="flex items-center justify-between border-t pt-4 text-sm text-muted-foreground">
             <span>{left === 0 ? "Last one here" : left === 1 ? "One more after this" : left <= 4 ? "A few more after this" : "More after this"}</span>
             {left > 0 && (

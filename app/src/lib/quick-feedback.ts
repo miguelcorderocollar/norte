@@ -2,7 +2,9 @@ import { useCallback, useSyncExternalStore } from "react"
 import { useQueryClient, type QueryClient } from "@tanstack/react-query"
 import type { FeedbackItem, FeedbackThread } from "@shared/model"
 import { toast } from "@/components/ui/toast"
+import { track } from "./analytics"
 import { api } from "./api"
+import { sent } from "./sounds"
 import { transcribeNote, type VoiceNote } from "./voice-note"
 
 export type Placement = { itemId: number; threadId: number; threadTitle: string; projectId: string | null; projectName: string | null; inbox: boolean; pending: boolean }
@@ -40,7 +42,9 @@ function showFiling(qc: QueryClient, body: string) {
     body,
     title: body.split(/\s+/).slice(0, 8).join(" "),
     titleSource: "fallback",
-    links: [],
+    tag: null,
+    tagSource: null,
+    links: [], relations: [], statusNote: null, statusNoteAt: null,
     status: "new",
     filing: true,
     seenByAgentAt: null,
@@ -85,6 +89,7 @@ function quickSend(qc: QueryClient, input: { text: string } | { voice: VoiceNote
       return
     }
     showFiling(qc, body)
+    sent("feedback", "Noted")
     let itemId: number
     try {
       ;({ itemId } = await api<{ itemId: number; threadId: number }>("/feedback/quick", { method: "POST", json: { body, clientId } }))
@@ -117,5 +122,11 @@ function quickSend(qc: QueryClient, input: { text: string } | { voice: VoiceNote
 
 export function useQuickFeedback() {
   const qc = useQueryClient()
-  return useCallback((input: { text: string } | { voice: VoiceNote }) => quickSend(qc, input), [qc])
+  return useCallback(
+    (input: { text: string } | { voice: VoiceNote }) => {
+      track("quick_note", { via: "voice" in input ? "voice" : "text" })
+      quickSend(qc, input)
+    },
+    [qc],
+  )
 }

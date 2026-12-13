@@ -117,6 +117,11 @@ export function describe(cards: Card[]) {
   return blocking ? `${text}. ${blocking === 1 ? "One is" : `${blocking} are`} holding work up.` : `${text}.`
 }
 
+/** "3 tasks for you": the one line the digest gives tasks. */
+export function taskLine(n: number) {
+  return n <= 0 ? "" : n === 1 ? "1 task for you." : `${n} tasks for you.`
+}
+
 function allowedNow(s: Settings, t: number) {
   const { hhmm, weekday } = localParts(t, s.timezone)
   if (s.quietHours && inRange(hhmm, s.quietHours.start, s.quietHours.end)) return false
@@ -126,6 +131,7 @@ function allowedNow(s: Settings, t: number) {
 
 /** Called right after a card is created: "every card" mode, or an interrupt for blocking work. */
 export async function notifyOnAsk(env: Env, card: Card, interruptProject: boolean) {
+  if (card.type === "task" && !card.blocking) return // tasks wait quietly; the digest counts them. A blocking one still interrupts.
   const s = await getSettings(env)
   const t = now()
   const quiet = s.quietHours && inRange(localParts(t, s.timezone).hhmm, s.quietHours.start, s.quietHours.end)
@@ -152,9 +158,11 @@ export async function runScheduler(env: Env, t = now()) {
   const s = await getSettings(env)
   if (s.notifyMode === "off") return { defaulted, sent: null }
   const { date, hhmm, weekday } = localParts(t, s.timezone)
-  const waiting = await listCards(env, { status: ["waiting"], limit: 500 })
+  // Tasks don't count toward urgency; the digest mentions them in one line.
+  const waiting = await listCards(env, { status: ["waiting"], limit: 500, excludeMuted: true, excludeType: ["task"] })
+  const tasks = await listCards(env, { status: ["waiting"], limit: 500, excludeMuted: true, type: ["task"] })
   // Only cards that no notification has mentioned yet trigger a new one.
-  const unnotified = await env.DB.prepare(`SELECT id FROM cards WHERE person = ? AND status = 'waiting' AND notified_at IS NULL`)
+  const unnotified = await env.DB.prepare(`SELECT id FROM cards WHERE person = ? AND status = 'waiting' AND notified_at IS NULL AND project_id NOT IN (SELECT id FROM projects WHERE muted = 1)`)
     .bind(PERSON)
     .all()
   const freshIds = new Set(unnotified.results.map((r) => r.id as number))
@@ -176,14 +184,16 @@ export async function runScheduler(env: Env, t = now()) {
       slot = slot ?? `${date} window ${w.start}`
     }
   }
-  if (!slot || pending.length === 0 || (await slotUsed(env, slot))) return { defaulted, sent: null }
+  // Tasks the digest hasn't mentioned yet count as news too, so a lone task still gets one push.
+  const pendingTasks = tasks.filter((c) => freshIds.has(c.id))
+  if (!slot || (pending.length === 0 && pendingTasks.length === 0) || (await slotUsed(env, slot))) return { defaulted, sent: null }
   const result = await recordAndPush(env, {
     kind: "digest",
     slot,
     title: "Norte",
-    body: describe(waiting),
+    body: [waiting.length ? describe(waiting) : "", taskLine(tasks.length)].filter(Boolean).join(" "),
     url: "/",
-    cardIds: pending.map((c) => c.id),
+    cardIds: [...pending, ...pendingTasks].map((c) => c.id),
   })
   return { defaulted, sent: result }
 }

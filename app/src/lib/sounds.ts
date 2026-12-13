@@ -1,0 +1,125 @@
+// Short sounds and the "Sent" tick, used by the call screen and the app. Web Audio only, so there are no files.
+// Quiet and brief (under 400 ms), played on their own audio context: they never pause or talk over the model.
+import type { Settings } from "@shared/model"
+
+export type SoundKind = "answer" | "more" | "snooze" | "decline" | "note" | "feedback" | "sent"
+
+type Note = { hz: number; at: number; len: number }
+type Sound = { wave: OscillatorType; gain: number; notes: Note[] }
+
+/** One distinct sound per action. `at` and `len` are in seconds. */
+export const SOUNDS: Record<SoundKind, Sound> = {
+  answer: { wave: "sine", gain: 0.06, notes: [{ hz: 659.25, at: 0, len: 0.2 }, { hz: 880, at: 0.09, len: 0.2 }] }, // two rising notes
+  more: { wave: "triangle", gain: 0.05, notes: [{ hz: 523.25, at: 0, len: 0.14 }, { hz: 698.46, at: 0.1, len: 0.2 }, { hz: 659.25, at: 0.2, len: 0.14 }] }, // a lilt, like a question
+  snooze: { wave: "sine", gain: 0.06, notes: [{ hz: 783.99, at: 0, len: 0.2 }, { hz: 587.33, at: 0.1, len: 0.25 }] }, // two falling notes
+  decline: { wave: "triangle", gain: 0.07, notes: [{ hz: 261.63, at: 0, len: 0.22 }] }, // one low note
+  note: { wave: "sine", gain: 0.05, notes: [{ hz: 1174.66, at: 0, len: 0.09 }] }, // a tiny pip
+  feedback: { wave: "sine", gain: 0.06, notes: [{ hz: 783.99, at: 0, len: 0.16 }, { hz: 987.77, at: 0.08, len: 0.16 }, { hz: 1318.51, at: 0.16, len: 0.18 }] }, // three rising notes
+  sent: { wave: "sine", gain: 0.04, notes: [{ hz: 880, at: 0, len: 0.12 }] }, // soft confirmation
+}
+
+/** How long a sound lasts, in ms. */
+export const soundMs = (k: SoundKind) => Math.round(Math.max(...SOUNDS[k].notes.map((n) => (n.at + n.len + 0.02) * 1000)))
+
+/** Which sound each voice tool makes. Reads make none. */
+const TOOL_SOUND: Record<string, SoundKind> = {
+  answer_card: "answer",
+  ask_for_more: "more",
+  snooze_card: "snooze",
+  decline_card: "decline",
+  add_note: "note",
+  add_feedback: "feedback",
+}
+export const soundForTool = (tool: string): SoundKind | undefined => TOOL_SOUND[tool]
+
+// ---- Preferences, set from Settings by <Feel /> so plain code can read them. ----
+let soundsOn = true
+let motionPref: Settings["motion"] = "system"
+export function configureFeel(s: Pick<Settings, "sounds" | "motion">) {
+  soundsOn = s.sounds
+  motionPref = s.motion
+}
+/** Movement or a cross-fade? "Reduced" and an OS reduced-motion setting both mean fade only (never nothing, so it stays visible). */
+export function reducedMotion() {
+  if (motionPref === "reduced") return true
+  if (motionPref === "full") return false
+  return typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches
+}
+
+let ctx: AudioContext | null = null
+
+/** Call from a tap (starting the call): browsers only let sound start after one. */
+export function primeSounds() {
+  try {
+    ctx ??= new AudioContext()
+    if (ctx.state === "suspended") void ctx.resume()
+  } catch {
+    ctx = null
+  }
+}
+
+export function playSound(kind: SoundKind) {
+  if (!soundsOn) return
+  try {
+    primeSounds()
+    if (!ctx) return
+    const { wave, gain: peak, notes } = SOUNDS[kind]
+    const t0 = ctx.currentTime + 0.02
+    for (const n of notes) {
+      const osc = ctx.createOscillator()
+      const gain = ctx.createGain()
+      const t = t0 + n.at
+      osc.type = wave
+      osc.frequency.value = n.hz
+      gain.gain.setValueAtTime(0.0001, t)
+      gain.gain.exponentialRampToValueAtTime(peak, t + 0.015)
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + n.len)
+      osc.connect(gain).connect(ctx.destination)
+      osc.start(t)
+      osc.stop(t + n.len + 0.02)
+    }
+  } catch {
+    /* no sound is fine */
+  }
+}
+
+// ---- The "Sent" tick ----
+let tick: { label: string; n: number } | null = null
+const listeners = new Set<() => void>()
+export const subscribeTick = (cb: () => void) => (listeners.add(cb), () => listeners.delete(cb))
+export const getTick = () => tick
+let tickTimer: ReturnType<typeof setTimeout> | undefined
+
+/** Show the brief tick at the bottom of the screen. */
+export function showTick(label = "Sent") {
+  tick = { label, n: (tick?.n ?? 0) + 1 }
+  listeners.forEach((l) => l())
+  clearTimeout(tickTimer)
+  tickTimer = setTimeout(() => {
+    tick = null
+    listeners.forEach((l) => l())
+  }, 1200)
+}
+
+/** Everything that says "that went": the action's sound and the tick. */
+export function sent(kind: SoundKind, label = "Sent") {
+  playSound(kind)
+  showTick(label)
+}
+
+/**
+ * Fade (or slide) a copy of what was on screen away, so the handled card visibly leaves even though the
+ * real one is already replaced. Call it just before the state changes.
+ */
+export function ghostOut(el: HTMLElement | null) {
+  if (!el || typeof el.animate !== "function") return
+  const r = el.getBoundingClientRect()
+  if (!r.width) return
+  const g = el.cloneNode(true) as HTMLElement
+  Object.assign(g.style, { position: "fixed", left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px`, margin: "0", pointerEvents: "none", zIndex: "40", overflow: "hidden" })
+  g.setAttribute("aria-hidden", "true")
+  g.inert = true
+  document.body.appendChild(g)
+  const move = reducedMotion() ? "none" : "translateX(-28px)"
+  g.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: move }], { duration: 200, easing: "ease-out", fill: "forwards" }).finished.then(() => g.remove(), () => g.remove())
+}

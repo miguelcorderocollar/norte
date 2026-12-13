@@ -5,6 +5,7 @@ import { FEEDBACK_STATUS_LABEL, MARK_CLOSE, MARK_OPEN, STATUS_LABEL, type CardSt
 import { Icon } from "@/components/icons"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { Kbd } from "@/components/ui/kbd"
+import { track } from "@/lib/analytics"
 import { MIN_SEARCH_CHARS, useSearch } from "@/lib/api"
 import { useDebounced } from "@/lib/use-debounced"
 import { ago } from "@/lib/time"
@@ -84,8 +85,8 @@ export function Marked({ text }: { text: string }) {
 function hitPath(h: SearchHit) {
   if (h.kind === "project") return `/projects/${h.id}`
   if (h.kind === "card") return `/cards/${h.id}`
-  if (h.kind === "thread") return `/feedback/${h.threadId}`
-  return `/feedback/${h.threadId}#${h.kind === "item" ? "i" : "c"}${h.id}`
+  if (h.kind === "thread") return `/notes/${h.threadId}`
+  return `/notes/${h.threadId}#${h.kind === "item" ? "i" : "c"}${h.id}`
 }
 
 function statusText(h: SearchHit) {
@@ -126,7 +127,7 @@ function SearchDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (op
         ? ([
             ["Projects", data.projects],
             ["Cards", data.cards],
-            ["Feedback", data.feedback],
+            ["Notes", data.feedback],
           ] as const).filter(([, l]) => l.length)
         : [],
     [typed, data],
@@ -138,6 +139,7 @@ function SearchDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (op
   const choose = useCallback(
     (h: SearchHit) => {
       const term = text.trim()
+      track("search", { hitKind: h.kind, results: hits.length, chars: term.length })
       if (term) {
         const next = [term, ...recent.filter((r) => r.toLowerCase() !== term.toLowerCase())].slice(0, 8)
         saveRecent(next)
@@ -145,7 +147,7 @@ function SearchDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (op
       setOpen(false)
       navigate(hitPath(h))
     },
-    [text, recent, navigate, onOpenChange], // eslint-disable-line react-hooks/exhaustive-deps
+    [text, recent, hits.length, navigate, onOpenChange], // eslint-disable-line react-hooks/exhaustive-deps
   )
 
   let index = -1
@@ -177,7 +179,7 @@ function SearchDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (op
                 choose(hits[at])
               }
             }}
-            placeholder="Search cards, feedback, projects"
+            placeholder="Search cards, notes, projects"
             aria-label="Search"
             enterKeyHint="search"
             autoComplete="off"
@@ -186,13 +188,13 @@ function SearchDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (op
             className="h-14 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground"
           />
           {some ? (
-            <button type="button" aria-label="Clear" onClick={() => setText("")} className="rounded-full p-2 text-muted-foreground hover:bg-muted">
+            <button type="button" aria-label="Clear" onClick={() => setText("")} className="rounded-md p-2 text-muted-foreground hover:bg-muted">
               <Icon icon={Cancel01Icon} size={16} />
             </button>
           ) : (
             <Kbd className="hidden sm:inline-flex">esc</Kbd>
           )}
-          <button type="button" onClick={() => setOpen(false)} className="rounded-full px-2 py-2 text-sm text-muted-foreground sm:hidden">
+          <button type="button" onClick={() => setOpen(false)} className="rounded-md px-2 py-2 text-sm text-muted-foreground sm:hidden">
             Close
           </button>
         </div>
@@ -224,7 +226,7 @@ function SearchDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (op
                 ))}
               </section>
             ) : (
-              <p className="px-3 py-8 text-center text-sm text-muted-foreground">Find a card, a note in a feedback thread, or a project.</p>
+              <p className="px-3 py-8 text-center text-sm text-muted-foreground">Find a card, a note, or a project.</p>
             )
           ) : groups.length ? (
             <div className={cn("flex flex-col gap-2 transition-opacity", !fresh && "opacity-60")}>

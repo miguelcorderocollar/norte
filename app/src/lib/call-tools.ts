@@ -4,6 +4,7 @@
 import type { Card, FeedbackItem, FeedbackThread } from "@shared/model"
 import { VOICE_TOOLS, type VoiceAction, type VoiceToolName } from "@shared/voice"
 import { api } from "./api"
+import { soundForTool, type SoundKind } from "./sounds"
 
 const WRITE = new Set<string>(VOICE_TOOLS.filter((t) => t.write).map((t) => t.name))
 const clip = (s: string | null | undefined, n: number) => (s && s.length > n ? `${s.slice(0, n)}…` : (s ?? null))
@@ -30,7 +31,7 @@ export type ToolContext = {
   /** Something ran. `undo` takes it back, when that is cheap and safe. */
   log: (a: VoiceAction, undo?: () => Promise<unknown>) => void
   /** A short sound on the phone so he knows it landed. */
-  chime: (kind: "done" | "feedback") => void
+  chime: (kind: SoundKind) => void
 }
 
 type Plan = { done: string; cardId?: number; run: () => Promise<{ threadId?: number; itemId?: number; undo?: () => Promise<unknown> } | void> }
@@ -54,7 +55,7 @@ export class CallTools {
     switch (name) {
       case "list_waiting_cards": {
         const limit = Math.min(Number(a.limit) || 5, 10)
-        const q = new URLSearchParams({ status: "waiting", order: "focus", limit: "100" })
+        const q = new URLSearchParams({ status: "waiting", order: "focus", limit: "100", calls: "1", excludeType: "task" })
         if (a.text) q.set("q", String(a.text))
         let cards = await api<Card[]>(`/cards?${q}`)
         const project = a.project ? String(a.project).toLowerCase() : ""
@@ -196,7 +197,7 @@ export class CallTools {
     }
   }
 
-  /** The thread feedback goes into: the one named, else the most recent open thread of the project. Never creates one. */
+  /** The thread feedback goes into: the one named, else the project's General thread. Never creates one. */
   private async feedbackThread(threadId: number, project: string): Promise<FeedbackThread> {
     const threads = await api<FeedbackThread[]>("/feedback")
     if (threadId) {
@@ -207,7 +208,8 @@ export class CallTools {
     }
     const p = project.trim().toLowerCase()
     const open = threads.filter((t) => t.status === "open").sort((x, y) => y.updatedAt - x.updatedAt)
-    const found = p ? open.find((t) => t.projectId?.toLowerCase() === p) ?? open.find((t) => t.projectName?.toLowerCase().includes(p)) : open[0]
+    const inProject = (t: FeedbackThread) => (t.projectId?.toLowerCase() === p ? 0 : t.projectName?.toLowerCase().includes(p) ? 1 : 2)
+    const found = p ? open.filter((t) => inProject(t) < 2).sort((x, y) => inProject(x) - inProject(y) || Number(y.isGeneral) - Number(x.isGeneral))[0] : open[0]
     if (!found) throw new Error(p ? `There is no open feedback thread for ${project}. Tell Miguel that, and don't make one.` : "There is no open feedback thread. Tell Miguel that, and don't make one.")
     return found
   }
@@ -216,7 +218,8 @@ export class CallTools {
     const plan = await this.plan(name, a)
     const out = (await plan.run()) ?? {}
     this.ctx.log({ tool: name, cardId: plan.cardId, threadId: out.threadId, itemId: out.itemId, text: plan.done, at: Date.now() }, out.undo)
-    this.ctx.chime(name === "add_feedback" ? "feedback" : "done")
+    const sound = soundForTool(name)
+    if (sound) this.ctx.chime(sound)
     this.ctx.changed()
     return { status: "done", result: plan.done, next: "Say at most a few words about it, then carry on. Don't mention tools or steps." }
   }

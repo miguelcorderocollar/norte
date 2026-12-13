@@ -36,6 +36,8 @@ await png(tile(112, 0.2), 192, "icon-192.png")
 await png(tile(0, 0.2), 512, "icon-maskable-512.png")
 await png(tile(0, 0.2), 192, "icon-maskable-192.png")
 await png(tile(0, 0.17), 180, "apple-touch-icon.png")
+// Push notification badge: Android shows only the shape, so it is white on clear.
+await png(bare("#FFFFFF"), 96, "badge-96.png")
 const f32 = await png(bare(SEA), 32, "favicon-32.png")
 const f16 = await png(bare(SEA), 16, "favicon-16.png")
 const f48 = await png(bare(SEA), 48, "favicon-48.png")

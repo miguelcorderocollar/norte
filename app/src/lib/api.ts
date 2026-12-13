@@ -1,8 +1,9 @@
 import { useRef } from "react"
-import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient, type QueryKey, type UseMutationResult } from "@tanstack/react-query"
-import type { Answer, Card, CardEvent, FeedbackItem, FeedbackStatus, FeedbackThread, HomeSummary, Priority, Project, ProjectAccent, ProjectIcon, ProjectStage, SearchResults, SearchType, Settings } from "@shared/model"
+import { keepPreviousData, onlineManager, useMutation, useQuery, useQueryClient, type QueryClient, type QueryKey, type UseMutationResult } from "@tanstack/react-query"
+import type { Answer, Card, CardEvent, FeedbackItem, FeedbackStatus, FeedbackThread, HomeSummary, NoteTag, Priority, Project, ProjectAccent, ProjectIcon, ProjectStage, SearchResults, SearchType, Settings } from "@shared/model"
 import { useNavigate } from "react-router"
 import { toast } from "@/components/ui/toast"
+import { track, type EventName, type Props } from "./analytics"
 import { clearDraft, setDraft, type Draft } from "./drafts"
 import { transcribeNote, VoiceFailed, type VoiceNote } from "./voice-note"
 import type { VoiceCall, VoiceUsageToday } from "@shared/voice"
@@ -47,6 +48,9 @@ export type CardQuery = {
   project?: string
   kind?: string[]
   effort?: string[]
+  /** Only these card types, or everything but these (Focus leaves tasks out). */
+  type?: string[]
+  excludeType?: string[]
   q?: string
   order?: "focus" | "recent" | "random"
   blocking?: boolean
@@ -61,6 +65,8 @@ export function qs(q: CardQuery) {
   if (q.project) p.set("project", q.project)
   if (q.kind?.length) p.set("kind", q.kind.join(","))
   if (q.effort?.length) p.set("effort", q.effort.join(","))
+  if (q.type?.length) p.set("type", q.type.join(","))
+  if (q.excludeType?.length) p.set("excludeType", q.excludeType.join(","))
   if (q.q) p.set("q", q.q)
   if (q.order) p.set("order", q.order)
   if (q.blocking) p.set("blocking", "1")
@@ -93,6 +99,12 @@ export const useProjects = () =>
   useQuery({
     queryKey: ["projects"],
     queryFn: () => api<Project[]>("/projects"),
+  })
+/** Active and archived projects, for the Projects page. */
+export const useAllProjects = () =>
+  useQuery({
+    queryKey: ["projects", "all"],
+    queryFn: () => api<Project[]>("/projects?archived=1"),
   })
 export const useProject = (id: string) =>
   useQuery({
@@ -147,10 +159,15 @@ export const useVoiceCalls = (limit = 20) => useQuery({ queryKey: ["voice", "cal
 //   onSettled - refetch, so the server stays the source of truth
 // https://tanstack.com/query/v5/docs/framework/react/guides/optimistic-updates
 
+/** Variables of actions tapped while offline: they are sent as replays, so the server can refuse them if the card was decided meanwhile. */
+const queuedOffline = new WeakSet<object>()
+
 type Snapshot = [QueryKey, unknown][]
 type Undo = (qc: QueryClient) => void
 
 type OptimisticOptions<V, R> = {
+  /** Set for actions that survive a reload while offline (see lib/offline.ts). */
+  mutationKey?: QueryKey
   mutationFn: (v: V) => Promise<R>
   /** Query-key prefixes this action changes. Without `apply` returning its own undo, they are snapshotted and restored on failure. */
   touches: QueryKey[] | ((v: V) => QueryKey[])
@@ -177,6 +194,8 @@ export function useOptimistic<V, R = unknown>(o: OptimisticOptions<V, R>) {
   // Variables after a voice note's transcript was filled in, so failure handlers see the real text, not the placeholder.
   const filled = useRef(new WeakMap<object, V>()).current
   const m: UseMutationResult<R, Error, V, { undo: Undo }> = useMutation<R, Error, V, { undo: Undo }>({
+    mutationKey: o.mutationKey,
+    scope: o.mutationKey ? { id: "card-actions" } : undefined,
     mutationFn: async (v) => {
       const voice = (v as { voice?: VoiceNote }).voice
       if (!voice || !o.fill) return o.mutationFn(v)
@@ -191,6 +210,7 @@ export function useOptimistic<V, R = unknown>(o: OptimisticOptions<V, R>) {
       return o.mutationFn(f)
     },
     onMutate: async (v) => {
+      if (o.mutationKey && !onlineManager.isOnline()) queuedOffline.add(v as object)
       const touches = keysOf(o.touches, v)
       await Promise.all(touches.map((queryKey) => qc.cancelQueries({ queryKey })))
       const snapshot: Snapshot = touches.flatMap((queryKey) => qc.getQueriesData({ queryKey }))
@@ -244,6 +264,8 @@ const cardKeys = (id: number): QueryKey[] => [["cards"], ["card", id], ["home"],
 function belongs(card: Card, q: CardQuery) {
   if (q.status?.length && !q.status.includes(card.status)) return false
   if (q.priority?.length && !q.priority.includes(card.priority)) return false
+  if (q.type?.length && !q.type.includes(card.type)) return false
+  if (q.excludeType?.includes(card.type)) return false
   if (!q.deferred && card.deferredUntil && card.deferredUntil > Date.now()) return false
   return true
 }
@@ -296,7 +318,13 @@ function patchCard(qc: QueryClient, id: number, fn: (c: Card) => Card, event?: {
   if (before && after) {
     const was = before.status === "waiting" && !(before.deferredUntil && before.deferredUntil > Date.now())
     const is = after.status === "waiting" && !(after.deferredUntil && after.deferredUntil > Date.now())
-    if (was && !is) {
+    if (was && !is && before.type === "task") {
+      const b = before.blocking ? 1 : 0
+      qc.setQueryData<HomeSummary>(
+        ["home"],
+        (h) => h && { ...h, tasks: Math.max(0, h.tasks - 1), blocking: Math.max(0, h.blocking - b), blockingTasks: Math.max(0, h.blockingTasks - b) },
+      )
+    } else if (was && !is) {
       const c = before
       qc.setQueryData<HomeSummary>(
         ["home"],
@@ -332,6 +360,22 @@ function patchCard(qc: QueryClient, id: number, fn: (c: Card) => Card, event?: {
   }
 }
 
+const CARD_EVENTS: Record<string, EventName> = { answer: "card_answer", decline: "card_decline", defer: "card_snooze", "more-info": "card_more_info", priority: "card_priority", note: "card_note" }
+
+/** A replayed action says so: the server answers 409 if the card was decided in the meantime. */
+export const withReplay = (body: unknown, replay: boolean) => (replay && body && typeof body === "object" ? { ...body, replay: true } : body)
+
+/** What each card action sends. Shared with the offline queue, which replays them after a reload. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const CARD_BODIES: Record<string, (v: any) => unknown> = {
+  answer: (v) => v.answer,
+  decline: (v) => ({ reason: v.reason }),
+  defer: (v) => ({ until: v.until }),
+  "more-info": (v) => ({ question: v.question, via: v.via }),
+  priority: (v) => ({ priority: v.priority }),
+  note: (v) => ({ body: v.body }),
+}
+
 const startedAt = new WeakMap<object, number>()
 const succeededAt = new Map<number, number>()
 
@@ -342,16 +386,19 @@ function useCardMutation<V extends { id: number }>(
   patch: (c: Card, v: V) => Card,
   event?: (v: V) => { type: string; body: string | null },
   draft?: (v: V) => Draft | undefined,
-  fill?: (v: V, text: string) => V
+  fill?: (v: V, text: string) => V,
+  props?: (v: V) => Props
 ) {
   const navigate = useNavigate()
   return useOptimistic<V, Card>({
     failTitle,
+    mutationKey: ["card", path],
     touches: (v) => cardKeys(v.id),
     fill,
-    mutationFn: (v) => api<Card>(`/cards/${v.id}/${path}`, { method: "POST", json: body(v) }),
+    mutationFn: (v) => api<Card>(`/cards/${v.id}/${path}`, { method: "POST", json: withReplay(body(v), queuedOffline.has(v)) }),
     apply: (qc, v) => {
       startedAt.set(v, Date.now())
+      track(CARD_EVENTS[path], { cardId: v.id, ...props?.(v) })
       return patchCard(qc, v.id, (c) => patch(c, v), event?.(v))
     },
     // A success clears the card's draft, wherever it was sent from, so a stale one never refills the box.
@@ -373,7 +420,7 @@ export function useCardActions() {
     answer: useCardMutation<{ id: number; answer: Answer; voice?: VoiceNote }>(
       "Your answer didn't go through",
       "answer",
-      (v) => v.answer,
+      CARD_BODIES["answer"],
       (c, v) => ({
         ...c,
         status: "answered",
@@ -387,12 +434,13 @@ export function useCardActions() {
         body: [v.answer.choice && `Chose: ${v.answer.choice}`, v.answer.text].filter(Boolean).join("\n"),
       }),
       (v) => ({ mode: "reply", picked: v.answer.choice ?? null, text: v.answer.via === "tap" ? undefined : v.answer.text }),
-      (v, text) => ({ ...v, answer: { ...v.answer, text } })
+      (v, text) => ({ ...v, answer: { ...v.answer, text } }),
+      (v) => ({ via: v.answer.via })
     ),
     decline: useCardMutation<{ id: number; reason?: string }>(
       "Couldn't decline it",
       "decline",
-      (v) => ({ reason: v.reason }),
+      CARD_BODIES["decline"],
       (c, v) => ({
         ...c,
         status: "declined",
@@ -400,13 +448,20 @@ export function useCardActions() {
         answeredAt: Date.now(),
         deferredUntil: null,
       }),
-      (v) => ({ type: "declined", body: v.reason?.trim() || null })
+      (v) => ({ type: "declined", body: v.reason?.trim() || null }),
+      undefined,
+      undefined,
+      (v) => ({ hasReason: !!v.reason?.trim() })
     ),
-    defer: useCardMutation<{ id: number; until: number | null }>(
+    defer: useCardMutation<{ id: number; until: number | null; from?: "card" | "swipe" | "list" }>(
       "Couldn't snooze it",
       "defer",
-      (v) => ({ until: v.until }),
-      (c, v) => ({ ...c, deferredUntil: v.until })
+      CARD_BODIES["defer"],
+      (c, v) => ({ ...c, deferredUntil: v.until }),
+      undefined,
+      undefined,
+      undefined,
+      (v) => ({ from: v.from, cleared: v.until === null })
     ),
     moreInfo: useCardMutation<{
       id: number
@@ -416,7 +471,7 @@ export function useCardActions() {
     }>(
       "Couldn't ask for more",
       "more-info",
-      (v) => ({ question: v.question, via: v.via }),
+      CARD_BODIES["more-info"],
       (c, v) => ({
         ...c,
         status: "needs_info",
@@ -425,19 +480,20 @@ export function useCardActions() {
       }),
       (v) => ({ type: "more_info_requested", body: v.question.trim() }),
       (v) => ({ mode: "ask", text: v.question }),
-      (v, text) => ({ ...v, question: text })
+      (v, text) => ({ ...v, question: text }),
+      (v) => ({ via: v.via })
     ),
     priority: useCardMutation<{ id: number; priority: Priority }>(
       "Couldn't change the priority",
       "priority",
-      (v) => ({ priority: v.priority }),
+      CARD_BODIES["priority"],
       (c, v) => ({ ...c, priority: v.priority }),
       (v) => ({ type: "priority", body: `→ ${v.priority}` })
     ),
     note: useCardMutation<{ id: number; body: string; voice?: VoiceNote }>(
       "Your note didn't go through",
       "note",
-      (v) => ({ body: v.body }),
+      CARD_BODIES["note"],
       (c) => c,
       (v) => ({ type: "note", body: v.body }),
       (v) => ({ mode: "note", text: v.body }),
@@ -471,6 +527,7 @@ export function useFeedbackActions() {
           description: v.description ?? null,
           status: "open",
           isInbox: false,
+          isGeneral: false,
           createdAt: t,
           updatedAt: t,
           itemCount: 0,
@@ -509,6 +566,7 @@ export function useFeedbackActions() {
           json: { body: v.body },
         }),
       apply: (qc, v) => {
+        track("feedback_added", { threadId: v.threadId, via: v.voice ? "voice" : "text" })
         const t = Date.now()
         const item: FeedbackItem = {
           id: nextTempId(),
@@ -518,7 +576,12 @@ export function useFeedbackActions() {
           body: v.body.trim(),
           title: v.body.trim().split(/\s+/).slice(0, 8).join(" "),
           titleSource: "fallback",
+          tag: null,
+          tagSource: null,
           links: [],
+          relations: [],
+          statusNote: null,
+          statusNoteAt: null,
           status: "new",
           filing: false,
           seenByAgentAt: null,
@@ -556,6 +619,7 @@ export function useFeedbackActions() {
       id: number
       body?: string
       title?: string
+      tag?: NoteTag | null
       status?: FeedbackStatus
       note?: string
     }>({
@@ -568,6 +632,7 @@ export function useFeedbackActions() {
           ...(v.body && { body: v.body }),
           ...(v.title?.trim() && { title: v.title.trim(), titleSource: "manual" as const }),
           ...(v.status && { status: v.status }),
+          ...(v.tag !== undefined && { tag: v.tag, tagSource: v.tag ? ("manual" as const) : null }),
         }))
       },
     }),
@@ -629,6 +694,7 @@ export function useSaveSettings() {
     touches: [["settings"]],
     mutationFn: (patch) => api<Settings>("/settings", { method: "PATCH", json: patch }),
     apply: (qc, patch) => {
+      track("settings_changed", { keys: Object.keys(patch).join(",") })
       const old = qc.getQueryData<Settings>(["settings"])
       qc.setQueryData<Settings>(["settings"], (s) => s && { ...s, ...patch })
       // Undo only the keys this change touched.
@@ -646,6 +712,15 @@ export function useSaveProject() {
       icon?: ProjectIcon | null
       accent?: ProjectAccent | null
       guidelines?: string | null
+      allowMerge?: boolean
+      allowDeploy?: boolean
+      allowProdData?: boolean
+      allowSpend?: boolean
+      spendCapUsd?: number | null
+      muted?: boolean
+      inCalls?: boolean
+      defaultWaitDays?: number | null
+      archived?: boolean
       name?: string
       description?: string | null
       repoUrl?: string | null
@@ -656,14 +731,16 @@ export function useSaveProject() {
     touches: [["project"], ["projects"]],
     mutationFn: (v) => api<Project>(`/projects/${v.id}`, { method: "PATCH", json: v }),
     apply: (qc, v) => {
-      const { id, ...patch } = v
+      const { id, archived, ...patch } = v
       const merge = (p: Project) =>
         ({
           ...p,
           ...Object.fromEntries(Object.entries(patch).filter(([, x]) => x !== undefined)),
+          ...(archived === undefined ? {} : { archivedAt: archived ? Date.now() : null }),
         }) as Project
       qc.setQueryData<Project>(["project", id], (p) => p && merge(p))
-      qc.setQueryData<Project[]>(["projects"], (l) => l?.map((p) => (p.id === id ? merge(p) : p)))
+      qc.setQueryData<Project[]>(["projects"], (l) => l?.map((p) => (p.id === id ? merge(p) : p)).filter((p) => !p.archivedAt))
+      qc.setQueryData<Project[]>(["projects", "all"], (l) => l?.map((p) => (p.id === id ? merge(p) : p)))
     },
     refresh: [["project"], ["projects"]],
   })

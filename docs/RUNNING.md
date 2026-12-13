@@ -69,6 +69,42 @@ Open that URL on the Android phone in Chrome, then **Add to Home screen**, then 
 
 The `cf` CLI and `cloudflare.config.ts` are new (late 2026) and replace `wrangler.jsonc`. If a step above has drifted, `npx cf --help` is the source of truth.
 
+## Usage analytics (PostHog)
+
+Norte can count which features get used, with PostHog (EU cloud, `eu.i.posthog.com`). It is **off until a key is set**: with no key the build never loads PostHog and sends nothing.
+
+- **The key:** the PostHog project's API key (starts `phc_`; it's public by design, not a secret). It is a build-time variable, so set it where the production build runs: `cd app && VITE_POSTHOG_KEY=phc_... npm run deploy`, or put the line `VITE_POSTHOG_KEY=phc_...` in `app/.env.production.local` (git-ignored). Optional: `VITE_POSTHOG_HOST` to change the host.
+- **Locally** it stays off unless you put the same variable in `app/.env.local`.
+- **Dashboards:** https://eu.posthog.com, project "Norte" (Miguel creates it). Events are `page_view`, `card_answer`, `card_more_info`, `card_snooze` (with `from`: card, swipe or list), `card_decline`, `card_note`, `card_priority`, `swipe`, `quick_note`, `feedback_added`, `search`, `call_start`, `call_end`, `call_action` and `settings_changed`.
+- **Privacy:** properties are ids, kinds and counts only. No card or note text, emails or names. Anonymous (no person profiles, no identify), autocapture and session recording are off.
+- **Off switch:** Settings → Usage analytics. It is stored on the device (localStorage `norte.analytics`), and when off nothing loads or is sent.
+- **Code:** everything goes through `track(event, props)` in `app/src/lib/analytics.ts`. `posthog-js` is a dynamic import, so the main chunk doesn't carry it.
+
+## Connecting Claude.ai, ChatGPT and other remote MCP clients (OAuth, #85)
+
+Bearer keys (Settings → Agents) still work for CLI agents. Web apps that can't send a header sign in with OAuth instead.
+
+**Connect:** in the app, add a custom connector with `https://<your-worker>/mcp` (no key). The app discovers the rest, registers itself, and opens Norte's sign-in (the same GitHub or magic-link sign-in, so `ALLOWED_GITHUB` and `ALLOWED_EMAILS` still decide who gets in). Then a consent screen asks which of three scopes to grant:
+
+| Scope | Tools |
+|---|---|
+| `read` | `check`, `get_card`, `list_cards`, `search`, `decisions`, `projects` |
+| `write` | `ask`, `ack`, `link`, `update_card`, `add_context`, `withdraw`, `set_project` |
+| `feedback` | `feedback_threads`, `feedback_read`, `feedback_reply`, `feedback_status` |
+
+A tool without its scope answers with an error that names the scope. Feedback stays behind `feedback` everywhere: without it, `check`, the 📬 footer, `search` and a card's relations show none, and `link` and `ask` refuse feedback items. The map is `TOOL_SCOPE` in `app/shared/model.ts`; a new tool can't register without an entry.
+
+**Disconnect:** Settings → Connected apps → Revoke. It deletes the app's consent and tokens, and `/mcp` checks the consent on every call, so the app stops at once, not when its access token (1 hour) expires. Each call also uses only the scopes in both the token and the current consent, so reconnecting with fewer scopes narrows tokens issued before. Without `read`, write tools confirm with the card number and don't print the card. Last used is written at most once a minute.
+
+**How it works:** Better Auth's `mcp` plugin (`@better-auth/mcp`, on `@better-auth/oauth-provider` and the `jwt` plugin) in `worker/auth.ts`. OAuth 2.1 with PKCE (S256 only) and open dynamic client registration; tokens are ES256 JWTs bound to `<origin>/mcp`, refresh tokens last 90 days and the app always gets `offline_access` so it doesn't sign in hourly. Discovery: `/.well-known/oauth-protected-resource/mcp` and `/.well-known/oauth-authorization-server/api/auth` (both reach the Worker first: `runWorkerFirst` in `cloudflare.config.ts`). The signing keys live in D1 (`jwks`), encrypted with `BETTER_AUTH_SECRET`, so there's no new secret. Tables are in `migrations/0019_mcp_oauth.sql`. Registration is open because that's how these apps connect; a registered app can do nothing until the signed-in person approves it, and the scheduler deletes clients nobody approved after a day (never one that was approved and later revoked). To keep a script from spending the free plan's daily D1 writes, registration answers 429 once 200 unapproved clients registered in the last 24 hours (`MAX_UNAPPROVED_CLIENTS` in `worker/connections.ts`); an isolate that saw it full refuses for 15 minutes without asking D1 again. If Claude.ai ever can't connect with a 429, that cap is why: it clears as the sweep removes day-old clients. A client name over 200 characters is refused, and names are cut to 60 on screen. Better Auth is built once per isolate (the signing keys are cached with it), so a token check doesn't read D1 for keys.
+
+**Things to know:**
+- Removing someone from `ALLOWED_GITHUB` or `ALLOWED_EMAILS` stops new sign-ins but **doesn't cut OAuth connections that already exist**. Revoke them in Settings → Connected apps (or delete the person's `oauthConsent` rows).
+- Changing `BETTER_AUTH_SECRET` makes the stored signing keys unreadable. Delete the rows in the `jwks` table (`DELETE FROM jwks`) and Better Auth makes a new key on the next token; apps then sign in again. The same secret change also signs everyone out.
+- Clickjacking: `app/public/_headers` sets `X-Frame-Options: DENY` and `frame-ancestors 'none'` on every page Workers Assets serves. The dev server doesn't apply it; after a deploy, `curl -sI https://<worker>/oauth/consent` should show both.
+
+**Check it locally:** with `DEV_MODE=false` and `ALLOWED_EMAILS=tester@example.com` in `.dev.vars`, run `npm run dev -- --port 5199 > dev.log 2>&1 &`, then `node scripts/mcp-oauth-check.mjs http://localhost:5199 dev.log tester@example.com`. It walks discovery, registration, sign-in, PKCE authorize, consent, token, a tool call, refresh, revoke and a bearer key, and a reconnect with fewer scopes (26 checks).
+
 ## Backups and the search index
 
 Search uses an FTS5 virtual table (`search_index`, migration `0006_search.sql`). D1 can't export a database that has virtual tables (https://developers.cloudflare.com/d1/best-practices/import-export-data/). To export: drop the index and its triggers first, export, then recreate them by re-running the SQL in `0006_search.sql` (it also refills the index from the data). The index holds nothing that isn't in the other tables. Migrations that rebuild a table with search triggers on it must recreate those triggers.
@@ -104,3 +140,5 @@ When it exits 2, the coordinator makes a Norte card for Miguel (`only_you`) with
 | `scripts/install-agent-setup.sh` | Connects a machine's agents to Norte. |
 
 **Feedback titles (#20):** each feedback note gets a short title from `TITLE_MODEL` (`app/worker/titles.ts`) through OpenRouter, in the background; the first words show until it arrives. Without `OPENROUTER_API_KEY` the first words stay. To title notes that have none, run `curl -X POST "localhost:5173/api/dev/backfill-titles?limit=10"` and repeat with `&after=<next>` until `next` is null. The route is dev only. For production it needs `TITLE_BACKFILL=true` set on purpose (Miguel's yes), then unset again.
+
+**Note tags (#107):** each of Miguel's notes gets one tag (bug, idea, ui, task, question) from Jev (`typesafe/jev-1.14`, `app/worker/tags.ts`) on OpenRouter's alpha decisions API, in the background. It uses the same `OPENROUTER_API_KEY` as titles (no separate key). Below 0.6 probability the note stays untagged, and a tag Miguel sets (or clears) is never overwritten. To tag old notes: `curl -X POST "localhost:5173/api/dev/backfill-tags?limit=10"`, repeat with `&after=<next>` until `next` is null. Same gate as the title backfill (`TITLE_BACKFILL=true` in production, on purpose, then unset).

@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react"
 import { useLocation } from "react-router"
-import { KeyboardIcon, Mic01Icon, SentIcon } from "@hugeicons/core-free-icons"
+import { Edit02Icon, Mic01Icon, SentIcon } from "@hugeicons/core-free-icons"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { toast } from "@/components/ui/toast"
@@ -13,7 +13,7 @@ import { VoiceInput } from "./voice-input"
 
 /**
  * One button on every screen. Tap: it starts recording at once. Tap Send: the note is filed and an AI picks
- * the project. The keyboard button is for when you'd rather type.
+ * the project. Next to it, a keyboard button (and "Type instead" while recording) opens a typed note, filed the same way.
  */
 export function QuickFeedback({ aboveTabBar }: { aboveTabBar: boolean }) {
   const send = useQuickFeedback()
@@ -35,40 +35,49 @@ export function QuickFeedback({ aboveTabBar }: { aboveTabBar: boolean }) {
         )}
       >
         {recording ? (
-          <div className="pointer-events-auto flex w-full max-w-sm items-center gap-1 rounded-full border bg-popover p-1.5 pl-4 text-popover-foreground shadow-lg">
+          <div className="pointer-events-auto flex w-full max-w-sm items-center gap-1 rounded-xl border bg-popover p-1.5 pl-4 text-popover-foreground shadow-md">
             <span className="size-2.5 shrink-0 animate-pulse rounded-full bg-destructive" aria-hidden />
             <span className="text-sm font-medium tabular-nums">
               {Math.floor(voice.seconds / 60)}:{String(voice.seconds % 60).padStart(2, "0")}
             </span>
-            <button type="button" onClick={voice.cancel} className="ml-2 rounded-full px-2 py-1.5 text-sm text-muted-foreground active:bg-muted">
+            <button type="button" onClick={voice.cancel} className="ml-2 rounded-md px-2 py-1.5 text-sm text-muted-foreground active:bg-muted">
               Cancel
             </button>
             <Button
               variant="ghost"
-              size="icon"
-              className="ml-auto rounded-full"
-              aria-label="Type it instead"
+              className="ml-auto"
               onClick={() => {
                 voice.cancel()
                 setTyping(true)
               }}
             >
-              <Icon icon={KeyboardIcon} size={20} />
+              <Icon icon={Edit02Icon} data-icon="inline-start" />
+              Type instead
             </Button>
-            <Button className="rounded-full bg-brand text-brand-foreground hover:bg-brand/90" onClick={voice.stopAndSend} aria-label="Send feedback: stop recording and file it">
+            <Button onClick={voice.stopAndSend} aria-label="Send note: stop recording and file it">
               <Icon icon={SentIcon} data-icon="inline-start" />
               Send
             </Button>
           </div>
         ) : (
+          <div className="pointer-events-auto flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setTyping(true)}
+            aria-label="Add a note: type it"
+            className="flex size-12 items-center justify-center rounded-xl border bg-card text-muted-foreground shadow-md transition-transform outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 active:scale-95"
+          >
+            <Icon icon={Edit02Icon} size={22} />
+          </button>
           <button
             type="button"
             onClick={voice.start}
-            aria-label="Give feedback: record a voice note"
-            className="pointer-events-auto flex size-12 items-center justify-center rounded-full bg-brand text-brand-foreground shadow-lg transition-transform outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 active:scale-95"
+            aria-label="Add a note: record a voice note"
+            className="flex size-12 items-center justify-center rounded-xl border bg-card text-foreground shadow-md transition-transform outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 active:scale-95"
           >
             <Icon icon={Mic01Icon} size={22} />
           </button>
+          </div>
         )}
       </div>
 
@@ -83,7 +92,7 @@ export function TypedNoteDialog({
   onOpenChange,
   onSend,
   initialText,
-  title = "Feedback",
+  title = "Note",
   description = "Norte files it in the right project. You can move it after.",
   placeholder = "What did you notice, like or want changed?",
   children,
