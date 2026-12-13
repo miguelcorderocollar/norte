@@ -71,7 +71,7 @@ export function AppShell() {
             <Icon icon={Search01Icon} size={22} />
           </button>
         </div>
-        <main className={cn("mx-auto w-full max-w-2xl flex-1 px-5 pt-3 md:px-8 md:pt-8", focus ? "pb-24 md:pb-12" : "pb-36 md:pb-12")}>
+        <main className={cn("mx-auto w-full max-w-2xl flex-1 px-5 pt-3 md:px-8 md:pt-8", focus ? "pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-12" : "pb-[calc(9rem+env(safe-area-inset-bottom))] md:pb-12")}>
           <Outlet />
         </main>
       </div>
