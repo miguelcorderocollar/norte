@@ -6,7 +6,7 @@ vi.mock("./api", () => ({ api: (...a: unknown[]) => api(...a) }))
 const { CallTools } = await import("./call-tools")
 
 const thread = (id: number, o: Record<string, unknown> = {}) => ({ id, projectId: "norte", projectName: "Norte", title: `T${id}`, status: "open", updatedAt: id, ...o })
-const card = { id: 7, ask: "Ship it?", choices: [], projectId: "norte", projectName: "Norte" }
+const card = { id: 7, status: "waiting", ask: "Ship it?", choices: [], projectId: "norte", projectName: "Norte" }
 
 function setup() {
   const log: [VoiceAction, (() => Promise<unknown>) | undefined][] = []
@@ -58,6 +58,26 @@ describe("voice tools run on the first call", () => {
   })
 })
 
+describe("cards that are no longer open", () => {
+  it.each([
+    ["answer_card", { id: 7, text: "yes" }, "answered"],
+    ["decline_card", { id: 7 }, "answered"],
+    ["ask_for_more", { id: 7, question: "why?" }, "picked_up"],
+  ])("%s refuses and changes nothing", async (tool, args, status) => {
+    api.mockImplementation(async () => ({ card: { ...card, status } }))
+    const { tools, log, chimes } = setup()
+    const out = await tools.run(tool, args)
+    expect(out).toEqual({ status: "error", error: `That card is already ${status.replace("_", " ")}.` })
+    expect(api).toHaveBeenCalledTimes(1)
+    expect(log).toEqual([])
+    expect(chimes).toEqual([])
+  })
+  it("still answers a card that needs info", async () => {
+    api.mockImplementation(async () => ({ card: { ...card, status: "needs_info" } }))
+    expect((await setup().tools.run("answer_card", { id: 7, text: "yes" })).status).toBe("done")
+  })
+})
+
 describe("add_feedback", () => {
   const threads = [thread(1, { updatedAt: 10 }), thread(2, { updatedAt: 30 }), thread(3, { updatedAt: 99, status: "closed" }), thread(4, { projectId: "cards", projectName: "Cards", updatedAt: 20 })]
   const mock = () =>
@@ -92,6 +112,12 @@ describe("add_feedback", () => {
     const { tools } = setup()
     await tools.run("add_feedback", { body: "x", project: "cards" })
     expect(api).toHaveBeenCalledWith("/feedback/4/items", expect.anything())
+  })
+
+  it("refuses a closed thread named by id", async () => {
+    mock()
+    const out = await setup().tools.run("add_feedback", { body: "x", thread_id: 3 })
+    expect(out).toEqual({ status: "error", error: "That feedback thread is closed." })
   })
 
   it("says so when the project has no open thread", async () => {

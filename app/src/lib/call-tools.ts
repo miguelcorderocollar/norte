@@ -106,6 +106,7 @@ export class CallTools {
     switch (name) {
       case "answer_card": {
         const c = await card()
+        if (c.status !== "waiting" && c.status !== "needs_info") throw new Error(`That card is already ${c.status.replace("_", " ")}.`)
         const choice = a.choice ? String(a.choice).trim() : undefined
         const text = a.text ? String(a.text).trim() : undefined
         if (!choice && !text) throw new Error("Say which choice or what text to answer with.")
@@ -122,6 +123,7 @@ export class CallTools {
       }
       case "ask_for_more": {
         const c = await card()
+        if (c.status !== "waiting" && c.status !== "needs_info") throw new Error(`That card is already ${c.status.replace("_", " ")}.`)
         const question = String(a.question ?? "").trim()
         if (!question) throw new Error("What should the question be?")
         return {
@@ -147,11 +149,12 @@ export class CallTools {
       }
       case "decline_card": {
         const c = await card()
+        if (c.status !== "waiting") throw new Error(`That card is already ${c.status.replace("_", " ")}.`)
         const reason = a.reason ? String(a.reason).trim() : undefined
         return {
           done: `Declined "${clip(c.ask, 80)}"${reason ? `: ${reason}` : ""}`,
           cardId: id,
-          run: async () => void (await api(`/cards/${id}/decline`, { method: "POST", json: { reason } })),
+          run: async () => void (await api(`/cards/${id}/decline`, { method: "POST", json: { reason, via: "call" } })),
         }
       }
       case "add_note": {
@@ -190,6 +193,7 @@ export class CallTools {
     if (threadId) {
       const t = threads.find((x) => x.id === threadId)
       if (!t) throw new Error("There is no such feedback thread.")
+      if (t.status !== "open") throw new Error("That feedback thread is closed.")
       return t
     }
     const p = project.trim().toLowerCase()

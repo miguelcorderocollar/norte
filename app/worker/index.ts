@@ -46,6 +46,9 @@ import { createToken, getSettings, listTokens, revokeToken, saveSettings, verify
 import { transcribe } from "./transcribe"
 import { createVoiceSession, endVoiceCall, listVoiceCalls, recordVoiceAction, removeVoiceAction, voiceUsage } from "./voice"
 
+/** What the voice agent can say when a card isn't open any more. */
+const notOpenMessage = (status: string) => `That card is already ${status.replace("_", " ")}.`
+
 type App = { Bindings: Env }
 const app = new Hono<App>()
 
@@ -133,10 +136,19 @@ api.get("/cards/:id", async (c) => {
 api.post("/cards/:id/answer", async (c) => {
   const body = await c.req.json<Answer>()
   if (!body.choice && !body.text) return c.json({ error: "Empty answer" }, 400)
+  // A call acts without a read-back, so it never overwrites a decision that was already made.
+  if (body.via === "call") {
+    const cur = await getCard(c.env, id(c))
+    if (cur && cur.status !== "waiting" && cur.status !== "needs_info") return c.json({ error: notOpenMessage(cur.status) }, 409)
+  }
   return c.json(await answerCard(c.env, id(c), { choice: body.choice, text: body.text?.trim() || undefined, via: body.via ?? "text" }))
 })
 api.post("/cards/:id/decline", async (c) => {
-  const { reason } = await c.req.json<{ reason?: string }>()
+  const { reason, via } = await c.req.json<{ reason?: string; via?: "call" }>()
+  if (via === "call") {
+    const cur = await getCard(c.env, id(c))
+    if (cur && cur.status !== "waiting") return c.json({ error: notOpenMessage(cur.status) }, 409)
+  }
   return c.json(await declineCard(c.env, id(c), reason))
 })
 api.post("/cards/:id/defer", async (c) => {

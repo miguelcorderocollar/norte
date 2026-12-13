@@ -120,9 +120,9 @@ export async function createVoiceSession(env: Env): Promise<{ status: number; bo
         audio: {
           input: {
             transcription: { model: VOICE_TRANSCRIBE_MODEL },
-            // Reply sooner when he pauses, and filter wind and road noise (he talks while cycling). Both are in OpenAI's session reference.
+            // Reply sooner when he pauses, and filter background noise (earbuds or a close phone mic while cycling). Both are in OpenAI's session reference.
             turn_detection: { type: "semantic_vad", eagerness: "high" },
-            noise_reduction: { type: "far_field" },
+            noise_reduction: { type: "near_field" },
           },
           output: { voice: s.voiceName },
         },
