@@ -9,7 +9,6 @@ import {
   CheckmarkCircle02Icon,
   Clock01Icon,
   GitBranchIcon,
-  LinkSquare02Icon,
   Robot01Icon,
   Tick02Icon,
 } from "@hugeicons/core-free-icons"
@@ -32,6 +31,7 @@ import { useCardActions } from "@/lib/api"
 import { ago, snoozeOptions, when } from "@/lib/time"
 import { cn } from "@/lib/utils"
 import { Icon, KIND_ICON } from "./icons"
+import { LinkChips } from "./link-chips"
 import { VoiceInput } from "./voice-input"
 
 export function CardMeta({ card, className }: { card: Card; className?: string }) {
@@ -361,16 +361,7 @@ function Context({ card }: { card: Card }) {
   if (!card.links.length && !r.branch && !r.thread && !r.plan && !asked) return null
   return (
     <div className="flex flex-col gap-3 border-t pt-4 text-sm">
-      {card.links.length > 0 && (
-        <div className="flex flex-wrap gap-2">
-          {card.links.map((l) => (
-            <Button key={l.url + l.label} variant="outline" size="sm" nativeButton={false} render={<a href={l.url} target="_blank" rel="noreferrer" />}>
-              <Icon icon={LinkSquare02Icon} data-icon="inline-start" />
-              {l.label}
-            </Button>
-          ))}
-        </div>
-      )}
+      <LinkChips links={card.links} />
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-muted-foreground">
         {asked && (
           <>
