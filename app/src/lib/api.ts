@@ -124,7 +124,7 @@ export const useSettings = () =>
     queryFn: () => api<Settings>("/settings"),
   })
 export const useVoiceUsage = () => useQuery({ queryKey: ["voice", "usage"], queryFn: () => api<VoiceUsageToday>("/voice/usage"), staleTime: 5_000 })
-export const useVoiceCalls = () => useQuery({ queryKey: ["voice", "calls"], queryFn: () => api<VoiceCall[]>("/voice/calls") })
+export const useVoiceCalls = (limit = 20) => useQuery({ queryKey: ["voice", "calls", limit], queryFn: () => api<VoiceCall[]>(`/voice/calls?limit=${limit}`) })
 
 // ---------- optimistic mutations ----------
 //

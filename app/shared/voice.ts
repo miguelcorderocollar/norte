@@ -43,6 +43,32 @@ export function callCost(u: VoiceUsage, seconds: number) {
 
 export type VoiceAction = { tool: string; cardId?: number; text: string; at: number }
 
+/** What a call did, in the words of the summary. Each write tool maps to one. */
+export type VoiceCounts = { answered: number; more: number; snoozed: number; declined: number; notes: number; feedback: number }
+export const emptyCounts = (): VoiceCounts => ({ answered: 0, more: 0, snoozed: 0, declined: 0, notes: 0, feedback: 0 })
+export const ACTION_KIND: Record<string, keyof VoiceCounts> = {
+  answer_card: "answered",
+  ask_for_more: "more",
+  snooze_card: "snoozed",
+  decline_card: "declined",
+  add_note: "notes",
+  add_feedback: "feedback",
+}
+export const COUNT_LABELS: Record<keyof VoiceCounts, [string, string]> = {
+  answered: ["answered", "answered"],
+  more: ["asked for more", "asked for more"],
+  snoozed: ["snoozed", "snoozed"],
+  declined: ["declined", "declined"],
+  notes: ["note", "notes"],
+  feedback: ["feedback", "feedback"],
+}
+export function countActions(actions: { tool: string }[]) {
+  const c = emptyCounts()
+  for (const a of actions) if (ACTION_KIND[a.tool]) c[ACTION_KIND[a.tool]]++
+  return c
+}
+export const totalCounts = (c: VoiceCounts) => c.answered + c.more + c.snoozed + c.declined + c.notes + c.feedback
+
 export type VoiceCall = {
   id: number
   startedAt: number
@@ -50,6 +76,10 @@ export type VoiceCall = {
   seconds: number
   summary: string | null
   actions: VoiceAction[]
+  /** Counted from what the tools did, recorded as it happened. */
+  counts: VoiceCounts
+  /** The projects whose cards it touched. */
+  projects: { id: string; name: string }[]
   costUsd: number
 }
 

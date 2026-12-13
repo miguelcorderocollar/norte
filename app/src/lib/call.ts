@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
-import { emptyUsage, type VoiceAction, type VoiceCall, type VoiceSession, type VoiceUsage } from "@shared/voice"
+import { countActions, emptyUsage, type VoiceAction, type VoiceCall, type VoiceSession, type VoiceUsage } from "@shared/voice"
 import { api } from "./api"
 import { CallTools } from "./call-tools"
 
@@ -41,6 +41,7 @@ export function useVoiceCall() {
     wake?: WakeLockSentinel | null
     usage: VoiceUsage
     actions: VoiceAction[]
+    logging: Promise<unknown>[]
     userTurns: number
     speaking: boolean
     busyTools: number
@@ -52,7 +53,7 @@ export function useVoiceCall() {
     warned: boolean
     tools?: CallTools
     cleanup?: () => void
-  }>({ usage: emptyUsage(), actions: [], userTurns: 0, speaking: false, busyTools: 0, responses: 0, handled: new Set(), ending: false, remaining: 0, warned: false })
+  }>({ usage: emptyUsage(), actions: [], logging: [], userTurns: 0, speaking: false, busyTools: 0, responses: 0, handled: new Set(), ending: false, remaining: 0, warned: false })
 
   const send = (e: object) => {
     const dc = run.current.dc
@@ -86,11 +87,12 @@ export function useVoiceCall() {
       const text = summary?.trim() || (r.actions.length ? r.actions.map((a) => a.text).join(". ") + "." : "Nothing was changed.")
       if (!r.callId) return
       try {
+        await Promise.allSettled(r.logging)
         const call = await api<VoiceCall>(`/voice/calls/${r.callId}/end`, { method: "POST", json: { seconds: secs, summary: text, actions: r.actions, usage: r.usage } })
         setResult(call)
         qc.invalidateQueries({ queryKey: ["voice"] })
       } catch {
-        setResult({ id: r.callId, startedAt: r.startedAt ?? Date.now(), endedAt: Date.now(), seconds: secs, summary: text, actions: r.actions, costUsd: 0 })
+        setResult({ id: r.callId, startedAt: r.startedAt ?? Date.now(), endedAt: Date.now(), seconds: secs, summary: text, actions: r.actions, counts: countActions(r.actions), projects: [], costUsd: 0 })
       }
     },
     [qc],
@@ -202,7 +204,7 @@ export function useVoiceCall() {
   const start = useCallback(async () => {
     const r = run.current
     if (state !== "idle" && state !== "ended") return
-    Object.assign(r, { usage: emptyUsage(), actions: [], userTurns: 0, speaking: false, busyTools: 0, responses: 0, handled: new Set(), endSummary: undefined, ending: false, warned: false })
+    Object.assign(r, { usage: emptyUsage(), actions: [], logging: [], userTurns: 0, speaking: false, busyTools: 0, responses: 0, handled: new Set(), endSummary: undefined, ending: false, warned: false })
     setLines([])
     setResult(null)
     setError(null)
@@ -213,7 +215,12 @@ export function useVoiceCall() {
     r.tools = new CallTools({
       userTurns: () => r.userTurns,
       changed: () => qc.invalidateQueries(),
-      log: (a) => r.actions.push(a),
+      log: (a) => {
+        r.actions.push(a)
+        // Record it server-side too, so the summary counts what really happened, even if the tab dies.
+        const id = r.callId
+        if (id) r.logging.push(api(`/voice/calls/${id}/actions`, { method: "POST", json: a }).catch(() => {}))
+      },
     })
     try {
       if (!callSupported()) throw new Error("This browser can't do calls. Try Chrome.")

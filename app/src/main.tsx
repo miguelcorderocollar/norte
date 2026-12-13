@@ -12,6 +12,7 @@ import { TooltipProvider } from "@/components/ui/tooltip"
 import { registerServiceWorker } from "@/lib/push"
 import { BrowsePage } from "@/pages/browse"
 import { CallPage } from "@/pages/call"
+import { CallHistoryPage } from "@/pages/call-history"
 import { CardPage } from "@/pages/card"
 import { FeedbackPage, ThreadPage } from "@/pages/feedback"
 import { FocusPage } from "@/pages/focus"
@@ -52,6 +53,7 @@ createRoot(document.getElementById("root")!).render(
                       <Route index element={<HomePage />} />
                       <Route path="focus" element={<FocusPage />} />
                       <Route path="call" element={<CallPage />} />
+                      <Route path="call/history" element={<CallHistoryPage />} />
                       <Route path="browse" element={<BrowsePage />} />
                       <Route path="cards/:id" element={<CardPage />} />
                       <Route path="projects" element={<ProjectsPage />} />
