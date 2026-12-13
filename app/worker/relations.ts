@@ -1,0 +1,102 @@
+// Relations between Norte things (#77): card to card, card to feedback item. One table, one query per page.
+import { RELATION_KINDS, type Relation, type RelationKind, type RelationRef } from "@shared/model"
+import { PERSON, type Env } from "./env"
+import { now } from "./util"
+
+type Row = Record<string, unknown>
+
+/** `card:12` or `feedback:7` (also `#12` for a card). Anything else is not a Norte target. */
+export function parseTarget(raw: string): RelationRef | null {
+  const m = /^\s*(card|feedback)\s*[:#]\s*#?(\d+)\s*$/i.exec(raw)
+  if (m) return { type: m[1].toLowerCase() as RelationRef["type"], id: Number(m[2]) }
+  return null
+}
+
+const SELECT = `SELECT r.*, fc.ask AS fc_ask, fc.status AS fc_status, tc.ask AS tc_ask, tc.status AS tc_status,
+    ff.title AS ff_title, ff.status AS ff_status, ff.thread_id AS ff_thread, tf.title AS tf_title, tf.status AS tf_status, tf.thread_id AS tf_thread
+  FROM relations r
+  LEFT JOIN cards fc ON r.from_type = 'card' AND fc.id = r.from_id
+  LEFT JOIN cards tc ON r.to_type = 'card' AND tc.id = r.to_id
+  LEFT JOIN feedback_items ff ON r.from_type = 'feedback' AND ff.id = r.from_id
+  LEFT JOIN feedback_items tf ON r.to_type = 'feedback' AND tf.id = r.to_id`
+
+function side(r: Row, prefix: "from" | "to") {
+  const type = r[`${prefix}_type`] as RelationRef["type"]
+  const p = prefix === "from" ? "f" : "t"
+  return type === "card"
+    ? { type, id: r[`${prefix}_id`] as number, label: (r[`${p}c_ask`] as string) ?? "Removed card", status: (r[`${p}c_status`] as string) ?? "" }
+    : {
+        type,
+        id: r[`${prefix}_id`] as number,
+        label: (r[`${p}f_title`] as string) ?? "Removed note",
+        status: (r[`${p}f_status`] as string) ?? "",
+        threadId: (r[`${p}f_thread`] as number) ?? undefined,
+      }
+}
+
+/** Relations for many things of one type in one query, as each one sees them. */
+export async function loadRelations(env: Env, type: RelationRef["type"], ids: number[]): Promise<Map<number, Relation[]>> {
+  const out = new Map<number, Relation[]>()
+  if (!ids.length) return out
+  const ph = ids.map(() => "?").join(",")
+  const { results } = await env.DB.prepare(
+    `${SELECT} WHERE r.person = ? AND ((r.from_type = ? AND r.from_id IN (${ph})) OR (r.to_type = ? AND r.to_id IN (${ph}))) ORDER BY r.id`,
+  )
+    .bind(PERSON, type, ...ids, type, ...ids)
+    .all()
+  const mine = new Set(ids)
+  const push = (id: number, rel: Relation) => out.set(id, [...(out.get(id) ?? []), rel])
+  for (const r of results) {
+    const kind = r.kind as RelationKind
+    if (r.from_type === type && mine.has(r.from_id as number)) push(r.from_id as number, { id: r.id as number, kind, direction: "out", other: side(r, "to") })
+    if (r.to_type === type && mine.has(r.to_id as number)) push(r.to_id as number, { id: r.id as number, kind, direction: "in", other: side(r, "from") })
+  }
+  return out
+}
+
+/** Fill `relations` on cards already loaded (one query). */
+export async function withRelations<T extends { id: number; relations: Relation[] }>(env: Env, cards: T[]): Promise<T[]> {
+  const map = await loadRelations(env, "card", cards.map((c) => c.id))
+  for (const c of cards) c.relations = map.get(c.id) ?? []
+  return cards
+}
+
+async function exists(env: Env, ref: RelationRef) {
+  const table = ref.type === "card" ? "cards" : "feedback_items"
+  return !!(await env.DB.prepare(`SELECT id FROM ${table} WHERE id = ?`).bind(ref.id).first())
+}
+
+export type RelateResult = { ok: true; created: boolean; kind: RelationKind; from: RelationRef; to: RelationRef } | { ok: false; error: string }
+
+/**
+ * Tie two things together. Direction is fixed by the kind:
+ * follows: new card → earlier card; from_feedback: card → feedback item; related: as given.
+ * `from_feedback` accepts the two the other way round and swaps them.
+ */
+export async function addRelation(env: Env, a: RelationRef, b: RelationRef, kind: RelationKind): Promise<RelateResult> {
+  if (!RELATION_KINDS.includes(kind)) return { ok: false, error: `kind must be one of ${RELATION_KINDS.join(", ")}.` }
+  let from = a
+  let to = b
+  if (kind === "from_feedback") {
+    if (a.type === "feedback" && b.type === "card") [from, to] = [b, a]
+    if (from.type !== "card" || to.type !== "feedback") return { ok: false, error: "from_feedback ties a card to a feedback item." }
+  }
+  if (kind === "follows" && (from.type !== "card" || to.type !== "card")) return { ok: false, error: "follows ties two cards." }
+  if (from.type === to.type && from.id === to.id) return { ok: false, error: "A thing can't be related to itself." }
+  for (const ref of [from, to]) if (!(await exists(env, ref))) return { ok: false, error: `${ref.type === "card" ? "Card" : "Feedback item"} ${ref.id} not found.` }
+  if (kind === "related") {
+    // Related has no direction: the same pair the other way round is the same relation.
+    const dup = await env.DB.prepare(
+      `SELECT id FROM relations WHERE kind = 'related' AND ((from_type = ? AND from_id = ? AND to_type = ? AND to_id = ?) OR (from_type = ? AND from_id = ? AND to_type = ? AND to_id = ?))`,
+    )
+      .bind(from.type, from.id, to.type, to.id, to.type, to.id, from.type, from.id)
+      .first()
+    if (dup) return { ok: true, created: false, kind, from, to }
+  }
+  const res = await env.DB.prepare(
+    `INSERT OR IGNORE INTO relations (person, kind, from_type, from_id, to_type, to_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+  )
+    .bind(PERSON, kind, from.type, from.id, to.type, to.id, now())
+    .run()
+  return { ok: true, created: (res.meta.changes ?? 0) > 0, kind, from, to }
+}

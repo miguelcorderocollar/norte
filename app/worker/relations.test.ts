@@ -1,0 +1,138 @@
+import { readdirSync, readFileSync } from "node:fs"
+import { join } from "node:path"
+import { describe, expect, it } from "vitest"
+import { askCard, getCard, getEvents } from "./cards"
+import type { Env } from "./env"
+import { addItem, createThread, getThread, setItemStatus } from "./feedback"
+import { addRelation, parseTarget, withRelations } from "./relations"
+import { fakeD1 } from "./test/fake-d1"
+
+function setup(skip?: string) {
+  const f = fakeD1()
+  for (const m of readdirSync("migrations").sort()) if (m !== skip) f.db.exec(readFileSync(join("migrations", m), "utf8"))
+  return { ...f, env: { DB: f.DB } as unknown as Env }
+}
+const base = { project: "p", type: "question" as const, why: "w", defaultAction: "d", kind: "ideas" as const, effort: "minute" as const }
+async function ask(env: Env, text: string, extra: Partial<Parameters<typeof askCard>[1]> = {}) {
+  const r = await askCard(env, { ...base, force: !extra.follows, ask: text, ...extra })
+  if (r.outcome !== "created") throw new Error(r.outcome)
+  return r
+}
+async function item(env: Env, body = "A note") {
+  const t = await createThread(env, { title: "T" })
+  return { threadId: t.thread.id, id: await addItem(env, t.thread.id, body, "me") }
+}
+
+describe("relations", () => {
+  it("parses norte targets", () => {
+    expect(parseTarget("card:12")).toEqual({ type: "card", id: 12 })
+    expect(parseTarget("Feedback: 7")).toEqual({ type: "feedback", id: 7 })
+    expect(parseTarget("https://x.dev/card:1")).toBeNull()
+  })
+
+  it("a second round follows the old card and both sides show the chain", async () => {
+    const { env } = setup()
+    const first = (await ask(env, "Pick a colour")).card
+    // The same words again would normally fold into the old card; a second round does not.
+    const second = (await ask(env, "Pick a colour", { follows: first.id })).card
+    expect(second.id).not.toBe(first.id)
+    const a = await getCard(env, first.id)
+    const b = await getCard(env, second.id)
+    expect(b!.relations).toMatchObject([{ kind: "follows", direction: "out", other: { type: "card", id: first.id, label: "Pick a colour" } }])
+    expect(a!.relations).toMatchObject([{ kind: "follows", direction: "in", other: { type: "card", id: second.id } }])
+    expect((await getEvents(env, second.id)).some((e) => e.type === "linked")).toBe(true)
+  })
+
+  it("a card made from feedback shows on the item, many both ways", async () => {
+    const { env } = setup()
+    const i1 = await item(env, "one")
+    const i2 = await item(env, "two")
+    const c1 = (await ask(env, "First", { fromFeedback: [i1.id, i2.id] })).card
+    const c2 = (await ask(env, "Second", { fromFeedback: [i1.id] })).card
+    expect((await getCard(env, c1.id))!.relations.map((r) => r.other.id).sort()).toEqual([i1.id, i2.id].sort())
+    const t = await getThread(env, i1.threadId)
+    const rel = t!.items.find((i) => i.id === i1.id)!.relations
+    expect(rel.map((r) => [r.kind, r.direction, r.other.id]).sort()).toEqual([["from_feedback", "in", c1.id], ["from_feedback", "in", c2.id]].sort())
+  })
+
+  it("reports a missing target and still creates the card", async () => {
+    const { env } = setup()
+    const r = await ask(env, "Lonely", { follows: 999, fromFeedback: [888] })
+    expect(r.relationErrors).toHaveLength(2)
+    expect((await getCard(env, r.card.id))!.relations).toEqual([])
+  })
+
+  it("addRelation is idempotent, validates kinds, and related has no direction", async () => {
+    const { env } = setup()
+    const a = (await ask(env, "A one")).card
+    const b = (await ask(env, "B two completely")).card
+    const f = await item(env)
+    const ca = { type: "card" as const, id: a.id }
+    const cb = { type: "card" as const, id: b.id }
+    expect(await addRelation(env, ca, cb, "related")).toMatchObject({ ok: true, created: true })
+    expect(await addRelation(env, cb, ca, "related")).toMatchObject({ ok: true, created: false })
+    expect(await addRelation(env, ca, cb, "follows")).toMatchObject({ ok: true, created: true })
+    expect(await addRelation(env, ca, cb, "follows")).toMatchObject({ ok: true, created: false })
+    expect(await addRelation(env, ca, { type: "feedback", id: f.id }, "follows")).toMatchObject({ ok: false })
+    expect(await addRelation(env, ca, ca, "related")).toMatchObject({ ok: false })
+    // from_feedback accepts the feedback item first and swaps.
+    expect(await addRelation(env, { type: "feedback", id: f.id }, ca, "from_feedback")).toMatchObject({ ok: true, from: ca, to: { type: "feedback", id: f.id } })
+  })
+
+  it("loads relations for many cards in one query", async () => {
+    const { env, counter } = setup()
+    const cards = []
+    for (let i = 0; i < 4; i++) cards.push((await ask(env, `Card number ${i} about ${"x".repeat(i)}${i}`)).card)
+    await addRelation(env, { type: "card", id: cards[1].id }, { type: "card", id: cards[0].id }, "follows")
+    counter.queries = 0
+    await withRelations(env, cards)
+    expect(counter.queries).toBe(1)
+    expect(cards[0].relations).toHaveLength(1)
+    const f = await item(env)
+    counter.queries = 0
+    await getThread(env, f.threadId)
+    expect(counter.queries).toBeLessThanOrEqual(5)
+  })
+})
+
+describe("feedback status notes", () => {
+  it("agent status changes keep a note and add no comment; no note clears the old one", async () => {
+    const { env } = setup()
+    const f = await item(env)
+    await setItemStatus(env, f.id, "in_progress", "agent", "On it in #5", "bot")
+    let it = (await getThread(env, f.threadId))!.items[0]
+    expect(it.status).toBe("in_progress")
+    expect(it.statusNote).toBe("On it in #5")
+    expect(it.comments).toHaveLength(0)
+    await setItemStatus(env, f.id, "addressed", "agent", undefined, "bot")
+    it = (await getThread(env, f.threadId))!.items[0]
+    expect(it.statusNote).toBeNull()
+    expect(it.comments).toHaveLength(0)
+  })
+  it("Miguel's own note is still a comment", async () => {
+    const { env } = setup()
+    const f = await item(env)
+    await setItemStatus(env, f.id, "wont_do", "me", "Not now")
+    const it = (await getThread(env, f.threadId))!.items[0]
+    expect(it.comments.map((c) => c.body)).toEqual(["Not now"])
+  })
+})
+
+describe("migration 0018", () => {
+  it("moves the latest old status comment into the note and removes those comments", async () => {
+    const { env, db } = setup("0018_relations.sql")
+    const f = await item(env)
+    const ins = (author: string, body: string, t: number) =>
+      db.prepare(`INSERT INTO feedback_comments (item_id, author, body, created_at) VALUES (?, ?, ?, ?)`).run(f.id, author, body, t)
+    ins("agent", "Status → in progress: Working on it", 1)
+    ins("agent", "Status → addressed: Shipped in PR 9", 2)
+    ins("agent", "Status → seen", 3)
+    ins("agent", "A real reply", 4)
+    ins("me", "Thanks", 5)
+    db.exec(readFileSync("migrations/0018_relations.sql", "utf8"))
+    const it = (await getThread(env, f.threadId))!.items[0]
+    expect(it.statusNote).toBeNull() // latest had no note
+    expect(it.statusNoteAt).toBe(3)
+    expect(it.comments.map((c) => c.body)).toEqual(["A real reply", "Thanks"])
+  })
+})
