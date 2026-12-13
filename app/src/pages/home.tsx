@@ -1,11 +1,11 @@
 import { Link } from "react-router"
-import { ArrowRight01Icon, BubbleChatIcon, FlashIcon, Robot01Icon, ShuffleIcon } from "@hugeicons/core-free-icons"
+import { ArrowRight01Icon, BubbleChatIcon, Call02Icon, FlashIcon, Robot01Icon, ShuffleIcon } from "@hugeicons/core-free-icons"
 import { kindLabel, KINDS, softCount } from "@shared/model"
 import { Compass, Icon, KIND_ICON } from "@/components/icons"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
-import { useHome } from "@/lib/api"
+import { useHome, useMe } from "@/lib/api"
 import { ago, greeting } from "@/lib/time"
 import { cn } from "@/lib/utils"
 
@@ -32,6 +32,7 @@ function Door({ to, title, hint, icon, tone }: { to: string; title: string; hint
 
 export function HomePage() {
   const { data, isLoading } = useHome()
+  const me = useMe()
 
   if (isLoading || !data) {
     return (
@@ -54,13 +55,11 @@ export function HomePage() {
   return (
     <div className="flex flex-col gap-8">
       <header className="flex flex-col gap-2">
-        <div className="flex items-center gap-2 md:hidden">
-          <Compass className="size-6" />
-          <span className="font-semibold tracking-tight">Norte</span>
-        </div>
         <h1 className="text-3xl font-semibold tracking-tight">{greeting()}</h1>
         <p className="text-muted-foreground">{status}</p>
       </header>
+
+      {data.waiting > 0 && me.data?.voiceCalls && <Door to="/call" title="Talk it through" hint="A hands-free call: Norte reads, you answer" icon={Call02Icon} />}
 
       {data.waiting === 0 ? (
         <Empty className="rounded-3xl border border-dashed">

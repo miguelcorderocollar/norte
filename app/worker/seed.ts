@@ -1,5 +1,6 @@
+import { ACTION_KIND } from "@shared/voice"
 import { ackCard, addContext, answerCard, askCard, requestMoreInfo, updateProjectSettings, upsertProject, type AskInput } from "./cards"
-import type { Env } from "./env"
+import { PERSON, type Env } from "./env"
 import { addItem, addItemLink, createThread } from "./feedback"
 
 const NORTE_BASE = {
@@ -10,7 +11,7 @@ const NORTE_BASE = {
 } satisfies Partial<AskInput>
 
 /** Loads Norte's own open questions (round 2), round 1's decisions as history, and a feedback thread. Local dev only. */
-const TABLES = ["card_events", "cards", "feedback_comments", "feedback_items", "feedback_threads", "notifications", "projects"]
+const TABLES = ["voice_call_actions", "voice_calls", "card_events", "cards", "feedback_comments", "feedback_items", "feedback_threads", "notifications", "projects"]
 
 export async function seed(env: Env, reset = false) {
   if (reset) await env.DB.batch(TABLES.map((t) => env.DB.prepare(`DELETE FROM ${t}`)))
@@ -241,4 +242,44 @@ export async function seed(env: Env, reset = false) {
   await addItemLink(env, first, { provider: "github", kind: "pr", key: "norte#1", url: "https://github.com/miguelcorderocollar/norte/pull/1", state: "merged" })
   await addItemLink(env, first, { provider: "github", kind: "issue", key: "norte#3", url: "https://github.com/miguelcorderocollar/norte/issues/3" })
   return { seeded: true }
+}
+
+/** Recorded calls with their actions, for checking the summary and history screens. Local dev only; no OpenAI involved. */
+export async function seedCalls(env: Env) {
+  const { results: cards } = await env.DB.prepare(`SELECT id, project_id FROM cards ORDER BY id LIMIT 12`).all<{ id: number; project_id: string }>()
+  if (!cards.length) return { skipped: true, reason: "Seed cards first." }
+  // A second project, so the history filter has something to filter.
+  const second = await askCard(env, {
+    project: "bike-app",
+    projectName: "Bike app",
+    type: "question",
+    ask: "Which map style for the ride screen?",
+    why: "Sample card for call history.",
+    choices: ["Light", "Dark"],
+    defaultAction: "Light",
+    kind: "ideas",
+    effort: "tap",
+    force: true,
+  })
+  if (second.outcome === "created" || second.outcome === "merged") cards.push({ id: second.card.id, project_id: "bike-app" })
+  const t = Date.now()
+  const plan: { ago: number; secs: number; cost: number; summary: string; acts: [string, number][] }[] = [
+    { ago: 3_600_000, secs: 412, cost: 0.19, summary: "Answered two, snoozed one, left a note on the voice card.", acts: [["answer_card", 0], ["answer_card", 1], ["snooze_card", 2], ["add_note", 3]] },
+    { ago: 30 * 3_600_000, secs: 185, cost: 0.08, summary: "Asked for more on one card and declined another.", acts: [["ask_for_more", cards.length - 1], ["decline_card", cards.length - 1], ["add_feedback", -1]] },
+    { ago: 4 * 86_400_000, secs: 62, cost: 0.03, summary: "Nothing was changed.", acts: [] },
+  ]
+  for (const p of plan) {
+    const started = t - p.ago
+    const row = await env.DB.prepare(`INSERT INTO voice_calls (person, started_at, ended_at, seconds, summary, cost_usd) VALUES (?, ?, ?, ?, ?, ?) RETURNING id`)
+      .bind(PERSON, started, started + p.secs * 1000, p.secs, p.summary, p.cost)
+      .first<{ id: number }>()
+    for (const [tool, i] of p.acts) {
+      const c = i >= 0 ? cards[i % cards.length] : null
+      const kind = ACTION_KIND[tool]
+      await env.DB.prepare(`INSERT INTO voice_call_actions (call_id, kind, tool, card_id, project_id, text, at) VALUES (?, ?, ?, ?, ?, ?, ?)`)
+        .bind(row!.id, kind, tool, c?.id ?? null, c?.project_id ?? null, tool, started + 30_000)
+        .run()
+    }
+  }
+  return { ok: true, calls: plan.length, second: second.outcome }
 }

@@ -10,9 +10,13 @@ import {
   KIND_IDS,
   normalizeKind,
   KINDS,
+  MARK_CLOSE,
+  MARK_OPEN,
+  SEARCH_TYPES,
   STATUS_LABEL,
   TASK_CANT,
   TASK_DONE,
+  type SearchHit,
   type CardStatus,
   type Card,
 } from "@shared/model"
@@ -43,6 +47,7 @@ import {
   setItemStatus,
 } from "./feedback"
 import { notifyOnAsk } from "./notify"
+import { search } from "./search"
 import { slugify } from "./util"
 import { LINK_KINDS, LINK_PROVIDERS, LINK_STATES, linkIdentity, linkLabel, normalizeLink, type Link } from "@shared/links"
 
@@ -334,6 +339,44 @@ If Miguel already declined or answered something similar, you get that back inst
         includeDeferred: true,
       })
       return text(cards.length ? cards.map((c) => cardText(c)).join("\n\n") : "No cards match.")
+    },
+  )
+
+  server.registerTool(
+    "search",
+    {
+      title: "Search everything",
+      description:
+        "Full-text search over cards (ask, why, details, answers, follow-ups), feedback (threads, items, comments) and projects. Best matches first, grouped by type, with a snippet around the match. Use it to find an earlier decision or a feedback note; then `get_card` or `feedback_read` with the id. Words match as whole words (stemmed), the last one as a prefix.",
+      inputSchema: {
+        query: z.string().min(1).describe("Words to find. All of them must match."),
+        type: z.array(z.enum(SEARCH_TYPES)).optional().describe("Limit to project, card or feedback. Default: all."),
+        project: z.string().optional().describe("Only this project"),
+        status: z
+          .array(z.string())
+          .optional()
+          .describe("Only hits with one of these statuses: card (waiting, answered, …), feedback item (new, seen, in_progress, addressed, wont_do) or thread (open, closed). Leaves out projects."),
+        limit: z.number().int().min(1).max(50).default(8).describe("Per type"),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    async ({ query, type, project, status, limit }) => {
+      const r = await search(env, { q: query, type, project: project ? slugify(project) : undefined, status, limit })
+      const plain = (t: string) => t.split(MARK_OPEN).join("**").split(MARK_CLOSE).join("**")
+      const line = (h: SearchHit) => {
+        const where = h.projectId ? ` [${h.projectId}]` : ""
+        const snip = h.snippet ? `\n  ${plain(h.snippet)}` : ""
+        if (h.kind === "project") return `- project ${h.id}: ${plain(h.title)}${snip}`
+        if (h.kind === "card") return `- card #${h.id}${where} (${h.status}): ${plain(h.title)}${snip}`
+        const what = h.kind === "thread" ? "thread" : h.kind === "item" ? `item #${h.id} in thread` : `comment on item #${h.itemId} in thread`
+        return `- feedback ${what} #${h.threadId}${where} (${h.status}): ${h.kind === "thread" ? plain(h.title) : h.title}${snip}`
+      }
+      const parts = [
+        r.projects.length && `Projects:\n${r.projects.map(line).join("\n")}`,
+        r.cards.length && `Cards (get_card):\n${r.cards.map(line).join("\n")}`,
+        r.feedback.length && `Feedback (feedback_read with the thread id):\n${r.feedback.map(line).join("\n")}`,
+      ].filter(Boolean)
+      return text(parts.length ? parts.join("\n\n") : `Nothing found for "${query}".`)
     },
   )
 

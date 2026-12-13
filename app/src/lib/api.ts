@@ -1,8 +1,12 @@
-import { useMutation, useQuery, useQueryClient, type QueryClient, type QueryKey } from "@tanstack/react-query"
-import type { Answer, Card, CardEvent, FeedbackItem, FeedbackStatus, FeedbackThread, HomeSummary, Project, Settings } from "@shared/model"
+import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient, type QueryKey } from "@tanstack/react-query"
+import type { Answer, Card, CardEvent, FeedbackItem, FeedbackStatus, FeedbackThread, HomeSummary, Project, SearchResults, SearchType, Settings } from "@shared/model"
 import { useNavigate } from "react-router"
 import { toast } from "@/components/ui/toast"
 import { clearDraft, setDraft, type Draft } from "./drafts"
+import type { VoiceCall, VoiceUsageToday } from "@shared/voice"
+
+/** Searching starts at this many characters: one letter matches too much to help. */
+export const MIN_SEARCH_CHARS = 2
 
 export class ApiError extends Error {
   status: number
@@ -32,6 +36,7 @@ export type Me = {
   dev: boolean
   push: { configured: boolean; publicKey: string | null; devices: number }
   transcription: boolean
+  voiceCalls: boolean
 }
 
 export type CardQuery = {
@@ -99,11 +104,27 @@ export const useThread = (id: number) =>
     queryKey: ["thread", id],
     queryFn: () => api<{ thread: FeedbackThread; items: FeedbackItem[] }>(`/feedback/${id}`),
   })
+/** Search as you type. The caller debounces; results are cached per query and the last ones stay up while the next load. */
+export const useSearch = (q: string, opts?: { type?: SearchType[]; limit?: number }) => {
+  const query = q.trim()
+  const p = new URLSearchParams({ q: query })
+  if (opts?.type?.length) p.set("type", opts.type.join(","))
+  if (opts?.limit) p.set("limit", String(opts.limit))
+  return useQuery({
+    queryKey: ["search", p.toString()],
+    queryFn: () => api<SearchResults>(`/search?${p}`),
+    enabled: query.length >= MIN_SEARCH_CHARS,
+    staleTime: 30_000,
+    placeholderData: keepPreviousData,
+  })
+}
 export const useSettings = () =>
   useQuery({
     queryKey: ["settings"],
     queryFn: () => api<Settings>("/settings"),
   })
+export const useVoiceUsage = () => useQuery({ queryKey: ["voice", "usage"], queryFn: () => api<VoiceUsageToday>("/voice/usage"), staleTime: 5_000 })
+export const useVoiceCalls = (limit = 20) => useQuery({ queryKey: ["voice", "calls", limit], queryFn: () => api<VoiceCall[]>(`/voice/calls?limit=${limit}`) })
 
 // ---------- optimistic mutations ----------
 //

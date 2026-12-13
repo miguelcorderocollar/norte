@@ -447,7 +447,7 @@ function Outcome({ card, onChange }: { card: Card; onChange: () => void }) {
         <div className="flex flex-col gap-1 text-[15px]">
           {card.answer.choice && <p className="font-medium">{card.answer.choice}</p>}
           {card.answer.text && <p className="leading-relaxed whitespace-pre-wrap">{card.answer.text}</p>}
-          <span className="text-xs text-muted-foreground">via {card.answer.via === "tap" ? "a tap" : card.answer.via}</span>
+          <span className="text-xs text-muted-foreground">by {card.answer.via === "tap" ? "a tap" : card.answer.via === "call" ? "voice call" : card.answer.via === "voice" ? "a voice note" : card.answer.via}</span>
         </div>
       )}
       {card.status === "declined" && <p className="text-[15px]">{card.declineReason ?? "No reason given."}</p>}

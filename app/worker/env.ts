@@ -4,6 +4,8 @@ export interface Env {
   DEV_MODE: string
   DEV_MCP_TOKEN?: string
   OPENROUTER_API_KEY?: string
+  /** Voice calls: only ever used here to mint short-lived client secrets. */
+  OPENAI_API_KEY?: string
   VAPID_PUBLIC_KEY?: string
   VAPID_PRIVATE_JWK?: string
   VAPID_SUBJECT: string
