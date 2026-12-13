@@ -25,7 +25,7 @@ export function ProjectsPage() {
   const { data, isLoading } = useProjects()
   return (
     <div className="flex flex-col gap-5">
-      <PageHeader title="Projects" description="Created automatically when an agent first asks about one." />
+      <PageHeader title="Projects" />
       {isLoading ? (
         <Skeleton className="h-20 w-full rounded-2xl" />
       ) : !data?.length ? (

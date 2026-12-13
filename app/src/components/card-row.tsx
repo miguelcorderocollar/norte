@@ -8,7 +8,7 @@ import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle }
 import { ago } from "@/lib/time"
 import { PriorityMark } from "./priority"
 import { MoreContext } from "./card-view"
-import { Icon, KIND_ICON, TYPE_ICON } from "./icons"
+import { Icon } from "./icons"
 import { ProjectMark } from "./project-icon"
 import { SnoozeMenu, snoozeDefault, useSnooze } from "./snooze-menu"
 
@@ -80,17 +80,13 @@ export function CardRow({ card, quickSnooze = false }: { card: Card; quickSnooze
             <span aria-hidden>·</span>
             {card.type !== "question" && (
               <>
-                <span className="inline-flex items-center gap-1 font-medium text-foreground">
-                  <Icon icon={TYPE_ICON[card.type]} size={12} />
+                <span className="font-semibold text-foreground">
                   {TYPE_LABEL[card.type]}
                 </span>
                 <span aria-hidden>·</span>
               </>
             )}
-            <span className="inline-flex items-center gap-1">
-              <Icon icon={KIND_ICON[card.kind]} size={12} />
-              {kindLabel(card.kind)}
-            </span>
+            <span>{kindLabel(card.kind)}</span>
             <span aria-hidden>·</span>
             <span>{effortLabel(card.effort)}</span>
             <span aria-hidden>·</span>
@@ -104,9 +100,9 @@ export function CardRow({ card, quickSnooze = false }: { card: Card; quickSnooze
           ) : card.status !== "waiting" ? (
             <Badge variant={card.status === "picked_up" ? "secondary" : "outline"}>{STATUS_LABEL[card.status]}</Badge>
           ) : card.followups.at(-1)?.a ? (
-            <Badge className="bg-brand text-brand-foreground">Context added</Badge>
+            <Badge className="bg-accent text-accent-foreground">Context added</Badge>
           ) : card.blocking ? (
-            <Badge variant="outline" className="border-brand/40 text-brand">
+            <Badge variant="outline" className="border-destructive/40 text-destructive">
               Holding work up
             </Badge>
           ) : deferred ? (

@@ -15,7 +15,7 @@ export function PriorityMark({ priority, className }: { priority: Priority; clas
   return (
     <Badge
       variant={high ? "default" : "ghost"}
-      className={cn(high ? "bg-brand-soft text-brand dark:bg-brand/20" : "text-muted-foreground", className)}
+      className={cn(high ? "bg-accent text-accent-foreground" : "text-muted-foreground", className)}
       aria-label={`${priorityLabel(priority)} priority`}
     >
       <Icon icon={MARK_ICON[priority]!} size={12} />
@@ -28,8 +28,8 @@ export function PriorityMark({ priority, className }: { priority: Priority; clas
 export function PriorityPicker({ card }: { card: Card }) {
   const { priority } = useCardActions()
   return (
-    <div className="flex items-center gap-3">
-      <span className="text-xs text-muted-foreground">Priority</span>
+    <div className="flex items-center justify-between gap-3">
+      <span className="text-xs font-semibold text-muted-foreground">Priority</span>
       <ToggleGroup
         variant="outline"
         size="sm"
@@ -41,7 +41,7 @@ export function PriorityPicker({ card }: { card: Card }) {
         }}
       >
         {PRIORITIES.map((p) => (
-          <ToggleGroupItem key={p.id} value={p.id} className="rounded-full" aria-label={`${p.label} priority`}>
+          <ToggleGroupItem key={p.id} value={p.id} aria-label={`${p.label} priority`}>
             {p.id === card.priority && MARK_ICON[p.id] && <Icon icon={MARK_ICON[p.id]!} size={12} data-icon="inline-start" />}
             {p.label}
           </ToggleGroupItem>

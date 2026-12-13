@@ -41,7 +41,7 @@ export function SettingsPage() {
 
   return (
     <div className="flex flex-col gap-5">
-      <PageHeader title="Settings" description="Saved as you change them." />
+      <PageHeader title="Settings" />
       <NotificationsCard s={s} set={set} />
       <PushCard />
       <CardsCard s={s} set={set} />
@@ -65,7 +65,6 @@ function NotificationsCard({ s, set }: CardProps) {
     <Card>
       <CardHeader>
         <CardTitle>When Norte reaches you</CardTitle>
-        <CardDescription>Nothing is urgent by default. Cards wait here until you come.</CardDescription>
       </CardHeader>
       <CardContent>
         <FieldGroup>
@@ -235,7 +234,6 @@ function CardsCard({ s, set }: CardProps) {
     <Card>
       <CardHeader>
         <CardTitle>Cards</CardTitle>
-        <CardDescription>How cards behave. There is no limit: every card reaches you.</CardDescription>
       </CardHeader>
       <CardContent>
         <FieldGroup>
@@ -511,7 +509,6 @@ function StatsRow() {
       </ItemMedia>
       <ItemContent>
         <ItemTitle>Stats</ItemTitle>
-        <ItemDescription>Answers, tasks, feedback and how fast you answer.</ItemDescription>
       </ItemContent>
       <ItemActions>
         <Icon icon={ArrowRight01Icon} size={16} className="text-muted-foreground" />

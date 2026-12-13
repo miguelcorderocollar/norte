@@ -21,7 +21,7 @@ npm run build        # the gate before any PR
 
 Norte must feel instant. Every action (answer, add, comment, status change) updates the screen at once with an optimistic update and syncs in the background; on failure, roll back and say what happened. No spinners for actions under normal conditions. A one- or two-second wait after a tap is a bug.
 
-UI is shadcn on Base UI (`render`, not `asChild`), hugeicons, Tailwind 4 tokens. Use semantic tokens, never raw colours. Check pages at phone width (390px) in light and dark before calling UI work done. Aim for the polish of apps like Linear or Things, not a plain component demo.
+UI is shadcn on Base UI (`render`, not `asChild`), hugeicons, Tailwind 4 tokens. Use semantic tokens, never raw colours. Check pages at phone width (390px) in light and dark before calling UI work done. Aim for the polish of apps like Linear or Things, not a plain component demo. The look and the layout rules are in [docs/brand.md](docs/brand.md): one thing per screen, extra detail on tap, and no filler words (no greetings, page subtitles or text that explains what is already on screen).
 
 ## Dogfooding: we use Norte to build Norte
 

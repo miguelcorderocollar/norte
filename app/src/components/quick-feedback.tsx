@@ -35,18 +35,18 @@ export function QuickFeedback({ aboveTabBar }: { aboveTabBar: boolean }) {
         )}
       >
         {recording ? (
-          <div className="pointer-events-auto flex w-full max-w-sm items-center gap-1 rounded-full border bg-popover p-1.5 pl-4 text-popover-foreground shadow-lg">
+          <div className="pointer-events-auto flex w-full max-w-sm items-center gap-1 rounded-xl border bg-popover p-1.5 pl-4 text-popover-foreground shadow-md">
             <span className="size-2.5 shrink-0 animate-pulse rounded-full bg-destructive" aria-hidden />
             <span className="text-sm font-medium tabular-nums">
               {Math.floor(voice.seconds / 60)}:{String(voice.seconds % 60).padStart(2, "0")}
             </span>
-            <button type="button" onClick={voice.cancel} className="ml-2 rounded-full px-2 py-1.5 text-sm text-muted-foreground active:bg-muted">
+            <button type="button" onClick={voice.cancel} className="ml-2 rounded-md px-2 py-1.5 text-sm text-muted-foreground active:bg-muted">
               Cancel
             </button>
             <Button
               variant="ghost"
               size="icon"
-              className="ml-auto rounded-full"
+              className="ml-auto"
               aria-label="Type it instead"
               onClick={() => {
                 voice.cancel()
@@ -55,7 +55,7 @@ export function QuickFeedback({ aboveTabBar }: { aboveTabBar: boolean }) {
             >
               <Icon icon={KeyboardIcon} size={20} />
             </Button>
-            <Button className="rounded-full bg-brand text-brand-foreground hover:bg-brand/90" onClick={voice.stopAndSend} aria-label="Send feedback: stop recording and file it">
+            <Button className="" onClick={voice.stopAndSend} aria-label="Send feedback: stop recording and file it">
               <Icon icon={SentIcon} data-icon="inline-start" />
               Send
             </Button>
@@ -65,7 +65,7 @@ export function QuickFeedback({ aboveTabBar }: { aboveTabBar: boolean }) {
             type="button"
             onClick={voice.start}
             aria-label="Give feedback: record a voice note"
-            className="pointer-events-auto flex size-12 items-center justify-center rounded-full bg-brand text-brand-foreground shadow-lg transition-transform outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 active:scale-95"
+            className="pointer-events-auto flex size-12 items-center justify-center rounded-xl border bg-card text-foreground shadow-md transition-transform outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 active:scale-95"
           >
             <Icon icon={Mic01Icon} size={22} />
           </button>

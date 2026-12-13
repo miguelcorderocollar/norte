@@ -98,7 +98,7 @@ export function SwipeCard({ children, enabled, canSkip, onSkip, onSnooze }: Prop
         <div
           aria-hidden
           className={cn(
-            "pointer-events-none absolute top-2 z-10 rounded-full border bg-card px-3 py-1 text-sm font-medium shadow-sm",
+            "pointer-events-none absolute top-2 z-10 rounded-md border bg-card px-3 py-1 text-sm font-semibold",
             dx < 0 ? "right-2 text-muted-foreground" : "left-2 text-primary"
           )}
           style={{ opacity: progress }}

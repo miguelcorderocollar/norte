@@ -13,6 +13,7 @@
     "seed": "curl -s -X POST http://localhost:5173/api/dev/seed",
     "tick": "curl -s -X POST http://localhost:5173/api/dev/tick",
     "vapid": "node scripts/vapid.mjs",
+    "brand": "node scripts/brand-assets.mjs",
     "deploy": "npm run build && cf deploy",
     "test": "vitest run"
   },

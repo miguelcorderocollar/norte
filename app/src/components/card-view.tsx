@@ -1,32 +1,18 @@
 import { useState } from "react"
 import { Link } from "react-router"
-import {
-  Alert02Icon,
-  ArrowDown01Icon,
-  ArrowUp01Icon,
-  BubbleChatQuestionIcon,
-  Cancel01Icon,
-  CheckmarkCircle02Icon,
-  Clock01Icon,
-  GitBranchIcon,
-  Edit02Icon,
-  Robot01Icon,
-  SentIcon,
-  Tick02Icon,
-} from "@hugeicons/core-free-icons"
+import { ArrowDown01Icon, ArrowUp01Icon, GitBranchIcon, MoreHorizontalIcon, Robot01Icon, Tick02Icon } from "@hugeicons/core-free-icons"
 import { STATUS_LABEL, TASK_CANT, TASK_DONE, TYPE_LABEL, effortLabel, kindLabel, type Card, type Followup } from "@shared/model"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from "@/components/ui/drawer"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { toast } from "@/components/ui/toast"
 import { useCardActions } from "@/lib/api"
 import { clearDraft, useDraft, type StoredDraft } from "@/lib/drafts"
 import { ago, snoozeQuick, toLocalInput, when } from "@/lib/time"
 import { cn } from "@/lib/utils"
-import { Icon, KIND_ICON, TYPE_ICON } from "./icons"
+import { Icon } from "./icons"
 import { PriorityMark, PriorityPicker } from "./priority"
 import { ProjectMark } from "./project-icon"
 import { LinkChips } from "./link-chips"
@@ -35,29 +21,24 @@ import type { VoiceNote } from "@/lib/voice-note"
 
 export function CardMeta({ card, className }: { card: Card; className?: string }) {
   return (
-    <div className={cn("flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground", className)}>
-      <Link to={`/projects/${card.projectId}`} className="inline-flex items-center gap-1.5 font-medium text-foreground hover:underline">
+    <div className={cn("flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted-foreground", className)}>
+      <Link to={`/projects/${card.projectId}`} className="inline-flex items-center gap-1.5 font-bold text-foreground hover:underline">
         <ProjectMark name={card.projectName} icon={card.projectIcon} accent={card.projectAccent} className="size-5 rounded-md text-[10px]" />
         {card.projectName}
       </Link>
       <span aria-hidden>·</span>
-      <Badge variant="secondary" className="gap-1">
-        <Icon icon={TYPE_ICON[card.type]} size={12} />
-        {TYPE_LABEL[card.type]}
-      </Badge>
+      <span>{TYPE_LABEL[card.type]}</span>
       <span aria-hidden>·</span>
-      <span className="inline-flex items-center gap-1">
-        <Icon icon={KIND_ICON[card.kind]} size={13} />
-        {kindLabel(card.kind)}
-      </span>
+      <span>{kindLabel(card.kind)}</span>
       <span aria-hidden>·</span>
       <span>{effortLabel(card.effort)}</span>
-      {/* Open cards get the picker below; a closed card just shows its mark. */}
-      {card.status !== "waiting" && card.status !== "needs_info" && <PriorityMark priority={card.priority} />}
+      {/* Open cards change priority behind the three dots; any card shows its mark. */}
+      <PriorityMark priority={card.priority} />
       {card.blocking && card.status === "waiting" && (
-        <Badge variant="outline" className="border-brand/40 text-brand">
+        <span className="inline-flex w-full items-center gap-2 font-bold text-destructive">
+          <span className="size-2 rounded-full bg-destructive" />
           Holding work up
-        </Badge>
+        </span>
       )}
     </div>
   )
@@ -120,6 +101,8 @@ function CardForm({ card, onDone, draft }: Props & { draft?: StoredDraft }) {
   const [cantOpen, setCantOpen] = useState(false)
   const [note, setNote] = useState("")
   const [changing, setChanging] = useState(false)
+  // "Not now", "Ask for more" and "Decline" wait behind the three dots (docs/brand.md: progressive disclosure).
+  const [moreOpen, setMoreOpen] = useState(false)
   const waiting = card.status === "waiting" || card.status === "needs_info" || changing
 
   // Everything below is optimistic: the screen changes now, and a failure rolls back with a toast (see useOptimistic).
@@ -190,16 +173,15 @@ function CardForm({ card, onDone, draft }: Props & { draft?: StoredDraft }) {
     <article className="flex flex-col gap-5">
       <div className="flex flex-col gap-3">
         <CardMeta card={card} />
-        {(card.status === "waiting" || card.status === "needs_info") && <PriorityPicker card={card} />}
-        <h2 className="text-xl leading-snug font-semibold tracking-tight text-balance md:text-2xl">{card.ask}</h2>
+        <h2 className="text-[22px] leading-snug font-extrabold tracking-tight text-balance md:text-2xl">{card.ask}</h2>
         <p className="text-[15px] leading-relaxed text-muted-foreground">{card.why}</p>
         {card.details && <MoreContext details={card.details} />}
         {card.followups.length > 0 && <Followups followups={card.followups} />}
       </div>
 
       {card.status === "needs_info" && !changing && (
-        <div className="flex flex-col gap-1 rounded-2xl border border-dashed p-4 text-sm">
-          <span className="font-medium">Waiting for an agent to add context</span>
+        <div className="flex flex-col gap-1 rounded-xl border border-dashed p-4 text-sm">
+          <span className="font-bold">Waiting for an agent to add context</span>
           <span className="text-muted-foreground">It comes back here when one does. You can still answer now.</span>
         </div>
       )}
@@ -221,14 +203,13 @@ function CardForm({ card, onDone, draft }: Props & { draft?: StoredDraft }) {
                   setMode("reply")
                 }}
                 className={cn(
-                  "flex min-h-12 items-center justify-between gap-3 rounded-2xl border bg-card px-4 py-3 text-left text-[15px] transition-colors hover:bg-muted/60",
-                  isPick && "border-brand/50",
-                  selected && "border-primary bg-muted ring-2 ring-primary/20"
+                  "flex min-h-12 items-center justify-between gap-3 rounded-lg border bg-card px-4 py-3 text-left text-[15px] transition-colors duration-150 hover:bg-muted/60",
+                  selected && "border-primary bg-accent text-accent-foreground hover:bg-accent"
                 )}
               >
-                <span className="font-medium">{c}</span>
+                <span className="font-semibold">{c}</span>
                 <span className="flex shrink-0 items-center gap-2">
-                  {isPick && <span className="text-xs text-brand">agent's pick</span>}
+                  {isPick && <span className="text-xs font-semibold text-brand">Agent's pick</span>}
                   {selected && <Icon icon={Tick02Icon} size={18} />}
                 </span>
               </button>
@@ -239,95 +220,60 @@ function CardForm({ card, onDone, draft }: Props & { draft?: StoredDraft }) {
 
       {waiting && (
         <div className="flex flex-col gap-3">
-          {isTask && (
-            <div className="grid grid-cols-2 gap-2">
-              <Button size="lg" className="h-12 rounded-full text-base" onClick={() => taskOutcome(TASK_DONE)}>
-                <Icon icon={CheckmarkCircle02Icon} data-icon="inline-start" />
-                Done
+          {/* One main button, and the three dots beside it. */}
+          <div className="flex items-stretch gap-2">
+            {isTask ? (
+              <>
+                <Button size="lg" className="h-12 flex-1 text-base" onClick={() => taskOutcome(TASK_DONE)}>
+                  Done
+                </Button>
+                <Button size="lg" variant="outline" className="h-12 flex-1 text-base" onClick={() => setCantOpen(true)}>
+                  Can't do
+                </Button>
+              </>
+            ) : picked ? (
+              <Button size="lg" className="h-12 min-w-0 flex-1 text-base" onClick={() => answer(picked)}>
+                <span className="truncate">Send "{picked}"</span>
               </Button>
-              <Button size="lg" variant="outline" className="h-12 rounded-full text-base" onClick={() => setCantOpen(true)}>
-                <Icon icon={Cancel01Icon} data-icon="inline-start" />
-                Can't do
-              </Button>
-            </div>
-          )}
-
-          {isTask ? null : picked ? (
-            <Button size="lg" className="h-12 rounded-full text-base" onClick={() => answer(picked)}>
-              <Icon icon={Tick02Icon} data-icon="inline-start" />
-              Send "{picked}"
-            </Button>
-          ) : (
-            hasPick && (
+            ) : hasPick ? (
               <Button
                 size="lg"
-                className="h-12 rounded-full text-base"
+                className="h-12 min-w-0 flex-1 text-base"
                 onClick={() => answer(pickIsChoice ? card.recommended! : undefined, pickIsChoice ? undefined : `Go with your pick: ${card.recommended}`)}
               >
-                <Icon icon={CheckmarkCircle02Icon} data-icon="inline-start" />
-                Go with yours{pickIsChoice ? `: ${card.recommended}` : ""}
+                <span className="truncate">Go with yours{pickIsChoice ? `: ${card.recommended}` : ""}</span>
               </Button>
-            )
-          )}
-
-          {/* One input. The chips say what the words are for, and the send button says what happens. */}
-          {!isTask && <div className="flex flex-col gap-2">
-            <ToggleGroup
-              variant="outline"
-              size="sm"
-              spacing={1}
-              aria-label="What this text is for"
-              value={[mode]}
-              onValueChange={(v) => v[0] && setMode(v[0] as Mode)}
-              className="flex-wrap"
-            >
-              {(Object.keys(MODES) as Mode[]).map((k) => (
-                <ToggleGroupItem key={k} value={k} className="rounded-full">
-                  <Icon icon={MODE_ICON[k]} data-icon="inline-start" />
-                  {MODES[k].label}
-                </ToggleGroupItem>
-              ))}
-            </ToggleGroup>
-            <VoiceInput
-              placeholder={
-                mode === "reply" ? (picked ? `Add a note to "${picked}" (optional)` : card.choices.length ? "Or say it in your own words" : m.placeholder) : m.placeholder
-              }
-              submitLabel={mode === "reply" && picked ? "Send with note" : m.send}
-              seed={draft && { n: draft.n, text: draft.text }}
-              onTyped={setTyped}
-              onSubmit={send}
-            />
-            {m.hint && <p className="text-xs text-muted-foreground">{m.hint}</p>}
-          </div>}
-
-          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-            <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Snooze">
-              <Icon icon={Clock01Icon} size={16} className="mr-0.5 text-muted-foreground" />
-              {snoozeQuick().map((o) => (
-                <Button key={o.label} variant="outline" size="sm" className="rounded-full" onClick={() => defer(o.until, o.label)}>
-                  {o.label}
-                </Button>
-              ))}
-              <Button
-                variant="outline"
-                size="sm"
-                className="rounded-full"
-                onClick={() => {
-                  setPickMin(toLocalInput(Date.now()))
-                  setPickAt(toLocalInput(snoozeQuick()[0].until))
-                  setPickOpen(true)
-                }}
-              >
-                Pick a time
-              </Button>
-            </div>
-            {!isTask && (
-              <Button variant="ghost" size="sm" onClick={() => setDeclineOpen(true)}>
-                <Icon icon={Cancel01Icon} data-icon="inline-start" />
-                No, don't do this
-              </Button>
+            ) : (
+              <span className="flex-1" />
             )}
+            <Button size="lg" variant="outline" className="size-12 shrink-0 p-0" aria-label="More: not now, ask for more, decline" onClick={() => setMoreOpen(true)}>
+              <Icon icon={MoreHorizontalIcon} size={22} />
+            </Button>
           </div>
+
+          {/* One input. Replying is the default; the dots switch it to a question or a note, and a label says so. */}
+          {!isTask && (
+            <div className="flex flex-col gap-2">
+              {mode !== "reply" && (
+                <div className="flex items-center justify-between gap-2 text-sm">
+                  <span className="font-bold">{m.label}</span>
+                  <button type="button" className="text-muted-foreground underline-offset-4 hover:underline" onClick={() => setMode("reply")}>
+                    Back to replying
+                  </button>
+                </div>
+              )}
+              <VoiceInput
+                placeholder={
+                  mode === "reply" ? (picked ? `Add a note to "${picked}" (optional)` : card.choices.length ? "Or say it in your own words" : m.placeholder) : m.placeholder
+                }
+                submitLabel={mode === "reply" && picked ? "Send with note" : m.send}
+                seed={draft && { n: draft.n, text: draft.text }}
+                onTyped={setTyped}
+                onSubmit={send}
+              />
+              {m.hint && <p className="text-xs text-muted-foreground">{m.hint}</p>}
+            </div>
+          )}
 
           {card.status !== "needs_info" && (
             <p className="text-xs text-muted-foreground">
@@ -336,6 +282,65 @@ function CardForm({ card, onDone, draft }: Props & { draft?: StoredDraft }) {
           )}
         </div>
       )}
+
+      <Drawer open={moreOpen} onOpenChange={setMoreOpen}>
+        <DrawerContent>
+          <DrawerHeader className="text-left!">
+            <DrawerTitle className="text-lg font-extrabold">Not ready to answer?</DrawerTitle>
+          </DrawerHeader>
+          <div className="flex flex-col gap-4 px-4 pt-3 pb-5">
+            <SheetGroup label="Not now">
+              {snoozeQuick().map((o) => (
+                <SheetRow
+                  key={o.label}
+                  title={o.label}
+                  onClick={() => {
+                    setMoreOpen(false)
+                    defer(o.until, o.label)
+                  }}
+                />
+              ))}
+              <SheetRow
+                title="Pick a time"
+                onClick={() => {
+                  setPickMin(toLocalInput(Date.now()))
+                  setPickAt(toLocalInput(snoozeQuick()[0].until))
+                  setMoreOpen(false)
+                  setPickOpen(true)
+                }}
+              />
+            </SheetGroup>
+            {!isTask && (
+              <SheetGroup>
+                <SheetRow
+                  title="Ask for more"
+                  onClick={() => {
+                    setMode("ask")
+                    setMoreOpen(false)
+                  }}
+                />
+                <SheetRow
+                  title="Add a note"
+                  onClick={() => {
+                    setMode("note")
+                    setMoreOpen(false)
+                  }}
+                />
+                <SheetRow
+                  title="Decline"
+                  hint="Agents won't ask this again"
+                  destructive
+                  onClick={() => {
+                    setMoreOpen(false)
+                    setDeclineOpen(true)
+                  }}
+                />
+              </SheetGroup>
+            )}
+            {(card.status === "waiting" || card.status === "needs_info") && <PriorityPicker card={card} />}
+          </div>
+        </DrawerContent>
+      </Drawer>
 
       <Context card={card} />
 
@@ -397,22 +402,34 @@ function CardForm({ card, onDone, draft }: Props & { draft?: StoredDraft }) {
   )
 }
 
-const MODE_ICON = {
-  reply: SentIcon,
-  ask: BubbleChatQuestionIcon,
-  note: Edit02Icon,
-} as const
+function SheetGroup({ label, children }: { label?: string; children: React.ReactNode }) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      {label && <span className="text-xs font-semibold text-muted-foreground">{label}</span>}
+      <div className="flex flex-col divide-y overflow-hidden rounded-xl border bg-card">{children}</div>
+    </div>
+  )
+}
+
+function SheetRow({ title, hint, destructive, onClick }: { title: string; hint?: string; destructive?: boolean; onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} className="flex min-h-12 flex-col justify-center px-4 py-2.5 text-left transition-colors hover:bg-muted/60 active:bg-muted">
+      <span className={cn("text-[15px] font-semibold", destructive && "text-destructive")}>{title}</span>
+      {hint && <span className="text-xs text-muted-foreground">{hint}</span>}
+    </button>
+  )
+}
 
 /** The second level of context: there when you want it, out of the way when you don't. */
 export function MoreContext({ details }: { details: string }) {
   const [open, setOpen] = useState(false)
   return (
     <div className="flex flex-col gap-2">
-      <Button variant="outline" size="sm" className="self-start rounded-full" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <Icon icon={open ? ArrowUp01Icon : ArrowDown01Icon} data-icon="inline-start" />
+      <button type="button" className="flex items-center gap-1 self-start text-sm font-bold text-brand underline-offset-4 hover:underline" aria-expanded={open} onClick={() => setOpen(!open)}>
         {open ? "Less context" : "More context"}
-      </Button>
-      {open && <div className="rounded-2xl bg-muted/60 p-4 text-sm leading-relaxed whitespace-pre-wrap">{details}</div>}
+        <Icon icon={open ? ArrowUp01Icon : ArrowDown01Icon} size={16} />
+      </button>
+      {open && <div className="rounded-xl border bg-card p-4 text-sm leading-relaxed whitespace-pre-wrap">{details}</div>}
     </div>
   )
 }
@@ -427,9 +444,8 @@ function Followups({ followups }: { followups: Followup[] }) {
             {f.q}
           </p>
           {f.a ? (
-            <p className={cn("rounded-xl p-3 leading-relaxed whitespace-pre-wrap", i === followups.length - 1 ? "bg-brand-soft" : "bg-muted/60")}>
+            <p className={cn("rounded-lg p-3 leading-relaxed whitespace-pre-wrap", i === followups.length - 1 ? "bg-accent text-accent-foreground" : "bg-muted")}>
               <span className="mb-1 flex items-center gap-1.5 text-xs text-muted-foreground">
-                <Icon icon={Robot01Icon} size={13} />
                 {f.by ?? "An agent"} · {ago(f.answeredAt!)}
               </span>
               {f.a}
@@ -444,11 +460,11 @@ function Followups({ followups }: { followups: Followup[] }) {
 }
 
 function Outcome({ card, onChange }: { card: Card; onChange: () => void }) {
-  const tone = card.status === "declined" ? "border-destructive/30 bg-destructive/5" : card.status === "picked_up" ? "border-brand/30 bg-brand-soft" : "bg-muted/50"
+  const tone = card.status === "declined" ? "border-destructive/40 bg-card" : "bg-card"
   return (
-    <div className={cn("flex flex-col gap-2 rounded-2xl border p-4", tone)}>
+    <div className={cn("flex flex-col gap-2 rounded-xl border p-4", tone)}>
       <div className="flex items-center justify-between gap-2">
-        <span className="text-sm font-medium">{STATUS_LABEL[card.status]}</span>
+        <span className="text-sm font-bold">{STATUS_LABEL[card.status]}</span>
         {card.answeredAt && <span className="text-xs text-muted-foreground">{ago(card.answeredAt)}</span>}
       </div>
       {card.answer && (
@@ -518,8 +534,7 @@ function Context({ card }: { card: Card }) {
         )}
       </dl>
       {card.blocking && card.status === "waiting" && (
-        <p className="flex items-center gap-2 text-xs text-brand">
-          <Icon icon={Alert02Icon} size={14} />
+        <p className="text-xs text-destructive">
           The agent says work is stopped until this is answered.
         </p>
       )}
