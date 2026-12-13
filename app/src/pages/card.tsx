@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { Separator } from "@/components/ui/separator"
 import { Skeleton } from "@/components/ui/skeleton"
+import { useAutoAdvance } from "@/lib/advance"
 import { useCard, useCardActions } from "@/lib/api"
 import { ago } from "@/lib/time"
 
@@ -32,6 +33,7 @@ export function CardPage() {
   const navigate = useNavigate()
   const { data, isLoading } = useCard(id)
   const actions = useCardActions()
+  const advance = useAutoAdvance()
 
   return (
     <div className="flex flex-col gap-6">
@@ -54,7 +56,7 @@ export function CardPage() {
         </Empty>
       ) : (
         <>
-          <CardView card={data.card} />
+          <CardView card={data.card} onDone={() => advance.enabled && advance.goNext(id)} />
           <Separator />
           <section className="flex flex-col gap-3">
             <h3 className="text-sm font-medium text-muted-foreground">History</h3>
@@ -71,13 +73,15 @@ export function CardPage() {
                 </li>
               ))}
             </ol>
-            <VoiceInput
-              placeholder="Add a note for the agents (doesn't answer the card)"
-              submitLabel="Add note"
-              rows={1}
-              busy={actions.note.isPending}
-              onSubmit={(body) => actions.note.mutateAsync({ id: data.card.id, body })}
-            />
+            {/* While a card is waiting, notes go through its one input above. */}
+            {!["waiting", "needs_info"].includes(data.card.status) && (
+              <VoiceInput
+                placeholder="Add a note for the agents (doesn't change the answer)"
+                submitLabel="Add note"
+                rows={1}
+                onSubmit={(body) => actions.note.mutateAsync({ id: data.card.id, body })}
+              />
+            )}
           </section>
         </>
       )}

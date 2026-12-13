@@ -10,23 +10,18 @@ import {
   Clock01Icon,
   GitBranchIcon,
   LinkSquare02Icon,
+  Edit02Icon,
   Robot01Icon,
+  SentIcon,
   Tick02Icon,
 } from "@hugeicons/core-free-icons"
 import { STATUS_LABEL, effortLabel, kindLabel, type Card, type Followup } from "@shared/model"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
-import { Spinner } from "@/components/ui/spinner"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Textarea } from "@/components/ui/textarea"
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { toast } from "@/components/ui/toast"
 import { useCardActions } from "@/lib/api"
 import { ago, snoozeOptions, when } from "@/lib/time"
@@ -58,82 +53,94 @@ export function CardMeta({ card, className }: { card: Card; className?: string }
 
 type Props = {
   card: Card
-  /** Called after any action that moves the card out of your hands (answer, decline, snooze, ask for more). */
+  /** Called as soon as an action moves the card out of your hands (answer, decline, snooze, ask for more). */
   onDone?: (what: "answered" | "declined" | "deferred" | "asked") => void
   compact?: boolean
 }
+
+/** What the text box does when you send. One box, several meanings, always labelled. */
+const MODES = {
+  reply: {
+    label: "Reply",
+    send: "Send",
+    placeholder: "Your answer: type or talk",
+    hint: null,
+  },
+  ask: {
+    label: "Ask for more",
+    send: "Ask",
+    placeholder: "What do you need to know? e.g. What breaks if we pick SQLite?",
+    hint: "Goes back to the agents. The card returns here when one answers.",
+  },
+  note: {
+    label: "Something else",
+    send: "Add note",
+    placeholder: "Anything else for the agents: a thought, a warning, a change of plan",
+    hint: "A note for the agents. It doesn't answer the card.",
+  },
+} as const
+type Mode = keyof typeof MODES
 
 /** One card, answerable in seconds: the agent's pick in one tap, a choice, a few words, or a voice note. */
 export function CardView({ card, onDone }: Props) {
   const actions = useCardActions()
   const [picked, setPicked] = useState<string | null>(null)
+  const [mode, setMode] = useState<Mode>("reply")
   const [declineOpen, setDeclineOpen] = useState(false)
   const [reason, setReason] = useState("")
   const [changing, setChanging] = useState(false)
-  const [askOpen, setAskOpen] = useState(false)
   const waiting = card.status === "waiting" || card.status === "needs_info" || changing
-  const busy = actions.answer.isPending || actions.decline.isPending || actions.defer.isPending || actions.moreInfo.isPending
 
-  const fail = (e: Error) => toast.add({ title: "Didn't go through", description: e.message, type: "error" })
-
+  // Everything below is optimistic: the screen changes now, and a failure rolls back with a toast (see useOptimistic).
   const answer = (choice?: string, text?: string, via: "tap" | "text" | "voice" = "tap") => {
     // For offers, "No" is a decline, so it's remembered.
     if (card.type === "offer" && choice === "No" && !text) return setDeclineOpen(true)
-    actions.answer.mutate(
-      { id: card.id, answer: { choice: choice ?? undefined, text, via } },
-      {
-        onSuccess: () => {
-          setChanging(false)
-          setPicked(null)
-          toast.add({ title: "Sent", description: "It'll reach the agent next time it checks in." })
-          onDone?.("answered")
-        },
-        onError: fail,
-      },
-    )
+    actions.answer.mutate({
+      id: card.id,
+      answer: { choice: choice ?? undefined, text, via },
+    })
+    setChanging(false)
+    setPicked(null)
+    onDone?.("answered")
   }
 
-  const decline = () =>
-    actions.decline.mutate(
-      { id: card.id, reason: reason.trim() || undefined },
-      {
-        onSuccess: () => {
-          setDeclineOpen(false)
-          setReason("")
-          toast.add({ title: "Declined", description: "Remembered. Agents won't ask this again." })
-          onDone?.("declined")
-        },
-        onError: fail,
-      },
-    )
+  const decline = () => {
+    actions.decline.mutate({ id: card.id, reason: reason.trim() || undefined })
+    setDeclineOpen(false)
+    setReason("")
+    toast.add({
+      title: "Declined",
+      description: "Remembered. Agents won't ask this again.",
+    })
+    onDone?.("declined")
+  }
 
-  const defer = (until: number, label: string) =>
-    actions.defer.mutate(
-      { id: card.id, until },
-      {
-        onSuccess: () => {
-          toast.add({ title: `Back ${label.toLowerCase()}`, description: "Out of sight until then." })
-          onDone?.("deferred")
-        },
-        onError: fail,
-      },
-    )
+  const defer = (until: number, label: string) => {
+    actions.defer.mutate({ id: card.id, until })
+    toast.add({
+      title: `Back ${label.toLowerCase()}`,
+      description: "Out of sight until then.",
+    })
+    onDone?.("deferred")
+  }
 
-  const askForMore = (question: string, via: "text" | "voice") =>
-    actions.moreInfo.mutateAsync(
-      { id: card.id, question, via },
-      {
-        onSuccess: () => {
-          setAskOpen(false)
-          toast.add({ title: "Asked", description: "The card comes back here when an agent adds context." })
-          onDone?.("asked")
-        },
-        onError: fail,
-      },
-    )
+  const send = (text: string, via: "text" | "voice") => {
+    if (mode === "ask") {
+      actions.moreInfo.mutate({ id: card.id, question: text, via })
+      onDone?.("asked")
+    } else if (mode === "note") {
+      actions.note.mutate({ id: card.id, body: text })
+      setMode("reply")
+      toast.add({
+        title: "Note added",
+        description: "The agents see it next time they check. The card is still waiting.",
+      })
+    } else answer(picked ?? undefined, text, via)
+  }
 
   const hasPick = !!card.recommended
   const pickIsChoice = hasPick && card.choices.includes(card.recommended!)
+  const m = MODES[mode]
 
   return (
     <article className="flex flex-col gap-5">
@@ -164,12 +171,14 @@ export function CardView({ card, onDone }: Props) {
               <button
                 key={c}
                 type="button"
-                disabled={busy}
-                onClick={() => setPicked(selected ? null : c)}
+                onClick={() => {
+                  setPicked(selected ? null : c)
+                  setMode("reply")
+                }}
                 className={cn(
                   "flex min-h-12 items-center justify-between gap-3 rounded-2xl border bg-card px-4 py-3 text-left text-[15px] transition-colors hover:bg-muted/60",
                   isPick && "border-brand/50",
-                  selected && "border-primary bg-muted ring-2 ring-primary/20",
+                  selected && "border-primary bg-muted ring-2 ring-primary/20"
                 )}
               >
                 <span className="font-medium">{c}</span>
@@ -186,29 +195,54 @@ export function CardView({ card, onDone }: Props) {
       {waiting && (
         <div className="flex flex-col gap-3">
           {picked ? (
-            <Button size="lg" className="h-12 rounded-full text-base" disabled={busy} onClick={() => answer(picked)}>
-              {busy ? <Spinner data-icon="inline-start" /> : <Icon icon={Tick02Icon} data-icon="inline-start" />}
+            <Button size="lg" className="h-12 rounded-full text-base" onClick={() => answer(picked)}>
+              <Icon icon={Tick02Icon} data-icon="inline-start" />
               Send "{picked}"
             </Button>
           ) : (
             hasPick && (
-              <Button size="lg" className="h-12 rounded-full text-base" disabled={busy} onClick={() => answer(pickIsChoice ? card.recommended! : undefined, pickIsChoice ? undefined : `Go with your pick: ${card.recommended}`)}>
-                {busy ? <Spinner data-icon="inline-start" /> : <Icon icon={CheckmarkCircle02Icon} data-icon="inline-start" />}
+              <Button
+                size="lg"
+                className="h-12 rounded-full text-base"
+                onClick={() => answer(pickIsChoice ? card.recommended! : undefined, pickIsChoice ? undefined : `Go with your pick: ${card.recommended}`)}
+              >
+                <Icon icon={CheckmarkCircle02Icon} data-icon="inline-start" />
                 Go with yours{pickIsChoice ? `: ${card.recommended}` : ""}
               </Button>
             )
           )}
 
-          <VoiceInput
-            placeholder={picked ? `Add a note to "${picked}" (optional)` : card.choices.length ? "Or say it in your own words" : "Your answer: type or talk"}
-            submitLabel={picked ? "Send with note" : "Send"}
-            busy={busy}
-            onSubmit={(text, via) => answer(picked ?? undefined, text, via)}
-          />
+          {/* One input. The chips say what the words are for, and the send button says what happens. */}
+          <div className="flex flex-col gap-2">
+            <ToggleGroup
+              variant="outline"
+              size="sm"
+              spacing={1}
+              aria-label="What this text is for"
+              value={[mode]}
+              onValueChange={(v) => v[0] && setMode(v[0] as Mode)}
+              className="flex-wrap"
+            >
+              {(Object.keys(MODES) as Mode[]).map((k) => (
+                <ToggleGroupItem key={k} value={k} className="rounded-full">
+                  <Icon icon={MODE_ICON[k]} data-icon="inline-start" />
+                  {MODES[k].label}
+                </ToggleGroupItem>
+              ))}
+            </ToggleGroup>
+            <VoiceInput
+              placeholder={
+                mode === "reply" ? (picked ? `Add a note to "${picked}" (optional)` : card.choices.length ? "Or say it in your own words" : m.placeholder) : m.placeholder
+              }
+              submitLabel={mode === "reply" && picked ? "Send with note" : m.send}
+              onSubmit={send}
+            />
+            {m.hint && <p className="text-xs text-muted-foreground">{m.hint}</p>}
+          </div>
 
           <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
             <DropdownMenu>
-              <DropdownMenuTrigger render={<Button variant="ghost" size="sm" disabled={busy} />}>
+              <DropdownMenuTrigger render={<Button variant="ghost" size="sm" />}>
                 <Icon icon={Clock01Icon} data-icon="inline-start" />
                 Not now
               </DropdownMenuTrigger>
@@ -224,11 +258,7 @@ export function CardView({ card, onDone }: Props) {
                 </DropdownMenuGroup>
               </DropdownMenuContent>
             </DropdownMenu>
-            <Button variant="ghost" size="sm" disabled={busy} onClick={() => setAskOpen(true)}>
-              <Icon icon={BubbleChatQuestionIcon} data-icon="inline-start" />
-              Ask for more
-            </Button>
-            <Button variant="ghost" size="sm" disabled={busy} onClick={() => setDeclineOpen(true)}>
+            <Button variant="ghost" size="sm" onClick={() => setDeclineOpen(true)}>
               <Icon icon={Cancel01Icon} data-icon="inline-start" />
               No, don't do this
             </Button>
@@ -244,18 +274,6 @@ export function CardView({ card, onDone }: Props) {
 
       <Context card={card} />
 
-      <Dialog open={askOpen} onOpenChange={setAskOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Ask for more context</DialogTitle>
-            <DialogDescription>
-              What do you need to know to decide? The card goes back to the agents in {card.projectName}; it returns here when one answers. Its default waits meanwhile.
-            </DialogDescription>
-          </DialogHeader>
-          <VoiceInput placeholder="e.g. What breaks if we pick SQLite?" submitLabel="Ask" autoFocus busy={actions.moreInfo.isPending} onSubmit={askForMore} />
-        </DialogContent>
-      </Dialog>
-
       <Dialog open={declineOpen} onOpenChange={setDeclineOpen}>
         <DialogContent>
           <DialogHeader>
@@ -267,8 +285,7 @@ export function CardView({ card, onDone }: Props) {
             <Button variant="ghost" onClick={() => setDeclineOpen(false)}>
               Cancel
             </Button>
-            <Button variant="destructive" onClick={decline} disabled={actions.decline.isPending}>
-              {actions.decline.isPending && <Spinner data-icon="inline-start" />}
+            <Button variant="destructive" onClick={decline}>
               Decline
             </Button>
           </DialogFooter>
@@ -278,12 +295,18 @@ export function CardView({ card, onDone }: Props) {
   )
 }
 
+const MODE_ICON = {
+  reply: SentIcon,
+  ask: BubbleChatQuestionIcon,
+  note: Edit02Icon,
+} as const
+
 /** The second level of context: there when you want it, out of the way when you don't. */
-function MoreContext({ details }: { details: string }) {
+export function MoreContext({ details }: { details: string }) {
   const [open, setOpen] = useState(false)
   return (
     <div className="flex flex-col gap-2">
-      <Button variant="ghost" size="sm" className="-ml-2 self-start" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <Button variant="outline" size="sm" className="self-start rounded-full" aria-expanded={open} onClick={() => setOpen(!open)}>
         <Icon icon={open ? ArrowUp01Icon : ArrowDown01Icon} data-icon="inline-start" />
         {open ? "Less context" : "More context"}
       </Button>
@@ -319,8 +342,7 @@ function Followups({ followups }: { followups: Followup[] }) {
 }
 
 function Outcome({ card, onChange }: { card: Card; onChange: () => void }) {
-  const tone =
-    card.status === "declined" ? "border-destructive/30 bg-destructive/5" : card.status === "picked_up" ? "border-brand/30 bg-brand-soft" : "bg-muted/50"
+  const tone = card.status === "declined" ? "border-destructive/30 bg-destructive/5" : card.status === "picked_up" ? "border-brand/30 bg-brand-soft" : "bg-muted/50"
   return (
     <div className={cn("flex flex-col gap-2 rounded-2xl border p-4", tone)}>
       <div className="flex items-center justify-between gap-2">

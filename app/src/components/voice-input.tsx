@@ -9,6 +9,7 @@ import { Icon } from "./icons"
 type Props = {
   placeholder?: string
   submitLabel?: string
+  /** Only for things that really have to wait. Optimistic actions don't need it. */
   busy?: boolean
   onSubmit: (text: string, via: "text" | "voice") => void | Promise<unknown>
   autoFocus?: boolean
@@ -26,12 +27,14 @@ export function VoiceInput({ placeholder = "Type, or tap the mic and talk", subm
   const onError = useCallback((m: string) => toast.add({ title: "Voice note", description: m, type: "error" }), [])
   const voice = useVoiceNote(onText, onError)
 
-  const submit = async () => {
+  // Clear at once: the action is optimistic. If it fails, the words come back so nothing is lost.
+  const submit = () => {
     const t = text.trim()
     if (!t) return
-    await onSubmit(t, usedVoice ? "voice" : "text")
+    const via = usedVoice ? "voice" : "text"
     setText("")
     setUsedVoice(false)
+    Promise.resolve(onSubmit(t, via)).catch(() => setText((cur) => cur || t))
   }
 
   const recording = voice.state === "recording"

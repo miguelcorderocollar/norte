@@ -169,6 +169,10 @@ export type Settings = {
   projectBudget: number
   transcriptionModel: string
   transcriptionLanguage: string // "" = auto
+  /** After you handle a card, go straight to the next waiting one. */
+  autoAdvance: boolean
+  /** The one-time "we moved you on" explanation has been shown. */
+  autoAdvanceNoticeSeen: boolean
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -182,6 +186,8 @@ export const DEFAULT_SETTINGS: Settings = {
   projectBudget: 5,
   transcriptionModel: "openai/whisper-large-v3-turbo",
   transcriptionLanguage: "",
+  autoAdvance: true,
+  autoAdvanceNoticeSeen: false,
 }
 
 export type HomeSummary = {
