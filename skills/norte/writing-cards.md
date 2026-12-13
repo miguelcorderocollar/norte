@@ -125,6 +125,16 @@ After:
 - **It is not `blocking`.** `blocking` means work is stopped and can interrupt him. A high card never does.
 - Change it later with `update_card` if things shift. `check`, `list_cards` and `get_card` show it, and he may have changed it.
 
+## Stage and guidelines: when not to ask
+
+Check the project's stage first (`check` shows it, `projects` lists it).
+
+- **Building:** if the choice is easy to change later, decide it and say so in the PR. A tap-sized design or ideas question ("three or four levels?", "which icon?") is almost never worth a card. Ask about money, secrets, deleting data, taste or direction, and anything hard to undo.
+- **Live:** ask before user-facing changes, data migrations and anything risky.
+- The project's **guidelines** can move the line either way. Read them before you write a card.
+
+Norte warns, but never rejects, when a Building project gets a design or ideas card at tap effort.
+
 ## Cards and issues
 
 The issue holds the long context. The card is where Miguel decides.

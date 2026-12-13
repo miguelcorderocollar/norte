@@ -102,3 +102,7 @@ export function inRange(hhmm: string, start: string, end: string) {
   const e = toMinutes(end)
   return s <= e ? t >= s && t < e : t >= s || t < e
 }
+
+/** A quick note still "pending" after this long is treated as unrouted (the background work was lost). */
+export const PENDING_MS = 2 * 60_000
+export const isPending = (routing: string | null, createdAt: number) => routing === "pending" && now() - createdAt < PENDING_MS

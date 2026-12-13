@@ -47,6 +47,7 @@ import { search } from "./search"
 import { seed, seedCalls } from "./seed"
 import { createToken, getSettings, listTokens, revokeToken, saveSettings, verifyToken } from "./settings"
 import { transcribe } from "./transcribe"
+import { addQuickItem, itemPlacement, moveItem, routeQuickItem } from "./routing"
 import { autoTitleItem, autoTitleThread, backfillTitles } from "./titles"
 import { createVoiceSession, endVoiceCall, listVoiceCalls, recordVoiceAction, removeVoiceAction, voiceUsage } from "./voice"
 
@@ -217,6 +218,25 @@ api.post("/feedback", async (c) => {
   const thread = await createThread(c.env, body)
   if (!body.title?.trim()) c.executionCtx.waitUntil(autoTitleThread(c.env, thread.thread.id))
   return c.json(thread)
+})
+// One-tap feedback (#32): file the note in the Inbox at once, route it with a cheap model in the background.
+api.post("/feedback/quick", async (c) => {
+  const { body } = await c.req.json<{ body?: string }>()
+  if (!body?.trim()) return c.json({ error: "Nothing to file" }, 400)
+  const { itemId, threadId } = await addQuickItem(c.env, body)
+  c.executionCtx.waitUntil(routeQuickItem(c.env, itemId))
+  return c.json({ itemId, threadId })
+})
+api.get("/feedback/items/:id/placement", async (c) => {
+  const p = await itemPlacement(c.env, id(c))
+  return p ? c.json(p) : c.json({ error: "Not found" }, 404)
+})
+api.post("/feedback/items/:id/move", async (c) => {
+  const to = await c.req.json<{ threadId?: number; projectId?: string }>()
+  const target = to.threadId ? { threadId: to.threadId } : to.projectId ? { projectId: to.projectId } : null
+  if (!target) return c.json({ error: "Say where to move it" }, 400)
+  const threadId = await moveItem(c.env, id(c), target)
+  return threadId ? c.json({ threadId }) : c.json({ error: "Couldn't find that item or place" }, 404)
 })
 api.get("/feedback/:id", async (c) => {
   const t = await getThread(c.env, id(c))

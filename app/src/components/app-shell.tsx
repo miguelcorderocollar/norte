@@ -5,6 +5,8 @@ import { useHome } from "@/lib/api"
 import { Compass, Icon } from "./icons"
 import { Kbd } from "./ui/kbd"
 import { useSearchDialog } from "./search"
+import { QuickFeedback } from "./quick-feedback"
+import { MoveFeedback } from "./move-feedback"
 
 const NAV = [
   { to: "/", label: "Home", icon: Home01Icon, end: true },
@@ -72,6 +74,9 @@ export function AppShell() {
           <Outlet />
         </main>
       </div>
+
+      <QuickFeedback aboveTabBar={!focus} />
+      <MoveFeedback />
 
       {/* Phone tab bar */}
       {!focus && (

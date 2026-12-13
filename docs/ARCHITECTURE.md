@@ -53,7 +53,7 @@ Agents put **cards** into an always-on **store** over MCP. Miguel answers them o
 
 | Tool | What it does |
 |---|---|
-| `ask` | Put a card in front of Miguel: question, offer, approval or task. Refuses near-duplicates, things he declined, and anything over the project's budget. |
+| `ask` | Put a card in front of Miguel: question, offer, approval or task. Refuses near-duplicates and things he declined. No card limit. |
 | `check` | Answers to act on, declined/defaulted outcomes, cards where Miguel wants more context, new feedback. |
 | `ack` | "I acted on this answer", with one line on what was done. |
 | `add_context` | Answer Miguel's "Ask for more" on a card. Can also replace `details`, `recommended` (the agent's pick) and `choices`; a changed pick is noted in the card's history. The card goes back to him. |

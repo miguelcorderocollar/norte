@@ -12,13 +12,13 @@ Things I decided myself because they're cheap to undo, and things I assumed beca
 | **Kinds: 6.** direction · architecture · design & UI · review · ideas · only you | Miguel asked me to be critical. Added *direction* (what/why/scope: most of what agents should ask) and *review* (check something done). Left out "bug" (agents fix, not ask) and "urgent" (that's the blocking flag). On 2026-12-13 he folded *code* into *architecture*, and *practical* became *only you* (#12). | `KINDS` in `app/shared/model.ts`. Also a card in the app. |
 | **Effort** has three levels: tap · a minute · real thinking | Enough for a "something quick" door. | Edit the list. |
 | **Default expiry: 7 days** unless the agent sets a date | Long enough for a weekend; short enough that the pile clears. | One setting. |
-| **No limit on open cards** (was 5 per project) | Miguel, 2026-12-13: "if you need 50 cards, we can have 50 cards." A limit made agents withdraw cards and keep things in chat. | One setting; per project or global. |
+| **No limit on open cards** (was 5 per project) | Miguel, 2026-12-13: "if you need 50 cards, we can have 50 cards." A limit made agents withdraw cards and keep things in chat. The limit is gone from the code and the app, so every card reaches Miguel. | Add it back in `askCard`. |
 | **Digests at 09:00 and 19:00**, Europe/Madrid, quiet 23:00–08:00 | Miguel chose digests by default. Every card, hourly, off and free windows are all in Settings. | Settings. |
 | **Offers** ("I could do X") are cards too, not a separate system | VISION.md asks for "work being offered to me"; same object, one more kind. | Split later if needed. |
 | **Two levels of context**, plus "Ask for more" as often as needed | Miguel asked for it (voice note, 2026-12-13). Each question and answer is a follow-up on the card, not a chat thread. | — |
 | ~~Voice audio kept 30 days~~ **Audio not kept**; only the text | Miguel's answer. Transcription via OpenRouter, `whisper-large-v3-turbo` (≈ $0.0002/min). | Settings → model. |
 | **"No" is remembered per project**, matched by project + similar title | Cheap version of "an agent that learns". | Smarter matching in Phase 4. |
-| **16 MCP tools** (see ARCHITECTURE.md). Offers are `ask` with `type: offer`, not a separate tool | Miguel: "we don't need to limit ourselves". One `ask` keeps the dedupe and budget rules in one place. | Add tools freely. |
+| **16 MCP tools** (see ARCHITECTURE.md). Offers are `ask` with `type: offer`, not a separate tool | Miguel: "we don't need to limit ourselves". One `ask` keeps the dedupe rules in one place. | Add tools freely. |
 | Every record has a **`person`** field | Multi-user later without a migration. | Ignore it. |
 | **TypeScript** for server, MCP and PWA | One language; MCP SDK, Workers and the web app all use it. | Before Phase 0 only. |
 | UI in **English**; voice in English or Spanish | Docs are in English; Whisper handles both. | Setting. |

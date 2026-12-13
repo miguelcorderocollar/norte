@@ -22,9 +22,19 @@ Ask when the answer changes what you build and it's Miguel's call:
 - something only he can do (accounts, keys, money);
 - an offer of extra work you think is worth it.
 
+## Stage and guidelines
+
+Every project has a stage, and may have guidelines. `check` with `project` shows them the first time you check in, and again whenever they change. `projects` lists them any time. Follow them.
+
+- **Building** (the default): agents decide anything easy to change later. Cards are for money, secrets, data, taste and hard-to-undo choices. "Three or four priority levels?" is not a card: pick one, note it in the PR, and move on.
+- **Live**: real users. Ask before user-facing changes, data migrations and anything risky.
+- **Guidelines** are the project's own rules on how free you are and what is or isn't a card. They win over the general advice here.
+
+If you ask a likely-reversible card (design or ideas, a tap) in a Building project, the reply adds a gentle note. The card is still created; use the note to ask less next time.
+
 Don't ask when:
 - the code, docs or `decisions` already answer it;
-- a sensible default exists and is cheap to change later. Decide, and note the decision;
+- a sensible default exists and is cheap to change later. Decide, and note the decision. In a Building project this is the normal case;
 - it's a status update. Put that where the work lives.
 
 Before asking, call `decisions` for the project once per session, and `list_cards` if you might duplicate something. Use `search` to find anything by words: an old decision, a feedback note, a project. Norte also refuses near-duplicates and things he already declined; respect that instead of forcing.
@@ -63,7 +73,7 @@ Good:
 
 Not: "Thoughts on the database?", or a paragraph of context with no default.
 
-There's no limit on open cards by default: ask whenever Miguel should decide. A project can set a limit; if Norte says you're over it, decide yourself using your default, and note it.
+There's no limit on open cards: every card reaches Miguel, so ask whenever he should decide (but see the stage above: don't ask what you can decide).
 
 ## When to check
 

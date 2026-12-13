@@ -116,13 +116,18 @@ export type CardEvent = {
   body: string | null
 }
 
+export const PROJECT_STAGES = ["building", "live"] as const
+export type ProjectStage = (typeof PROJECT_STAGES)[number]
+
 export type Project = {
   id: string
   name: string
   description: string | null
   repoUrl: string | null
   interrupt: boolean
-  budget: number | null
+  stage: ProjectStage
+  /** Markdown, optional: how autonomous agents can be here, what is a card and what is not. */
+  guidelines: string | null
   createdAt: number
   lastActivityAt: number
   waiting: number
@@ -161,6 +166,8 @@ export type FeedbackItem = {
   title: string
   titleSource: "fallback" | "auto" | "manual"
   status: FeedbackStatus
+  /** A quick note whose project is still being worked out ("Filing…"). */
+  filing: boolean
   seenByAgentAt: number | null
   seenByMeAt: number | null
   createdAt: number
@@ -176,6 +183,8 @@ export type FeedbackThread = {
   title: string
   description: string | null
   status: "open" | "closed"
+  /** The Inbox: where quick notes wait until they are filed, and stay if no project fits. */
+  isInbox: boolean
   createdAt: number
   updatedAt: number
   itemCount: number
@@ -195,8 +204,6 @@ export type Settings = {
   quietHours: { start: string; end: string } | null
   interruptBlocking: boolean
   defaultExpiryDays: number
-  /** Waiting cards allowed per project. 0 = no limit (the default). */
-  projectBudget: number
   transcriptionModel: string
   transcriptionLanguage: string // "" = auto
   /** Voice calls (#15). */
@@ -217,7 +224,6 @@ export const DEFAULT_SETTINGS: Settings = {
   quietHours: { start: "23:00", end: "08:00" },
   interruptBlocking: true,
   defaultExpiryDays: 7,
-  projectBudget: 0,
   transcriptionModel: "openai/whisper-large-v3-turbo",
   transcriptionLanguage: "",
   voiceEnabled: true,

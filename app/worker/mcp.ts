@@ -1,5 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
 import { actorWarning, taskChoicesWarning } from "./choices"
+import { STAGE_TEXT, stageWarning } from "./stage"
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js"
 import { CfWorkerJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/cfworker"
 import { z } from "zod"
@@ -23,6 +24,7 @@ import {
   type SearchHit,
   type CardStatus,
   type Card,
+  type ProjectStage,
 } from "@shared/model"
 import {
   ackCard,
@@ -30,6 +32,7 @@ import {
   addContext,
   askCard,
   checkForAgent,
+  guidelinesForCheck,
   getCard,
   getEvents,
   getProject,
@@ -65,6 +68,7 @@ const INSTRUCTIONS = `Norte is where things that need Miguel wait for him. He an
 - Feedback threads hold Miguel's longer feedback. Read them with \`feedback_read\`, mark what you've seen, reply, and set statuses as you address items. When an item leads to an issue or PR, pass \`link\` to \`feedback_status\` (in_progress when you start, addressed when it ships) so Miguel sees where it went. Threads are Miguel's space: agents don't add items there; to ask him something, use \`ask\`.
 - Cards are questions, offers, approvals or tasks. A task is a to-do only Miguel can do ("Test push on your phone"): he taps Done or Can't do (with an optional note) or snoozes it. Read the outcome with \`check\` like any answer.
 - In choices, name who acts ("Miguel merges" / "Agent merges"), never "I" or "you": he reads them out of context.
+- Follow the project's stage and guidelines. \`check\` shows them once, and \`projects\` lists them. Building: decide anything easy to change later yourself. Live: ask before user-facing changes, data migrations and anything risky. Cards are for money, secrets, data, taste and hard-to-undo choices.
 - Don't put secrets or large code in cards. Summarise and link.`
 
 /** Status words for agents: STATUS_LABEL is written for Miguel ("Waiting on you"). */
@@ -230,9 +234,11 @@ If Miguel already declined or answered something similar, you get that back inst
         force: a.force,
       })
       let msg: string
+      let stage: ProjectStage | undefined
       switch (r.outcome) {
         case "created": {
           const project = await getProject(env, r.card.projectId)
+          stage = project?.stage
           ctx.waitUntil(notifyOnAsk(env, r.card, !!project?.interrupt).then(() => undefined))
           msg = `Card #${r.card.id} is waiting for Miguel. Carry on: don't wait. Note the ID in your plan. If nobody answers by ${fmtDate(r.card.defaultAt)}, the default applies: ${r.card.defaultAction}`
           break
@@ -246,11 +252,8 @@ If Miguel already declined or answered something similar, you get that back inst
         case "answered_before":
           msg = `Miguel already answered something similar:\n${cardText(r.card, true)}\nUse that answer. If it's genuinely different, ask again with force=true.`
           break
-        case "over_budget":
-          msg = `Not created: project already has ${r.waiting} cards waiting (this project's limit is ${r.budget}). Decide this yourself using your default, and note the decision where the work lives. Use blocking=true only if work truly cannot continue.`
-          break
       }
-      return text(msg + (r.outcome === "created" ? actorWarning(choices) + taskChoicesWarning(a.type, a.choices) : "") + (await footer(env, a.project)))
+      return text(msg + (r.outcome === "created" ? actorWarning(choices) + taskChoicesWarning(a.type, a.choices) + stageWarning(stage, a.kind, a.effort) : "") + (await footer(env, a.project)))
     },
   )
 
@@ -270,6 +273,8 @@ If Miguel already declined or answered something similar, you get that back inst
       const r = await checkForAgent(env, project, who(agent))
       const fb = await feedbackPendingForAgent(env, project ? slugify(project) : undefined)
       const parts: string[] = []
+      const guide = project ? await guidelinesForCheck(env, slugify(project), who(agent)) : ""
+      if (guide) parts.push(guide)
       if (r.answered.length) parts.push(`## Answers to act on (${r.answered.length})\n\n${r.answered.map((c) => cardText(c, true)).join("\n\n")}`)
       if (r.outcomes.length) parts.push(`## Outcomes (${r.outcomes.length})\n\n${r.outcomes.map((c) => cardText(c, true)).join("\n\n")}`)
       if (r.needsInfo.length)
@@ -518,13 +523,22 @@ If Miguel already declined or answered something similar, you get that back inst
     "projects",
     {
       title: "List projects",
-      description: "Projects in Norte with how much is waiting.",
+      description: "Projects in Norte with how much is waiting, their stage (building or live) and guidelines. Follow them.",
       inputSchema: {},
       annotations: { readOnlyHint: true },
     },
     async () => {
       const ps = await listProjects(env)
-      return text(ps.length ? ps.map((p) => `${p.id} — ${p.name}: ${p.waiting} waiting, ${p.answered} answered${p.repoUrl ? ` · ${p.repoUrl}` : ""}`).join("\n") : "No projects yet. They're created by `ask`.")
+      return text(
+        ps.length
+          ? ps
+              .map(
+                (p) =>
+                  `${p.id} — ${p.name} [${p.stage}]: ${p.waiting} waiting, ${p.answered} answered${p.repoUrl ? ` · ${p.repoUrl}` : ""}\n  ${STAGE_TEXT[p.stage]}${p.guidelines ? `\n  Guidelines: ${p.guidelines.replace(/\n/g, "\n  ")}` : ""}`,
+              )
+              .join("\n")
+          : "No projects yet. They're created by `ask`.",
+      )
     },
   )
 

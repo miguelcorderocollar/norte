@@ -1,6 +1,6 @@
 import { useRef } from "react"
 import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient, type QueryKey, type UseMutationResult } from "@tanstack/react-query"
-import type { Answer, Card, CardEvent, FeedbackItem, FeedbackStatus, FeedbackThread, HomeSummary, Priority, Project, SearchResults, SearchType, Settings } from "@shared/model"
+import type { Answer, Card, CardEvent, FeedbackItem, FeedbackStatus, FeedbackThread, HomeSummary, Priority, Project, ProjectStage, SearchResults, SearchType, Settings } from "@shared/model"
 import { useNavigate } from "react-router"
 import { toast } from "@/components/ui/toast"
 import { clearDraft, setDraft, type Draft } from "./drafts"
@@ -109,7 +109,7 @@ export const useThread = (id: number) =>
     queryFn: () => api<{ thread: FeedbackThread; items: FeedbackItem[] }>(`/feedback/${id}`),
     // A model title fills in a few seconds after a note is added: look again until none is waiting (or it's been a while).
     refetchInterval: (q) => {
-      const waiting = q.state.data?.items.some((i) => i.titleSource === "fallback" && Date.now() - i.createdAt < 120_000 && i.id > 0)
+      const waiting = q.state.data?.items.some((i) => i.id > 0 && (i.filing || (i.titleSource === "fallback" && Date.now() - i.createdAt < 120_000)))
       return waiting ? 3000 : false
     },
   })
@@ -467,6 +467,7 @@ export function useFeedbackActions() {
           title: v.title.trim(),
           description: v.description ?? null,
           status: "open",
+          isInbox: false,
           createdAt: t,
           updatedAt: t,
           itemCount: 0,
@@ -516,6 +517,7 @@ export function useFeedbackActions() {
           titleSource: "fallback",
           links: [],
           status: "new",
+          filing: false,
           seenByAgentAt: null,
           seenByMeAt: t,
           createdAt: t,
@@ -529,6 +531,21 @@ export function useFeedbackActions() {
               thread: { ...d.thread, itemCount: d.thread.itemCount + 1 },
               items: [...d.items, item],
             }
+        )
+      },
+    }),
+    // Move a note to another thread (or a project's latest thread). It leaves its old thread at once.
+    moveItem: useOptimistic<{ itemId: number; fromThreadId: number; threadId?: number; projectId?: string }, { threadId: number }>({
+      failTitle: "Couldn't move that note",
+      touches: FB,
+      mutationFn: (v) => api(`/feedback/items/${v.itemId}/move`, { method: "POST", json: v.threadId ? { threadId: v.threadId } : { projectId: v.projectId } }),
+      apply: (qc, v) => {
+        qc.setQueryData<{ thread: FeedbackThread; items: FeedbackItem[] }>(
+          ["thread", v.fromThreadId],
+          (d) => d && { thread: { ...d.thread, itemCount: Math.max(0, d.thread.itemCount - 1) }, items: d.items.filter((i) => i.id !== v.itemId) }
+        )
+        qc.setQueriesData<FeedbackThread[]>({ queryKey: ["threads"] }, (l) =>
+          l?.map((t) => (t.id === v.fromThreadId ? { ...t, itemCount: Math.max(0, t.itemCount - 1) } : t.id === v.threadId ? { ...t, itemCount: t.itemCount + 1 } : t))
         )
       },
     }),
@@ -622,7 +639,8 @@ export function useSaveProject() {
     {
       id: string
       interrupt?: boolean
-      budget?: number | null
+      stage?: ProjectStage
+      guidelines?: string | null
       name?: string
       description?: string | null
       repoUrl?: string | null

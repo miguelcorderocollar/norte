@@ -10,13 +10,14 @@ import type {
   Kind,
   Priority,
   Project,
+  ProjectStage,
   ReplyTo,
 } from "@shared/model"
 import { DEFAULT_PRIORITY, PRIORITIES, PRIORITY_IDS } from "@shared/model"
 import { linkLabel, mergeLinks, normalizeLinks, readLinks, type Link, type LinkInput } from "@shared/links"
-import { cardLimit, overLimit } from "./budget"
 import { PERSON, type Env } from "./env"
 import { getSettings } from "./settings"
+import { guidelinesNotice } from "./stage"
 import { now, parseJson, similarity, slugify } from "./util"
 
 type Row = Record<string, unknown>
@@ -105,7 +106,8 @@ function rowToProject(r: Row): Project {
     description: (r.description as string) ?? null,
     repoUrl: (r.repo_url as string) ?? null,
     interrupt: !!r.interrupt,
-    budget: (r.budget as number) ?? null,
+    stage: r.stage === "live" ? "live" : "building",
+    guidelines: (r.guidelines as string) ?? null,
     createdAt: r.created_at as number,
     lastActivityAt: r.last_activity_at as number,
     waiting: (r.waiting as number) ?? 0,
@@ -159,17 +161,18 @@ export async function upsertProject(
 export async function updateProjectSettings(
   env: Env,
   id: string,
-  patch: { name?: string; description?: string | null; repoUrl?: string | null; interrupt?: boolean; budget?: number | null },
+  patch: { name?: string; description?: string | null; repoUrl?: string | null; interrupt?: boolean; stage?: ProjectStage; guidelines?: string | null },
 ) {
   const p = await getProject(env, id)
   if (!p) return null
-  await env.DB.prepare(`UPDATE projects SET name = ?, description = ?, repo_url = ?, interrupt = ?, budget = ? WHERE id = ?`)
+  await env.DB.prepare(`UPDATE projects SET name = ?, description = ?, repo_url = ?, interrupt = ?, stage = ?, guidelines = ? WHERE id = ?`)
     .bind(
       patch.name ?? p.name,
       patch.description !== undefined ? patch.description : p.description,
       patch.repoUrl !== undefined ? patch.repoUrl : p.repoUrl,
       (patch.interrupt ?? p.interrupt) ? 1 : 0,
-      patch.budget !== undefined ? patch.budget : p.budget,
+      patch.stage === "live" || patch.stage === "building" ? patch.stage : p.stage,
+      patch.guidelines !== undefined ? patch.guidelines?.trim() || null : p.guidelines,
       id,
     )
     .run()
@@ -209,7 +212,6 @@ export type AskOutcome =
   | { outcome: "merged"; card: Card }
   | { outcome: "declined_before"; card: Card }
   | { outcome: "answered_before"; card: Card }
-  | { outcome: "over_budget"; waiting: number; budget: number }
 
 export async function askCard(env: Env, input: AskInput): Promise<AskOutcome> {
   const settings = await getSettings(env)
@@ -241,10 +243,6 @@ export async function askCard(env: Env, input: AskInput): Promise<AskOutcome> {
       }
       return { outcome: "merged", card: (await getCard(env, hit.id))! }
     }
-  }
-
-  if (overLimit(project.waiting, project.budget, settings.projectBudget, input.blocking)) {
-    return { outcome: "over_budget", waiting: project.waiting, budget: cardLimit(project.budget, settings.projectBudget)! }
   }
 
   const t = now()
@@ -476,6 +474,23 @@ export async function withdrawCard(env: Env, id: number, reason: string, by: str
     .run()
   await addEvent(env, id, "agent", "withdrawn", reason, by)
   return getCard(env, id)
+}
+
+/** Stage and guidelines for `check`: shown once per agent, again after a change. Two small queries. */
+export async function guidelinesForCheck(env: Env, projectId: string, agent: string) {
+  const p = await getProject(env, projectId)
+  if (!p) return ""
+  const seen = await env.DB.prepare(`SELECT stamp FROM agent_guidelines_seen WHERE project_id = ? AND agent = ?`)
+    .bind(p.id, agent)
+    .first<{ stamp: string }>()
+  const n = guidelinesNotice(p, seen?.stamp ?? null)
+  if (n.text)
+    await env.DB.prepare(
+      `INSERT INTO agent_guidelines_seen (project_id, agent, stamp, seen_at) VALUES (?, ?, ?, ?) ON CONFLICT(project_id, agent) DO UPDATE SET stamp = excluded.stamp, seen_at = excluded.seen_at`,
+    )
+      .bind(p.id, agent, n.stamp, now())
+      .run()
+  return n.text
 }
 
 /** What an agent gets when it checks in: answers to act on, plus outcomes it should know about. */
