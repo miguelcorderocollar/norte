@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { callSupported, useVoiceCall, type CallState } from "@/lib/call"
 import { useHome, useMe, useVoiceCalls, useVoiceUsage } from "@/lib/api"
 import { ago } from "@/lib/time"
+import { CallSummaryCard, CountChips, mmss } from "@/components/call-summary"
 import { cn } from "@/lib/utils"
 import { softCount } from "@shared/model"
 
@@ -19,8 +20,6 @@ const LABEL: Record<CallState, string> = {
   doing: "Working on it",
   ended: "Call ended",
 }
-
-const mmss = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`
 
 /** The orb: calm when listening, rings out when Norte talks. */
 function Orb({ state }: { state: CallState }) {
@@ -121,23 +120,23 @@ export function CallPage() {
           </ul>
         )}
 
-        {call.state === "ended" && call.result && (
-          <section className="flex w-full flex-col gap-2 rounded-3xl border bg-card p-4">
-            <h2 className="text-sm font-medium text-muted-foreground">Summary · {mmss(call.result.seconds)}</h2>
-            <p className="text-[15px] leading-relaxed">{call.result.summary}</p>
-          </section>
-        )}
+        {call.state === "ended" && call.result && <CallSummaryCard call={call.result} />}
 
         {call.state === "idle" && calls.data && calls.data.length > 0 && (
           <section className="mt-4 flex w-full flex-col gap-2">
-            <h2 className="text-sm font-medium text-muted-foreground">Recent calls</h2>
+            <div className="flex items-baseline justify-between">
+              <h2 className="text-sm font-medium text-muted-foreground">Recent calls</h2>
+              <Link to="/call/history" className="text-sm text-brand">
+                See all
+              </Link>
+            </div>
             <ul className="flex flex-col gap-2">
               {calls.data.slice(0, 5).map((c) => (
                 <li key={c.id} className="flex flex-col gap-1 rounded-2xl border bg-card p-3 text-sm">
                   <span className="text-xs text-muted-foreground">
                     {ago(c.startedAt)} · {mmss(c.seconds)}
-                    {c.actions.length > 0 && ` · ${c.actions.length} action${c.actions.length === 1 ? "" : "s"}`}
                   </span>
+                  <CountChips counts={c.counts} />
                   <span className="leading-relaxed">{c.summary ?? "No summary."}</span>
                 </li>
               ))}

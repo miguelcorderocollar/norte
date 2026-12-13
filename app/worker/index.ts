@@ -39,10 +39,10 @@ import {
   sendTest,
 } from "./notify"
 import { search } from "./search"
-import { seed } from "./seed"
+import { seed, seedCalls } from "./seed"
 import { createToken, getSettings, listTokens, revokeToken, saveSettings, verifyToken } from "./settings"
 import { transcribe } from "./transcribe"
-import { createVoiceSession, endVoiceCall, listVoiceCalls, voiceUsage } from "./voice"
+import { createVoiceSession, endVoiceCall, listVoiceCalls, recordVoiceAction, voiceUsage } from "./voice"
 
 type App = { Bindings: Env }
 const app = new Hono<App>()
@@ -218,7 +218,11 @@ api.post("/voice/session", async (c) => {
   return c.json(r.body, r.status as 200, { "Cache-Control": "no-store" })
 })
 api.get("/voice/usage", async (c) => c.json(await voiceUsage(c.env)))
-api.get("/voice/calls", async (c) => c.json(await listVoiceCalls(c.env)))
+api.get("/voice/calls", async (c) => c.json(await listVoiceCalls(c.env, { limit: Number(c.req.query("limit")) || undefined, project: c.req.query("project") || undefined })))
+api.post("/voice/calls/:id/actions", async (c) => {
+  const r = await recordVoiceAction(c.env, id(c), await c.req.json())
+  return "error" in r ? c.json({ error: r.error }, r.status) : c.json({ ok: true })
+})
 api.post("/voice/calls/:id/end", async (c) => {
   const call = await endVoiceCall(c.env, id(c), await c.req.json())
   return call ? c.json(call) : c.json({ error: "Not found or already ended." }, 404)
@@ -261,6 +265,8 @@ api.post("/transcribe", async (c) => {
 // Development helpers: run the scheduler now, or load example cards.
 api.post("/dev/tick", async (c) => (isDev(c.env) ? c.json(await runScheduler(c.env)) : c.json({ error: "dev only" }, 403)))
 api.post("/dev/seed", async (c) => (isDev(c.env) ? c.json(await seed(c.env, c.req.query("reset") === "1")) : c.json({ error: "dev only" }, 403)))
+
+api.post("/dev/seed-calls", async (c) => (isDev(c.env) ? c.json(await seedCalls(c.env)) : c.json({ error: "dev only" }, 403)))
 
 app.route("/api", api)
 app.notFound((c) => c.json({ error: "Not found" }, 404))

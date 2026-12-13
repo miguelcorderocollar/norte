@@ -1,5 +1,5 @@
-import { callCost, emptyUsage, VOICE_MODEL, VOICE_TRANSCRIBE_MODEL, BASELINE_COST_PER_MIN, realtimeTools } from "@shared/voice"
-import type { VoiceAction, VoiceCall, VoiceSession, VoiceUsage, VoiceUsageToday } from "@shared/voice"
+import { ACTION_KIND, callCost, emptyCounts, emptyUsage, VOICE_MODEL, VOICE_TRANSCRIBE_MODEL, BASELINE_COST_PER_MIN, realtimeTools } from "@shared/voice"
+import type { VoiceAction, VoiceCall, VoiceCounts, VoiceSession, VoiceUsage, VoiceUsageToday } from "@shared/voice"
 import { listCards } from "./cards"
 import { PERSON, type Env } from "./env"
 import { getSettings } from "./settings"
@@ -18,6 +18,8 @@ function rowToCall(r: Record<string, unknown>): VoiceCall {
     seconds: r.seconds as number,
     summary: (r.summary as string) ?? null,
     actions: parseJson<VoiceAction[]>(r.actions, []),
+    counts: emptyCounts(),
+    projects: [],
     costUsd: r.cost_usd as number,
   }
 }
@@ -150,12 +152,63 @@ export async function endVoiceCall(
   )
     .bind(now(), seconds, input.summary?.trim().slice(0, 1000) || null, JSON.stringify(actions), JSON.stringify(usage), callCost(usage, seconds), id, PERSON)
     .first()
-  return row ? rowToCall(row) : null
+  return row ? getVoiceCall(env, id) : null
 }
 
-export async function listVoiceCalls(env: Env, limit = 20) {
-  const { results } = await env.DB.prepare(`SELECT * FROM voice_calls WHERE person = ? AND ended_at IS NOT NULL ORDER BY started_at DESC LIMIT ?`)
-    .bind(PERSON, limit)
+/** Fill in counts and projects from the recorded actions. Older calls without rows fall back to the phone's own list. */
+async function withTallies(env: Env, rows: Record<string, unknown>[]) {
+  const calls = rows.map(rowToCall)
+  if (!calls.length) return calls
+  const marks = calls.map(() => "?").join(",")
+  const ids = calls.map((c) => c.id)
+  const [kinds, projects] = await Promise.all([
+    env.DB.prepare(`SELECT call_id, kind, COUNT(*) AS n FROM voice_call_actions WHERE call_id IN (${marks}) GROUP BY call_id, kind`).bind(...ids).all<{ call_id: number; kind: keyof VoiceCounts; n: number }>(),
+    env.DB.prepare(`SELECT DISTINCT a.call_id, p.id, p.name FROM voice_call_actions a JOIN projects p ON p.id = a.project_id WHERE a.call_id IN (${marks}) ORDER BY p.name`).bind(...ids).all<{ call_id: number; id: string; name: string }>(),
+  ])
+  const byId = new Map(calls.map((c) => [c.id, c]))
+  const recorded = new Set<number>()
+  for (const k of kinds.results) {
+    const c = byId.get(k.call_id)
+    if (c && k.kind in c.counts) {
+      c.counts[k.kind] = k.n
+      recorded.add(k.call_id)
+    }
+  }
+  for (const p of projects.results) byId.get(p.call_id)?.projects.push({ id: p.id, name: p.name })
+  for (const c of calls) {
+    if (recorded.has(c.id)) continue
+    for (const a of c.actions) {
+      const kind = ACTION_KIND[a.tool]
+      if (kind) c.counts[kind]++
+    }
+  }
+  return calls
+}
+
+/** Record one change a call's tool just made. Called by the phone after the tool succeeded. */
+export async function recordVoiceAction(env: Env, callId: number, a: { tool: string; cardId?: number; text?: string; at?: number }) {
+  const kind = ACTION_KIND[String(a.tool)]
+  if (!kind) return { error: "Not an action tool.", status: 400 as const }
+  const call = await env.DB.prepare(`SELECT started_at FROM voice_calls WHERE id = ? AND person = ?`).bind(callId, PERSON).first<{ started_at: number }>()
+  if (!call || now() - call.started_at > (MAX_CALL_SECONDS + 600) * 1000) return { error: "Not found.", status: 404 as const }
+  const cardId = Number.isInteger(a.cardId) ? (a.cardId as number) : null
+  const project = cardId ? await env.DB.prepare(`SELECT project_id FROM cards WHERE id = ?`).bind(cardId).first<{ project_id: string }>() : null
+  await env.DB.prepare(`INSERT INTO voice_call_actions (call_id, kind, tool, card_id, project_id, text, at) VALUES (?, ?, ?, ?, ?, ?, ?)`)
+    .bind(callId, kind, a.tool, project ? cardId : null, project?.project_id ?? null, String(a.text ?? "").slice(0, 400), now())
+    .run()
+  return { ok: true as const }
+}
+
+export async function getVoiceCall(env: Env, id: number) {
+  const row = await env.DB.prepare(`SELECT * FROM voice_calls WHERE id = ? AND person = ?`).bind(id, PERSON).first()
+  return row ? (await withTallies(env, [row]))[0] : null
+}
+
+export async function listVoiceCalls(env: Env, opts: { limit?: number; project?: string } = {}) {
+  const limit = Math.min(Math.max(opts.limit ?? 20, 1), 200)
+  const filter = opts.project ? `AND id IN (SELECT call_id FROM voice_call_actions WHERE project_id = ?)` : ""
+  const { results } = await env.DB.prepare(`SELECT * FROM voice_calls WHERE person = ? AND ended_at IS NOT NULL ${filter} ORDER BY started_at DESC LIMIT ?`)
+    .bind(...[PERSON, ...(opts.project ? [opts.project] : []), limit])
     .all()
-  return results.map(rowToCall)
+  return withTallies(env, results)
 }
