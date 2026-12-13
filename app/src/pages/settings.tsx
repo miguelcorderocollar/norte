@@ -1,0 +1,425 @@
+import { useState } from "react"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { Add01Icon, Copy01Icon, Delete02Icon, Key01Icon } from "@hugeicons/core-free-icons"
+import type { Settings, TimeWindow } from "@shared/model"
+import { PageHeader } from "@/components/app-shell"
+import { Icon } from "@/components/icons"
+import { useTheme } from "@/components/theme-provider"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Field, FieldContent, FieldDescription, FieldGroup, FieldLabel, FieldSeparator } from "@/components/ui/field"
+import { Input } from "@/components/ui/input"
+import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@/components/ui/item"
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Skeleton } from "@/components/ui/skeleton"
+import { Switch } from "@/components/ui/switch"
+import { toast } from "@/components/ui/toast"
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { api, useMe, useSaveSettings, useSettings } from "@/lib/api"
+import { currentSubscription, disablePush, enablePush, pushSupported } from "@/lib/push"
+import { ago } from "@/lib/time"
+
+const MODES: { value: Settings["notifyMode"]; label: string; hint: string }[] = [
+  { value: "digest", label: "Digest", hint: "A short note at the times below, only if something is waiting." },
+  { value: "hourly", label: "Hourly", hint: "At most once an hour, inside your free windows." },
+  { value: "every", label: "Every card", hint: "Each new card, inside your free windows." },
+  { value: "off", label: "Off", hint: "Nothing. You come and look when you like." },
+]
+const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+
+export function SettingsPage() {
+  const { data: s, isLoading } = useSettings()
+  const save = useSaveSettings()
+  const set = (patch: Partial<Settings>) => save.mutate(patch, { onError: (e) => toast.add({ title: "Not saved", description: e.message, type: "error" }) })
+
+  if (isLoading || !s) return <Skeleton className="h-96 w-full rounded-3xl" />
+
+  return (
+    <div className="flex flex-col gap-5">
+      <PageHeader title="Settings" description="Saved as you change them." />
+      <NotificationsCard s={s} set={set} />
+      <PushCard />
+      <CardsCard s={s} set={set} />
+      <VoiceCard s={s} set={set} />
+      <AgentsCard />
+      <AppearanceCard />
+    </div>
+  )
+}
+
+type CardProps = { s: Settings; set: (p: Partial<Settings>) => void }
+
+function NotificationsCard({ s, set }: CardProps) {
+  const mode = MODES.find((m) => m.value === s.notifyMode)!
+  const updateWindow = (i: number, patch: Partial<TimeWindow>) => set({ windows: s.windows.map((w, j) => (j === i ? { ...w, ...patch } : w)) })
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>When Norte reaches you</CardTitle>
+        <CardDescription>Nothing is urgent by default. Cards wait here until you come.</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <FieldGroup>
+          <Field>
+            <FieldLabel>Notifications</FieldLabel>
+            <ToggleGroup variant="outline" size="sm" value={[s.notifyMode]} onValueChange={(v) => v[0] && set({ notifyMode: v[0] as Settings["notifyMode"] })}>
+              {MODES.map((m) => (
+                <ToggleGroupItem key={m.value} value={m.value}>
+                  {m.label}
+                </ToggleGroupItem>
+              ))}
+            </ToggleGroup>
+            <FieldDescription>{mode.hint}</FieldDescription>
+          </Field>
+
+          {s.notifyMode === "digest" && (
+            <Field>
+              <FieldLabel>Digest times</FieldLabel>
+              <div className="flex flex-wrap items-center gap-2">
+                {s.digestTimes.map((t, i) => (
+                  <div key={i} className="flex items-center gap-1">
+                    <Input
+                      type="time"
+                      className="w-28"
+                      value={t}
+                      onChange={(e) => set({ digestTimes: s.digestTimes.map((x, j) => (j === i ? e.target.value : x)) })}
+                    />
+                    <Button variant="ghost" size="icon-sm" aria-label="Remove time" onClick={() => set({ digestTimes: s.digestTimes.filter((_, j) => j !== i) })}>
+                      <Icon icon={Delete02Icon} />
+                    </Button>
+                  </div>
+                ))}
+                <Button variant="outline" size="sm" onClick={() => set({ digestTimes: [...s.digestTimes, "13:00"] })}>
+                  <Icon icon={Add01Icon} data-icon="inline-start" />
+                  Add time
+                </Button>
+              </div>
+            </Field>
+          )}
+
+          <FieldSeparator />
+
+          <Field>
+            <FieldLabel>Free windows</FieldLabel>
+            <FieldDescription>When you're usually free, e.g. weekday evenings. Hourly and every-card notes only arrive inside these. Empty means any time outside quiet hours.</FieldDescription>
+            <div className="flex flex-col gap-3">
+              {s.windows.map((w, i) => (
+                <div key={i} className="flex flex-col gap-2 rounded-xl border p-3">
+                  <div className="flex items-center gap-2">
+                    <Input type="time" className="w-32" value={w.start} onChange={(e) => updateWindow(i, { start: e.target.value })} />
+                    <span className="text-sm text-muted-foreground">to</span>
+                    <Input type="time" className="w-32" value={w.end} onChange={(e) => updateWindow(i, { end: e.target.value })} />
+                    <Button variant="ghost" size="icon-sm" className="ml-auto" aria-label="Remove window" onClick={() => set({ windows: s.windows.filter((_, j) => j !== i) })}>
+                      <Icon icon={Delete02Icon} />
+                    </Button>
+                  </div>
+                  <ToggleGroup multiple variant="outline" size="sm" spacing={1} value={w.days.map(String)} onValueChange={(v) => updateWindow(i, { days: (v as string[]).map(Number).sort() })}>
+                    {DAYS.map((d, n) => (
+                      <ToggleGroupItem key={d} value={String(n)} className="px-2">
+                        {d}
+                      </ToggleGroupItem>
+                    ))}
+                  </ToggleGroup>
+                </div>
+              ))}
+              <Button variant="outline" size="sm" className="self-start" onClick={() => set({ windows: [...s.windows, { start: "19:00", end: "22:00", days: [1, 2, 3, 4, 5] }] })}>
+                <Icon icon={Add01Icon} data-icon="inline-start" />
+                Add a window
+              </Button>
+            </div>
+          </Field>
+
+          <FieldSeparator />
+
+          <Field orientation="horizontal">
+            <FieldContent>
+              <FieldLabel htmlFor="quiet">Quiet hours</FieldLabel>
+              <FieldDescription>Nothing at all in this time, not even interruptions.</FieldDescription>
+            </FieldContent>
+            <Switch id="quiet" checked={!!s.quietHours} onCheckedChange={(v) => set({ quietHours: v ? { start: "23:00", end: "08:00" } : null })} />
+          </Field>
+          {s.quietHours && (
+            <div className="-mt-3 flex items-center gap-2">
+              <Input type="time" className="w-32" value={s.quietHours.start} onChange={(e) => set({ quietHours: { ...s.quietHours!, start: e.target.value } })} />
+              <span className="text-sm text-muted-foreground">to</span>
+              <Input type="time" className="w-32" value={s.quietHours.end} onChange={(e) => set({ quietHours: { ...s.quietHours!, end: e.target.value } })} />
+            </div>
+          )}
+
+          <Field orientation="horizontal">
+            <FieldContent>
+              <FieldLabel htmlFor="interrupt">Interrupt for stopped work</FieldLabel>
+              <FieldDescription>If an agent's work is fully stopped on a project you've marked "Interrupt me", tell you right away.</FieldDescription>
+            </FieldContent>
+            <Switch id="interrupt" checked={s.interruptBlocking} onCheckedChange={(v) => set({ interruptBlocking: v })} />
+          </Field>
+
+          <Field>
+            <FieldLabel htmlFor="tz">Time zone</FieldLabel>
+            <Input id="tz" defaultValue={s.timezone} onBlur={(e) => e.target.value !== s.timezone && set({ timezone: e.target.value })} />
+          </Field>
+        </FieldGroup>
+      </CardContent>
+    </Card>
+  )
+}
+
+function PushCard() {
+  const me = useMe()
+  const qc = useQueryClient()
+  const sub = useQuery({ queryKey: ["push-sub"], queryFn: async () => !!(await currentSubscription()) })
+  const fail = (e: Error) => toast.add({ title: "Couldn't do that", description: e.message, type: "error" })
+  const enable = useMutation({ mutationFn: () => enablePush(me.data!.push.publicKey!), onSuccess: () => qc.invalidateQueries(), onError: fail })
+  const disable = useMutation({ mutationFn: disablePush, onSuccess: () => qc.invalidateQueries(), onError: fail })
+  const test = useMutation({
+    mutationFn: () => api<{ sent: number }>("/push/test", { method: "POST" }),
+    onSuccess: (r) => toast.add({ title: r.sent ? "Sent" : "No devices", description: r.sent ? "Check your notifications." : "Turn notifications on first." }),
+    onError: fail,
+  })
+  const configured = me.data?.push.configured
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>This device</CardTitle>
+        <CardDescription>
+          {me.data ? `Notifications reach ${me.data.push.devices === 1 ? "one device" : `${me.data.push.devices} devices`}.` : ""} On Android, install Norte from the browser menu (Add to Home screen) first.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        {!pushSupported() ? (
+          <Alert>
+            <AlertTitle>This browser can't receive notifications</AlertTitle>
+            <AlertDescription>Open Norte in Chrome on your phone, or install it as an app.</AlertDescription>
+          </Alert>
+        ) : !configured ? (
+          <Alert>
+            <AlertTitle>Push isn't set up on the server</AlertTitle>
+            <AlertDescription>Run `npm run vapid` and add the keys to .dev.vars (see docs/RUNNING.md).</AlertDescription>
+          </Alert>
+        ) : (
+          <div className="flex flex-wrap gap-2">
+            {sub.data ? (
+              <Button variant="outline" disabled={disable.isPending} onClick={() => disable.mutate()}>
+                Turn off here
+              </Button>
+            ) : (
+              <Button disabled={enable.isPending} onClick={() => enable.mutate()}>
+                Notify this device
+              </Button>
+            )}
+            <Button variant="outline" disabled={test.isPending} onClick={() => test.mutate()}>
+              Send a test
+            </Button>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  )
+}
+
+const EXPIRY = [1, 3, 7, 14, 30]
+const BUDGET = [3, 5, 8, 12, 20]
+
+function CardsCard({ s, set }: CardProps) {
+  const expiryItems = EXPIRY.map((d) => ({ value: String(d), label: d === 1 ? "1 day" : `${d} days` }))
+  const budgetItems = BUDGET.map((b) => ({ value: String(b), label: `${b} open cards` }))
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Cards</CardTitle>
+        <CardDescription>Limits that keep agents from flooding you.</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <FieldGroup>
+          <Field orientation="horizontal">
+            <FieldContent>
+              <FieldLabel>Default wait</FieldLabel>
+              <FieldDescription>If an agent doesn't set a date, how long a card waits before its default applies.</FieldDescription>
+            </FieldContent>
+            <Select items={expiryItems} value={String(s.defaultExpiryDays)} onValueChange={(v) => set({ defaultExpiryDays: Number(v) })}>
+              <SelectTrigger className="w-32">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  {expiryItems.map((i) => (
+                    <SelectItem key={i.value} value={i.value}>
+                      {i.label}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+          </Field>
+          <Field orientation="horizontal">
+            <FieldContent>
+              <FieldLabel>Per project</FieldLabel>
+              <FieldDescription>Past this, agents decide for themselves. Each project can override it.</FieldDescription>
+            </FieldContent>
+            <Select items={budgetItems} value={String(s.projectBudget)} onValueChange={(v) => set({ projectBudget: Number(v) })}>
+              <SelectTrigger className="w-40">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  {budgetItems.map((i) => (
+                    <SelectItem key={i.value} value={i.value}>
+                      {i.label}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+          </Field>
+        </FieldGroup>
+      </CardContent>
+    </Card>
+  )
+}
+
+function VoiceCard({ s, set }: CardProps) {
+  const me = useMe()
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Voice notes</CardTitle>
+        <CardDescription>Transcribed with OpenRouter, then the audio is thrown away. You always see the text before it's sent.</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <FieldGroup>
+          {me.data && !me.data.transcription && (
+            <Alert>
+              <AlertTitle>No OpenRouter key yet</AlertTitle>
+              <AlertDescription>Add OPENROUTER_API_KEY to .dev.vars. Until then, the mic button explains this and typing works as normal.</AlertDescription>
+            </Alert>
+          )}
+          <Field>
+            <FieldLabel htmlFor="model">Model</FieldLabel>
+            <Input id="model" defaultValue={s.transcriptionModel} onBlur={(e) => e.target.value !== s.transcriptionModel && set({ transcriptionModel: e.target.value })} />
+            <FieldDescription>Whisper Large v3 Turbo costs about $0.0002 a minute.</FieldDescription>
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="lang">Language</FieldLabel>
+            <Input id="lang" placeholder="Auto-detect (or es, en…)" defaultValue={s.transcriptionLanguage} onBlur={(e) => e.target.value !== s.transcriptionLanguage && set({ transcriptionLanguage: e.target.value })} />
+          </Field>
+        </FieldGroup>
+      </CardContent>
+    </Card>
+  )
+}
+
+type Token = { id: number; name: string; createdAt: number; lastUsedAt: number | null; revokedAt: number | null }
+
+function AgentsCard() {
+  const qc = useQueryClient()
+  const tokens = useQuery({ queryKey: ["tokens"], queryFn: () => api<Token[]>("/tokens") })
+  const [name, setName] = useState("")
+  const [created, setCreated] = useState<{ name: string; token: string } | null>(null)
+  const create = useMutation({
+    mutationFn: (n: string) => api<{ token: string }>("/tokens", { method: "POST", json: { name: n } }),
+    onSuccess: (r, n) => {
+      setCreated({ name: n, token: r.token })
+      setName("")
+      qc.invalidateQueries({ queryKey: ["tokens"] })
+    },
+  })
+  const revoke = useMutation({ mutationFn: (id: number) => api(`/tokens/${id}`, { method: "DELETE" }), onSuccess: () => qc.invalidateQueries({ queryKey: ["tokens"] }) })
+  const origin = typeof window !== "undefined" ? window.location.origin : ""
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Agents</CardTitle>
+        <CardDescription>One key per machine. Agents connect to {origin}/mcp with it.</CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        <div className="flex gap-2">
+          <Input placeholder="Machine name, e.g. laptop" value={name} onChange={(e) => setName(e.target.value)} />
+          <Button disabled={!name.trim() || create.isPending} onClick={() => create.mutate(name.trim())}>
+            Create key
+          </Button>
+        </div>
+
+        {created && <NewToken name={created.name} token={created.token} origin={origin} onDone={() => setCreated(null)} />}
+
+        <div className="flex flex-col gap-2">
+          {tokens.data?.map((t) => (
+            <Item key={t.id} variant="outline" size="sm">
+              <ItemMedia variant="icon">
+                <Icon icon={Key01Icon} />
+              </ItemMedia>
+              <ItemContent>
+                <ItemTitle>
+                  {t.name}
+                  {t.revokedAt && <Badge variant="outline">Revoked</Badge>}
+                </ItemTitle>
+                <ItemDescription>{t.lastUsedAt ? `Last used ${ago(t.lastUsedAt)}` : "Not used yet"}</ItemDescription>
+              </ItemContent>
+              {!t.revokedAt && (
+                <ItemActions>
+                  <Button variant="ghost" size="sm" onClick={() => revoke.mutate(t.id)}>
+                    Revoke
+                  </Button>
+                </ItemActions>
+              )}
+            </Item>
+          ))}
+        </div>
+      </CardContent>
+    </Card>
+  )
+}
+
+function NewToken({ name, token, origin, onDone }: { name: string; token: string; origin: string; onDone: () => void }) {
+  const claude = `claude mcp add --scope user --transport http norte ${origin}/mcp --header "Authorization: Bearer ${token}"`
+  const codex = `# ~/.codex/config.toml\n[mcp_servers.norte]\nurl = "${origin}/mcp"\nbearer_token_env_var = "NORTE_TOKEN"\n\n# and in your shell profile:\nexport NORTE_TOKEN=${token}`
+  const copy = (text: string) => navigator.clipboard.writeText(text).then(() => toast.add({ title: "Copied" }))
+  return (
+    <Alert>
+      <AlertTitle>Key for {name}. Copy it now; it isn't shown again.</AlertTitle>
+      <AlertDescription className="flex min-w-0 flex-col gap-3">
+        {[
+          { label: "Claude Code", text: claude },
+          { label: "Codex", text: codex },
+        ].map((s) => (
+          <div key={s.label} className="flex flex-col gap-1">
+            <div className="flex items-center justify-between">
+              <span className="font-medium text-foreground">{s.label}</span>
+              <Button variant="ghost" size="sm" onClick={() => copy(s.text)}>
+                <Icon icon={Copy01Icon} data-icon="inline-start" />
+                Copy
+              </Button>
+            </div>
+            <pre className="rounded-lg bg-muted p-2 font-mono text-xs break-all whitespace-pre-wrap text-foreground">{s.text}</pre>
+          </div>
+        ))}
+        <span>Then add the Norte skill so agents know when to ask and check: see skills/norte in the repo.</span>
+        <Button variant="outline" size="sm" className="self-start" onClick={onDone}>
+          Done, I copied it
+        </Button>
+      </AlertDescription>
+    </Alert>
+  )
+}
+
+function AppearanceCard() {
+  const { theme, setTheme } = useTheme()
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Appearance</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <ToggleGroup variant="outline" size="sm" value={[theme]} onValueChange={(v) => v[0] && setTheme(v[0] as typeof theme)}>
+          <ToggleGroupItem value="system">System</ToggleGroupItem>
+          <ToggleGroupItem value="light">Light</ToggleGroupItem>
+          <ToggleGroupItem value="dark">Dark</ToggleGroupItem>
+        </ToggleGroup>
+      </CardContent>
+    </Card>
+  )
+}

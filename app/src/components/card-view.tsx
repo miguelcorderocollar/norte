@@ -1,0 +1,413 @@
+import { useState } from "react"
+import { Link } from "react-router"
+import {
+  Alert02Icon,
+  ArrowDown01Icon,
+  ArrowUp01Icon,
+  BubbleChatQuestionIcon,
+  Cancel01Icon,
+  CheckmarkCircle02Icon,
+  Clock01Icon,
+  GitBranchIcon,
+  LinkSquare02Icon,
+  Robot01Icon,
+  Tick02Icon,
+} from "@hugeicons/core-free-icons"
+import { STATUS_LABEL, effortLabel, kindLabel, type Card, type Followup } from "@shared/model"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import { Spinner } from "@/components/ui/spinner"
+import { Textarea } from "@/components/ui/textarea"
+import { toast } from "@/components/ui/toast"
+import { useCardActions } from "@/lib/api"
+import { ago, snoozeOptions, when } from "@/lib/time"
+import { cn } from "@/lib/utils"
+import { Icon, KIND_ICON } from "./icons"
+import { VoiceInput } from "./voice-input"
+
+export function CardMeta({ card, className }: { card: Card; className?: string }) {
+  return (
+    <div className={cn("flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground", className)}>
+      <Link to={`/projects/${card.projectId}`} className="font-medium text-foreground hover:underline">
+        {card.projectName}
+      </Link>
+      <span aria-hidden>·</span>
+      <span className="inline-flex items-center gap-1">
+        <Icon icon={KIND_ICON[card.kind]} size={13} />
+        {kindLabel(card.kind)}
+      </span>
+      <span aria-hidden>·</span>
+      <span>{effortLabel(card.effort)}</span>
+      {card.blocking && card.status === "waiting" && (
+        <Badge variant="outline" className="border-brand/40 text-brand">
+          Holding work up
+        </Badge>
+      )}
+    </div>
+  )
+}
+
+type Props = {
+  card: Card
+  /** Called after any action that moves the card out of your hands (answer, decline, snooze, ask for more). */
+  onDone?: (what: "answered" | "declined" | "deferred" | "asked") => void
+  compact?: boolean
+}
+
+/** One card, answerable in seconds: the agent's pick in one tap, a choice, a few words, or a voice note. */
+export function CardView({ card, onDone }: Props) {
+  const actions = useCardActions()
+  const [picked, setPicked] = useState<string | null>(null)
+  const [declineOpen, setDeclineOpen] = useState(false)
+  const [reason, setReason] = useState("")
+  const [changing, setChanging] = useState(false)
+  const [askOpen, setAskOpen] = useState(false)
+  const waiting = card.status === "waiting" || card.status === "needs_info" || changing
+  const busy = actions.answer.isPending || actions.decline.isPending || actions.defer.isPending || actions.moreInfo.isPending
+
+  const fail = (e: Error) => toast.add({ title: "Didn't go through", description: e.message, type: "error" })
+
+  const answer = (choice?: string, text?: string, via: "tap" | "text" | "voice" = "tap") => {
+    // For offers, "No" is a decline, so it's remembered.
+    if (card.type === "offer" && choice === "No" && !text) return setDeclineOpen(true)
+    actions.answer.mutate(
+      { id: card.id, answer: { choice: choice ?? undefined, text, via } },
+      {
+        onSuccess: () => {
+          setChanging(false)
+          setPicked(null)
+          toast.add({ title: "Sent", description: "It'll reach the agent next time it checks in." })
+          onDone?.("answered")
+        },
+        onError: fail,
+      },
+    )
+  }
+
+  const decline = () =>
+    actions.decline.mutate(
+      { id: card.id, reason: reason.trim() || undefined },
+      {
+        onSuccess: () => {
+          setDeclineOpen(false)
+          setReason("")
+          toast.add({ title: "Declined", description: "Remembered. Agents won't ask this again." })
+          onDone?.("declined")
+        },
+        onError: fail,
+      },
+    )
+
+  const defer = (until: number, label: string) =>
+    actions.defer.mutate(
+      { id: card.id, until },
+      {
+        onSuccess: () => {
+          toast.add({ title: `Back ${label.toLowerCase()}`, description: "Out of sight until then." })
+          onDone?.("deferred")
+        },
+        onError: fail,
+      },
+    )
+
+  const askForMore = (question: string, via: "text" | "voice") =>
+    actions.moreInfo.mutateAsync(
+      { id: card.id, question, via },
+      {
+        onSuccess: () => {
+          setAskOpen(false)
+          toast.add({ title: "Asked", description: "The card comes back here when an agent adds context." })
+          onDone?.("asked")
+        },
+        onError: fail,
+      },
+    )
+
+  const hasPick = !!card.recommended
+  const pickIsChoice = hasPick && card.choices.includes(card.recommended!)
+
+  return (
+    <article className="flex flex-col gap-5">
+      <div className="flex flex-col gap-3">
+        <CardMeta card={card} />
+        <h2 className="text-xl leading-snug font-semibold tracking-tight text-balance md:text-2xl">{card.ask}</h2>
+        <p className="text-[15px] leading-relaxed text-muted-foreground">{card.why}</p>
+        {card.details && <MoreContext details={card.details} />}
+        {card.followups.length > 0 && <Followups followups={card.followups} />}
+      </div>
+
+      {card.status === "needs_info" && !changing && (
+        <div className="flex flex-col gap-1 rounded-2xl border border-dashed p-4 text-sm">
+          <span className="font-medium">Waiting for an agent to add context</span>
+          <span className="text-muted-foreground">It comes back here when one does. You can still answer now.</span>
+        </div>
+      )}
+
+      {/* Outcome, when it's no longer waiting */}
+      {!waiting && <Outcome card={card} onChange={() => setChanging(true)} />}
+
+      {waiting && card.choices.length > 0 && (
+        <div className="flex flex-col gap-2" role="group" aria-label="Choices">
+          {card.choices.map((c) => {
+            const isPick = c === card.recommended
+            const selected = picked === c
+            return (
+              <button
+                key={c}
+                type="button"
+                disabled={busy}
+                onClick={() => setPicked(selected ? null : c)}
+                className={cn(
+                  "flex min-h-12 items-center justify-between gap-3 rounded-2xl border bg-card px-4 py-3 text-left text-[15px] transition-colors hover:bg-muted/60",
+                  isPick && "border-brand/50",
+                  selected && "border-primary bg-muted ring-2 ring-primary/20",
+                )}
+              >
+                <span className="font-medium">{c}</span>
+                <span className="flex shrink-0 items-center gap-2">
+                  {isPick && <span className="text-xs text-brand">agent's pick</span>}
+                  {selected && <Icon icon={Tick02Icon} size={18} />}
+                </span>
+              </button>
+            )
+          })}
+        </div>
+      )}
+
+      {waiting && (
+        <div className="flex flex-col gap-3">
+          {picked ? (
+            <Button size="lg" className="h-12 rounded-full text-base" disabled={busy} onClick={() => answer(picked)}>
+              {busy ? <Spinner data-icon="inline-start" /> : <Icon icon={Tick02Icon} data-icon="inline-start" />}
+              Send "{picked}"
+            </Button>
+          ) : (
+            hasPick && (
+              <Button size="lg" className="h-12 rounded-full text-base" disabled={busy} onClick={() => answer(pickIsChoice ? card.recommended! : undefined, pickIsChoice ? undefined : `Go with your pick: ${card.recommended}`)}>
+                {busy ? <Spinner data-icon="inline-start" /> : <Icon icon={CheckmarkCircle02Icon} data-icon="inline-start" />}
+                Go with yours{pickIsChoice ? `: ${card.recommended}` : ""}
+              </Button>
+            )
+          )}
+
+          <VoiceInput
+            placeholder={picked ? `Add a note to "${picked}" (optional)` : card.choices.length ? "Or say it in your own words" : "Your answer: type or talk"}
+            submitLabel={picked ? "Send with note" : "Send"}
+            busy={busy}
+            onSubmit={(text, via) => answer(picked ?? undefined, text, via)}
+          />
+
+          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+            <DropdownMenu>
+              <DropdownMenuTrigger render={<Button variant="ghost" size="sm" disabled={busy} />}>
+                <Icon icon={Clock01Icon} data-icon="inline-start" />
+                Not now
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start">
+                <DropdownMenuGroup>
+                  <DropdownMenuLabel>Bring it back</DropdownMenuLabel>
+                  {snoozeOptions().map((o) => (
+                    <DropdownMenuItem key={o.label} onClick={() => defer(o.until, o.label)}>
+                      {o.label}
+                      <span className="ml-auto pl-4 text-xs text-muted-foreground">{when(o.until).split(",")[0]}</span>
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
+            <Button variant="ghost" size="sm" disabled={busy} onClick={() => setAskOpen(true)}>
+              <Icon icon={BubbleChatQuestionIcon} data-icon="inline-start" />
+              Ask for more
+            </Button>
+            <Button variant="ghost" size="sm" disabled={busy} onClick={() => setDeclineOpen(true)}>
+              <Icon icon={Cancel01Icon} data-icon="inline-start" />
+              No, don't do this
+            </Button>
+          </div>
+
+          {card.status !== "needs_info" && (
+            <p className="text-xs text-muted-foreground">
+              If you don't answer by {when(card.defaultAt)}: {card.defaultAction}
+            </p>
+          )}
+        </div>
+      )}
+
+      <Context card={card} />
+
+      <Dialog open={askOpen} onOpenChange={setAskOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Ask for more context</DialogTitle>
+            <DialogDescription>
+              What do you need to know to decide? The card goes back to the agents in {card.projectName}; it returns here when one answers. Its default waits meanwhile.
+            </DialogDescription>
+          </DialogHeader>
+          <VoiceInput placeholder="e.g. What breaks if we pick SQLite?" submitLabel="Ask" autoFocus busy={actions.moreInfo.isPending} onSubmit={askForMore} />
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={declineOpen} onOpenChange={setDeclineOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Say no</DialogTitle>
+            <DialogDescription>Norte remembers this, so agents in {card.projectName} won't ask it again. A reason helps them understand.</DialogDescription>
+          </DialogHeader>
+          <Textarea value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Why not? (optional)" rows={3} />
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setDeclineOpen(false)}>
+              Cancel
+            </Button>
+            <Button variant="destructive" onClick={decline} disabled={actions.decline.isPending}>
+              {actions.decline.isPending && <Spinner data-icon="inline-start" />}
+              Decline
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </article>
+  )
+}
+
+/** The second level of context: there when you want it, out of the way when you don't. */
+function MoreContext({ details }: { details: string }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="flex flex-col gap-2">
+      <Button variant="ghost" size="sm" className="-ml-2 self-start" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <Icon icon={open ? ArrowUp01Icon : ArrowDown01Icon} data-icon="inline-start" />
+        {open ? "Less context" : "More context"}
+      </Button>
+      {open && <div className="rounded-2xl bg-muted/60 p-4 text-sm leading-relaxed whitespace-pre-wrap">{details}</div>}
+    </div>
+  )
+}
+
+function Followups({ followups }: { followups: Followup[] }) {
+  return (
+    <ol className="flex flex-col gap-3 border-l-2 pl-3">
+      {followups.map((f, i) => (
+        <li key={i} className="flex flex-col gap-1.5 text-sm">
+          <p>
+            <span className="text-muted-foreground">You asked: </span>
+            {f.q}
+          </p>
+          {f.a ? (
+            <p className={cn("rounded-xl p-3 leading-relaxed whitespace-pre-wrap", i === followups.length - 1 ? "bg-brand-soft" : "bg-muted/60")}>
+              <span className="mb-1 flex items-center gap-1.5 text-xs text-muted-foreground">
+                <Icon icon={Robot01Icon} size={13} />
+                {f.by ?? "An agent"} · {ago(f.answeredAt!)}
+              </span>
+              {f.a}
+            </p>
+          ) : (
+            <p className="text-xs text-muted-foreground">Not answered yet · {ago(f.askedAt)}</p>
+          )}
+        </li>
+      ))}
+    </ol>
+  )
+}
+
+function Outcome({ card, onChange }: { card: Card; onChange: () => void }) {
+  const tone =
+    card.status === "declined" ? "border-destructive/30 bg-destructive/5" : card.status === "picked_up" ? "border-brand/30 bg-brand-soft" : "bg-muted/50"
+  return (
+    <div className={cn("flex flex-col gap-2 rounded-2xl border p-4", tone)}>
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-sm font-medium">{STATUS_LABEL[card.status]}</span>
+        {card.answeredAt && <span className="text-xs text-muted-foreground">{ago(card.answeredAt)}</span>}
+      </div>
+      {card.answer && (
+        <div className="flex flex-col gap-1 text-[15px]">
+          {card.answer.choice && <p className="font-medium">{card.answer.choice}</p>}
+          {card.answer.text && <p className="leading-relaxed whitespace-pre-wrap">{card.answer.text}</p>}
+          <span className="text-xs text-muted-foreground">via {card.answer.via === "tap" ? "a tap" : card.answer.via}</span>
+        </div>
+      )}
+      {card.status === "declined" && <p className="text-[15px]">{card.declineReason ?? "No reason given."}</p>}
+      {card.status === "defaulted" && <p className="text-[15px]">Default applied: {card.defaultAction}</p>}
+      {card.status === "picked_up" && card.pickupNote && (
+        <p className="flex items-start gap-2 text-[15px]">
+          <Icon icon={Robot01Icon} size={16} className="mt-0.5 shrink-0" />
+          <span>
+            <span className="text-muted-foreground">{card.pickedUpBy}: </span>
+            {card.pickupNote}
+          </span>
+        </p>
+      )}
+      {card.status === "answered" && <p className="text-xs text-muted-foreground">Waiting for an agent to pick it up.</p>}
+      {card.status !== "withdrawn" && card.status !== "picked_up" && (
+        <Button variant="outline" size="sm" className="self-start" onClick={onChange}>
+          {card.status === "defaulted" ? "Answer anyway" : "Change answer"}
+        </Button>
+      )}
+    </div>
+  )
+}
+
+function Context({ card }: { card: Card }) {
+  const r = card.replyTo
+  const asked = [card.askedBy.agent, card.askedBy.host, card.askedBy.machine].filter(Boolean).join(" · ")
+  if (!card.links.length && !r.branch && !r.thread && !r.plan && !asked) return null
+  return (
+    <div className="flex flex-col gap-3 border-t pt-4 text-sm">
+      {card.links.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {card.links.map((l) => (
+            <Button key={l.url + l.label} variant="outline" size="sm" nativeButton={false} render={<a href={l.url} target="_blank" rel="noreferrer" />}>
+              <Icon icon={LinkSquare02Icon} data-icon="inline-start" />
+              {l.label}
+            </Button>
+          ))}
+        </div>
+      )}
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-muted-foreground">
+        {asked && (
+          <>
+            <dt>Asked by</dt>
+            <dd className="text-foreground">
+              {asked} · {ago(card.createdAt)}
+            </dd>
+          </>
+        )}
+        {r.branch && (
+          <>
+            <dt>Branch</dt>
+            <dd className="flex items-center gap-1 font-mono text-xs text-foreground">
+              <Icon icon={GitBranchIcon} size={14} />
+              {r.branch}
+            </dd>
+          </>
+        )}
+        {r.thread && (
+          <>
+            <dt>Thread</dt>
+            <dd className="truncate text-foreground">{r.thread}</dd>
+          </>
+        )}
+        {r.plan && (
+          <>
+            <dt>Then</dt>
+            <dd className="text-foreground">{r.plan}</dd>
+          </>
+        )}
+      </dl>
+      {card.blocking && card.status === "waiting" && (
+        <p className="flex items-center gap-2 text-xs text-brand">
+          <Icon icon={Alert02Icon} size={14} />
+          The agent says work is stopped until this is answered.
+        </p>
+      )}
+    </div>
+  )
+}

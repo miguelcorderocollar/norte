@@ -1,5 +1,13 @@
 # Plan
 
+> **Status, 2026-12-13.** Miguel chose a complete v0 instead of the probe (Decision 3). Phases 1 and 2 below are built as one v0 that runs locally; Phase 0's pickup question is now watched during real use instead of a separate probe. Next:
+> 1. Miguel uses v0 and leaves feedback in the app.
+> 2. Install the skill on his machines, so real cards arrive.
+> 3. Deploy to Cloudflare once the phone flow feels right.
+> 4. Phase 3 (T3 adapter, start hook) if pickup is slow.
+>
+> The rest of this page is the original plan, kept for reference.
+
 ## The riskiest assumption
 
 > **An agent that did *not* ask the question (a later session, maybe on another machine) will find the answer at the right moment and act on it correctly, using only what's on the card.**

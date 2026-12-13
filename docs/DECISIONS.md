@@ -1,5 +1,75 @@
 # Decisions for Miguel
 
+## Status: round 1 answered (2026-12-13)
+
+Miguel answered by voice note. What was decided:
+
+| # | Decision | Answer |
+|---|---|---|
+| 1 | Where answers go | **B.** Mailbox addressed to the work. |
+| 2 | How agents get answers | **A/B.** A skill installed in every harness that checks at coordination points, and Miguel saying "check the answers" when he sits down. Hooks are a nice-to-have. |
+| 3 | What to do first | **Changed.** No probe with an ugly page. Build a real first version with every area working (inbox, categories, projects, settings, feedback), a complete MCP tool set (as many tools as are useful), and a good UI on shadcn/ui + Base UI. Run locally first; deploy later. |
+| 4 | Where it runs | **A.** Cloudflare free tier. Miguel wants to try it (he usually uses Convex + Vercel). He'll create the account when we deploy. |
+| 5 | Phone app | **A.** PWA. **Android** is his phone, and Android is where a native app would start later. React, so a later app can share code. |
+| 6 | Voice | **Both typing and voice notes.** Transcribed through **OpenRouter** (his key) with a cheap model. **Audio is not kept**, only the text. |
+| 7 | Notifications | **B as default**, but configurable: every card, hourly, digests at set times, off, plus **free windows** (e.g. evenings) when things may arrive. |
+| 8 | Mood | **Mine to decide on kinds.** Projects are created automatically through MCP. Keep the "what do you feel like" entry, but it alone feels too thin: also a **full browse view** with project and filters. |
+
+**New, from Miguel:** **feedback threads.** A long-running thread per topic where Miguel adds feedback over a week. Agents check it, mark items as seen or addressed, and reply. Comments an agent hasn't seen yet are highlighted. First use: feedback on Norte itself.
+
+**Also from Miguel (2026-12-13, later message):** **levels of context.** A card carries a short why, plus more context he can open. If that's still not enough, he can **ask for more**, and the card goes back to the agents as *needs more context*, not closed. Later, a **cloud agent with GitHub access** could answer those follow-ups straight away. Built: the first two. The cloud agent is a card in round 2.
+
+## Status: v0 built, running locally (2026-12-13)
+
+Every area works on your laptop: Home (doors), one-card focus, Browse (search, project, kind, effort, status), card detail with history, Projects (per-project interrupt and budget), Feedback threads, Settings (notifications, push, limits, voice, agent keys, theme). The MCP server has 16 tools. The agent skill and an install script are in the repo. How to run it: [RUNNING.md](RUNNING.md).
+
+Checked: typecheck and production build pass. All pages render at phone width in light and dark with no console errors. Tested end to end:
+- answering in the app;
+- an agent picking the answer up and acking it;
+- declines remembered;
+- duplicates merged;
+- the feedback loop (seen, reply, addressed);
+- "Ask for more" → `add_context` → back to waiting.
+
+**Not checked yet:**
+- voice transcription (no OpenRouter key yet);
+- push on a real phone (needs HTTPS: a tunnel or deploy);
+- deploying to Cloudflare (no account yet).
+
+## Round 2: in the app
+
+Run it (`cd app && npm run dev`, then `npm run seed`) and open http://localhost:5173. The Norte project has 9 cards. Each has my pick and a default, so **you can ignore any of them**:
+
+| Card | My pick | If you don't answer |
+|---|---|---|
+| Keep the 7 kinds? | Keep the 7 | Keep them; revisit after two weeks |
+| What should the app open on? | Doors (as now) | Doors, Browse one tap away |
+| Post answers into the T3 thread that asked? (offer) | Yes | Not in v0; agents use `check` |
+| Can agents add feedback items? | Yes, marked as theirs | Allowed |
+| Install the skill + MCP on this laptop? (offer) | Yes | You run `scripts/install-agent-setup.sh` |
+| When to deploy to Cloudflare? | After a few days of local use | Keep iterating locally |
+| Whisper Turbo via OpenRouter? (approval) | Approve | Use it |
+| How does a snoozed card come back? | At the time I pick | Time-based snooze |
+| A cloud follow-up agent with GitHub access? (offer) | Yes, after v0 settles | Documented as a future feature |
+
+**What I need from you** (only you can do these):
+1. An **OpenRouter API key**, for voice notes. Put it in `app/.dev.vars`, or I'll ask for it in a private prompt.
+2. Later, a **Cloudflare account**, when you want it on your phone for real.
+
+Feedback on anything goes in the **"Norte v0: first impressions"** thread in the app. Type it, or say it once the OpenRouter key is in.
+
+## After you answer (round 2)
+
+- **Is this the last round?** No more decision sheets. From here, questions arrive as cards in Norte, and your feedback goes in the feedback thread. I read it, mark items seen, and say what I addressed.
+- **If you say "Yes, next" to the cloud follow-up agent:** one short research round first: how the agent runs (Anthropic API from the Worker, or a managed agent), GitHub access (fine-grained read-only token or a GitHub App), and a spend cap. Then 2 decisions: which GitHub access, and a monthly cap.
+- **If you want it deployed now:** I need you for about 30 minutes: create the Cloudflare account, `npx cf login`, and set up Cloudflare Access. I do the rest (steps in RUNNING.md).
+- **If you change the kinds or the home screen:** these are settings in the code. No new round.
+- **If you install the agent setup:** agents start asking real questions through Norte. Expect the first real cards within a day of normal work.
+
+---
+
+## Round 1 (as originally sent)
+
 **Bottom line:** build Norte as a **mailbox addressed to the work**, not to the agent. Start with a **one-week probe** that tests the riskiest part: does an answer reach a *later* agent that never asked? Only then build the phone app.
 
 **What I need from you:** reply like `1B 2B 3A 4A 5A 6B 7B 8A`, or "all yours". And tell me **iPhone or Android**.

@@ -1,0 +1,245 @@
+import { Hono, type Context, type Next } from "hono"
+import { createRemoteJWKSet, jwtVerify } from "jose"
+import type { Answer, FeedbackStatus, Settings } from "@shared/model"
+import {
+  addMyNote,
+  requestMoreInfo,
+  answerCard,
+  declineCard,
+  deferCard,
+  getCard,
+  getEvents,
+  getProject,
+  homeSummary,
+  listCards,
+  listProjects,
+  updateProjectSettings,
+} from "./cards"
+import { isDev, type Env } from "./env"
+import {
+  addComment,
+  addItem,
+  createThread,
+  editItem,
+  getThread,
+  listThreads,
+  markSeenByMe,
+  setItemStatus,
+  updateThread,
+} from "./feedback"
+import { handleMcp } from "./mcp"
+import { ensureMigrated } from "./migrate"
+import {
+  countSubscriptions,
+  latestNotification,
+  pushConfigured,
+  removeSubscription,
+  runScheduler,
+  saveSubscription,
+  sendTest,
+} from "./notify"
+import { seed } from "./seed"
+import { createToken, getSettings, listTokens, revokeToken, saveSettings, verifyToken } from "./settings"
+import { transcribe } from "./transcribe"
+
+type App = { Bindings: Env }
+const app = new Hono<App>()
+
+app.use("*", async (c, next) => {
+  await ensureMigrated(c.env)
+  return next()
+})
+
+// ---------- auth ----------
+
+let jwks: ReturnType<typeof createRemoteJWKSet> | null = null
+
+/** The web app: open in local dev; behind Cloudflare Access in production. */
+async function requireMe(c: Context<App>, next: Next) {
+  if (isDev(c.env)) return next()
+  const team = c.env.ACCESS_TEAM_DOMAIN
+  const aud = c.env.ACCESS_AUD
+  const assertion = c.req.header("Cf-Access-Jwt-Assertion")
+  if (!team || !aud) return c.json({ error: "Set ACCESS_TEAM_DOMAIN and ACCESS_AUD (see docs/RUNNING.md)." }, 401)
+  if (!assertion) return c.json({ error: "Not signed in." }, 401)
+  try {
+    jwks ??= createRemoteJWKSet(new URL(`https://${team}/cdn-cgi/access/certs`))
+    await jwtVerify(assertion, jwks, { issuer: `https://${team}`, audience: aud })
+    return next()
+  } catch {
+    return c.json({ error: "Invalid Access token." }, 401)
+  }
+}
+
+// ---------- MCP (agents, bearer token) ----------
+
+app.all("/mcp", async (c) => {
+  const auth = c.req.header("Authorization") ?? ""
+  const token = auth.replace(/^Bearer\s+/i, "")
+  const machine = token ? await verifyToken(c.env, token) : null
+  if (!machine) {
+    return c.json({ jsonrpc: "2.0", error: { code: -32001, message: "Missing or invalid Norte token" }, id: null }, 401, {
+      "WWW-Authenticate": 'Bearer realm="norte"',
+    })
+  }
+  return handleMcp(c.req.raw, c.env, machine, c.executionCtx as ExecutionContext)
+})
+
+// ---------- API (the web app) ----------
+
+const api = new Hono<App>()
+api.use("*", requireMe)
+
+const id = (c: Context<App>) => Number(c.req.param("id"))
+const list = (v?: string) => (v ? v.split(",").filter(Boolean) : undefined)
+
+api.get("/me", async (c) =>
+  c.json({
+    dev: isDev(c.env),
+    push: { configured: pushConfigured(c.env), publicKey: c.env.VAPID_PUBLIC_KEY ?? null, devices: await countSubscriptions(c.env) },
+    transcription: !!c.env.OPENROUTER_API_KEY,
+  }),
+)
+
+api.get("/home", async (c) => c.json(await homeSummary(c.env)))
+
+api.get("/cards", async (c) => {
+  const q = c.req.query()
+  const cards = await listCards(c.env, {
+    status: list(q.status),
+    projectId: q.project || undefined,
+    kind: list(q.kind),
+    effort: list(q.effort),
+    blocking: q.blocking === "1",
+    q: q.q || undefined,
+    includeDeferred: q.deferred === "1",
+    order: (q.order as "focus" | "recent" | "random") || "recent",
+    limit: q.limit ? Number(q.limit) : undefined,
+  })
+  return c.json(cards)
+})
+
+api.get("/cards/:id", async (c) => {
+  const card = await getCard(c.env, id(c))
+  if (!card) return c.json({ error: "Not found" }, 404)
+  return c.json({ card, events: await getEvents(c.env, card.id) })
+})
+
+api.post("/cards/:id/answer", async (c) => {
+  const body = await c.req.json<Answer>()
+  if (!body.choice && !body.text) return c.json({ error: "Empty answer" }, 400)
+  return c.json(await answerCard(c.env, id(c), { choice: body.choice, text: body.text?.trim() || undefined, via: body.via ?? "text" }))
+})
+api.post("/cards/:id/decline", async (c) => {
+  const { reason } = await c.req.json<{ reason?: string }>()
+  return c.json(await declineCard(c.env, id(c), reason))
+})
+api.post("/cards/:id/defer", async (c) => {
+  const { until } = await c.req.json<{ until: number }>()
+  return c.json(await deferCard(c.env, id(c), until))
+})
+api.post("/cards/:id/more-info", async (c) => {
+  const { question, via } = await c.req.json<{ question: string; via?: "text" | "voice" }>()
+  if (!question?.trim()) return c.json({ error: "Say what you need to know." }, 400)
+  try {
+    const card = await requestMoreInfo(c.env, id(c), question, via)
+    return card ? c.json(card) : c.json({ error: "Not found" }, 404)
+  } catch (e) {
+    return c.json({ error: (e as Error).message }, 409)
+  }
+})
+api.post("/cards/:id/note", async (c) => {
+  const { body } = await c.req.json<{ body: string }>()
+  return c.json(await addMyNote(c.env, id(c), body))
+})
+
+api.get("/projects", async (c) => c.json(await listProjects(c.env)))
+api.get("/projects/:pid", async (c) => {
+  const p = await getProject(c.env, c.req.param("pid"))
+  return p ? c.json(p) : c.json({ error: "Not found" }, 404)
+})
+api.patch("/projects/:pid", async (c) => {
+  const patch = await c.req.json<Parameters<typeof updateProjectSettings>[2]>()
+  return c.json(await updateProjectSettings(c.env, c.req.param("pid"), patch))
+})
+
+api.get("/feedback", async (c) => c.json(await listThreads(c.env, { projectId: c.req.query("project") || undefined })))
+api.post("/feedback", async (c) => {
+  const body = await c.req.json<{ title: string; description?: string; project?: string }>()
+  return c.json(await createThread(c.env, body))
+})
+api.get("/feedback/:id", async (c) => {
+  const t = await getThread(c.env, id(c))
+  return t ? c.json(t) : c.json({ error: "Not found" }, 404)
+})
+api.patch("/feedback/:id", async (c) =>
+  c.json(await updateThread(c.env, id(c), await c.req.json<Parameters<typeof updateThread>[2]>())),
+)
+api.post("/feedback/:id/items", async (c) => {
+  const { body } = await c.req.json<{ body: string }>()
+  await addItem(c.env, id(c), body, "me")
+  return c.json(await getThread(c.env, id(c)))
+})
+api.post("/feedback/:id/seen", async (c) => {
+  await markSeenByMe(c.env, id(c))
+  return c.json({ ok: true })
+})
+api.patch("/feedback/items/:id", async (c) => {
+  const body = await c.req.json<{ body?: string; status?: FeedbackStatus; note?: string }>()
+  if (body.body) await editItem(c.env, id(c), body.body)
+  if (body.status) await setItemStatus(c.env, id(c), body.status, "me", body.note)
+  return c.json({ ok: true })
+})
+api.post("/feedback/items/:id/comments", async (c) => {
+  const { body } = await c.req.json<{ body: string }>()
+  await addComment(c.env, id(c), body, "me")
+  return c.json({ ok: true })
+})
+
+api.get("/settings", async (c) => c.json(await getSettings(c.env)))
+api.patch("/settings", async (c) => c.json(await saveSettings(c.env, await c.req.json<Partial<Settings>>())))
+
+api.get("/tokens", async (c) => c.json(await listTokens(c.env)))
+api.post("/tokens", async (c) => {
+  const { name } = await c.req.json<{ name: string }>()
+  return c.json({ token: await createToken(c.env, name) })
+})
+api.delete("/tokens/:id", async (c) => {
+  await revokeToken(c.env, id(c))
+  return c.json({ ok: true })
+})
+
+api.post("/push/subscribe", async (c) => {
+  const { endpoint, device } = await c.req.json<{ endpoint: string; device?: string }>()
+  await saveSubscription(c.env, endpoint, device)
+  return c.json({ ok: true })
+})
+api.post("/push/unsubscribe", async (c) => {
+  const { endpoint } = await c.req.json<{ endpoint: string }>()
+  await removeSubscription(c.env, endpoint)
+  return c.json({ ok: true })
+})
+api.post("/push/test", async (c) => c.json(await sendTest(c.env)))
+api.get("/notifications/latest", async (c) => c.json((await latestNotification(c.env)) ?? null))
+
+api.post("/transcribe", async (c) => {
+  const audio = await c.req.arrayBuffer()
+  if (audio.byteLength === 0) return c.json({ error: "No audio" }, 400)
+  if (audio.byteLength > 20 * 1024 * 1024) return c.json({ error: "Voice note too long" }, 413)
+  const r = await transcribe(c.env, audio, c.req.header("Content-Type") ?? "audio/webm")
+  return "error" in r ? c.json(r, 502) : c.json(r)
+})
+
+// Development helpers: run the scheduler now, or load example cards.
+api.post("/dev/tick", async (c) => (isDev(c.env) ? c.json(await runScheduler(c.env)) : c.json({ error: "dev only" }, 403)))
+api.post("/dev/seed", async (c) => (isDev(c.env) ? c.json(await seed(c.env, c.req.query("reset") === "1")) : c.json({ error: "dev only" }, 403)))
+
+app.route("/api", api)
+app.notFound((c) => c.json({ error: "Not found" }, 404))
+
+export default {
+  fetch: app.fetch,
+  async scheduled(_event, env, ctx) {
+    ctx.waitUntil(ensureMigrated(env).then(() => runScheduler(env)).then(() => undefined))
+  },
+} satisfies ExportedHandler<Env>
