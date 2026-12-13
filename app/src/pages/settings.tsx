@@ -18,6 +18,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
 import { toast } from "@/components/ui/toast"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { persister } from "@/lib/offline"
 import { api, useMe, useSaveSettings, useSettings, useVoiceUsage } from "@/lib/api"
 import { VOICES } from "@shared/voice"
 import { authClient } from "@/lib/auth"
@@ -566,6 +567,7 @@ function AccountCard() {
             onClick={async () => {
               await authClient.signOut()
               qc.clear()
+              persister.removeClient()
               location.href = "/"
             }}
           >

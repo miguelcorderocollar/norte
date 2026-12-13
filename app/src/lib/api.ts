@@ -1,5 +1,5 @@
 import { useRef } from "react"
-import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient, type QueryKey, type UseMutationResult } from "@tanstack/react-query"
+import { keepPreviousData, onlineManager, useMutation, useQuery, useQueryClient, type QueryClient, type QueryKey, type UseMutationResult } from "@tanstack/react-query"
 import type { Answer, Card, CardEvent, FeedbackItem, FeedbackStatus, FeedbackThread, HomeSummary, Priority, Project, ProjectAccent, ProjectIcon, ProjectStage, SearchResults, SearchType, Settings } from "@shared/model"
 import { useNavigate } from "react-router"
 import { toast } from "@/components/ui/toast"
@@ -153,6 +153,9 @@ export const useVoiceCalls = (limit = 20) => useQuery({ queryKey: ["voice", "cal
 //   onSettled - refetch, so the server stays the source of truth
 // https://tanstack.com/query/v5/docs/framework/react/guides/optimistic-updates
 
+/** Variables of actions tapped while offline: they are sent as replays, so the server can refuse them if the card was decided meanwhile. */
+const queuedOffline = new WeakSet<object>()
+
 type Snapshot = [QueryKey, unknown][]
 type Undo = (qc: QueryClient) => void
 
@@ -186,6 +189,7 @@ export function useOptimistic<V, R = unknown>(o: OptimisticOptions<V, R>) {
   const filled = useRef(new WeakMap<object, V>()).current
   const m: UseMutationResult<R, Error, V, { undo: Undo }> = useMutation<R, Error, V, { undo: Undo }>({
     mutationKey: o.mutationKey,
+    scope: o.mutationKey ? { id: "card-actions" } : undefined,
     mutationFn: async (v) => {
       const voice = (v as { voice?: VoiceNote }).voice
       if (!voice || !o.fill) return o.mutationFn(v)
@@ -200,6 +204,7 @@ export function useOptimistic<V, R = unknown>(o: OptimisticOptions<V, R>) {
       return o.mutationFn(f)
     },
     onMutate: async (v) => {
+      if (o.mutationKey && !onlineManager.isOnline()) queuedOffline.add(v as object)
       const touches = keysOf(o.touches, v)
       await Promise.all(touches.map((queryKey) => qc.cancelQueries({ queryKey })))
       const snapshot: Snapshot = touches.flatMap((queryKey) => qc.getQueriesData({ queryKey }))
@@ -341,6 +346,9 @@ function patchCard(qc: QueryClient, id: number, fn: (c: Card) => Card, event?: {
   }
 }
 
+/** A replayed action says so: the server answers 409 if the card was decided in the meantime. */
+export const withReplay = (body: unknown, replay: boolean) => (replay && body && typeof body === "object" ? { ...body, replay: true } : body)
+
 /** What each card action sends. Shared with the offline queue, which replays them after a reload. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const CARD_BODIES: Record<string, (v: any) => unknown> = {
@@ -370,7 +378,7 @@ function useCardMutation<V extends { id: number }>(
     mutationKey: ["card", path],
     touches: (v) => cardKeys(v.id),
     fill,
-    mutationFn: (v) => api<Card>(`/cards/${v.id}/${path}`, { method: "POST", json: body(v) }),
+    mutationFn: (v) => api<Card>(`/cards/${v.id}/${path}`, { method: "POST", json: withReplay(body(v), queuedOffline.has(v)) }),
     apply: (qc, v) => {
       startedAt.set(v, Date.now())
       return patchCard(qc, v.id, (c) => patch(c, v), event?.(v))

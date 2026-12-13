@@ -7,7 +7,7 @@
 import { onlineManager, type QueryClient } from "@tanstack/react-query"
 import { createSyncStoragePersister } from "@tanstack/query-sync-storage-persister"
 import { toast } from "@/components/ui/toast"
-import { api, ApiError, CARD_BODIES } from "./api"
+import { api, ApiError, CARD_BODIES, withReplay } from "./api"
 
 // TanStack assumes online until an event says otherwise, so a page opened offline must be told.
 onlineManager.setOnline(navigator.onLine)
@@ -33,7 +33,8 @@ export const OFFLINE_GC_TIME = DAY
 export function registerOfflineMutations(qc: QueryClient) {
   for (const path of Object.keys(CARD_BODIES)) {
     qc.setMutationDefaults(["card", path], {
-      mutationFn: (v: { id: number }) => api(`/cards/${v.id}/${path}`, { method: "POST", json: CARD_BODIES[path](v) }),
+      scope: { id: "card-actions" },
+      mutationFn: (v: { id: number }) => api(`/cards/${v.id}/${path}`, { method: "POST", json: withReplay(CARD_BODIES[path](v), true) }),
       onError: (e: Error) => {
         toast.add({ title: "A change made offline didn't go through", description: e instanceof ApiError ? e.message : "It could not be sent.", type: "error" })
       },
