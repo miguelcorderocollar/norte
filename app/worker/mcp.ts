@@ -1,16 +1,20 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
 import { actorWarning, taskChoicesWarning } from "./choices"
+import { STAGE_TEXT, stageWarning } from "./stage"
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js"
 import { CfWorkerJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/cfworker"
 import { z } from "zod"
 import {
   CARD_STATUSES,
   CARD_TYPES,
+  DEFAULT_PRIORITY,
   EFFORT_IDS,
   FEEDBACK_STATUSES,
   KIND_IDS,
   normalizeKind,
   KINDS,
+  PRIORITIES,
+  PRIORITY_IDS,
   MARK_CLOSE,
   MARK_OPEN,
   SEARCH_TYPES,
@@ -20,6 +24,7 @@ import {
   type SearchHit,
   type CardStatus,
   type Card,
+  type ProjectStage,
 } from "@shared/model"
 import {
   ackCard,
@@ -27,6 +32,7 @@ import {
   addContext,
   askCard,
   checkForAgent,
+  guidelinesForCheck,
   getCard,
   getEvents,
   getProject,
@@ -62,6 +68,7 @@ const INSTRUCTIONS = `Norte is where things that need Miguel wait for him. He an
 - Feedback threads hold Miguel's longer feedback. Read them with \`feedback_read\`, mark what you've seen, reply, and set statuses as you address items. When an item leads to an issue or PR, pass \`link\` to \`feedback_status\` (in_progress when you start, addressed when it ships) so Miguel sees where it went. Threads are Miguel's space: agents don't add items there; to ask him something, use \`ask\`.
 - Cards are questions, offers, approvals or tasks. A task is a to-do only Miguel can do ("Test push on your phone"): he taps Done or Can't do (with an optional note) or snoozes it. Read the outcome with \`check\` like any answer.
 - In choices, name who acts ("Miguel merges" / "Agent merges"), never "I" or "you": he reads them out of context.
+- Follow the project's stage and guidelines. \`check\` shows them once, and \`projects\` lists them. Building: decide anything easy to change later yourself. Live: ask before user-facing changes, data migrations and anything risky. Cards are for money, secrets, data, taste and hard-to-undo choices.
 - Don't put secrets or large code in cards. Summarise and link.`
 
 /** Status words for agents: STATUS_LABEL is written for Miguel ("Waiting on you"). */
@@ -71,13 +78,15 @@ const AGENT_STATUS: Record<CardStatus, string> = {
   needs_info: "Miguel wants more context",
 }
 
+const PRIORITY_HELP = `How much it matters to Miguel, which orders his queue after blocking. ${PRIORITIES.map((p) => `${p.id}: ${p.hint}`).join(". ")}. Default ${DEFAULT_PRIORITY}: leave it unless there's a reason. High is for decisions with real cost if they wait (a deadline, a release, many agents waiting on the same answer); low for nice-to-haves and ideas. It is not "blocking": that means work is stopped.`
+
 function fmtDate(ms: number) {
   return new Date(ms).toISOString().slice(0, 16).replace("T", " ") + " UTC"
 }
 
-function cardText(c: Card, detail = false) {
+export function cardText(c: Card, detail = false) {
   const lines = [
-    `#${c.id} [${c.projectId} · ${c.kind} · ${c.effort}${c.blocking ? " · blocking" : ""}] ${AGENT_STATUS[c.status]}`,
+    `#${c.id} [${c.projectId} · ${c.kind} · ${c.effort}${c.priority !== DEFAULT_PRIORITY ? ` · ${c.priority} priority` : ""}${c.blocking ? " · blocking" : ""}] ${AGENT_STATUS[c.status]}`,
     `Ask (${c.type}): ${c.ask}`,
   ]
   if (detail || c.status === "waiting" || c.status === "needs_info") lines.push(`Why: ${c.why}`)
@@ -163,7 +172,7 @@ export function buildServer(env: Env, machine: string, ctx: ExecutionContext) {
       title: "Ask Miguel something",
       description: `Put a card in front of Miguel: a question, an offer of work, an approval, or a task (a to-do for Miguel). Returns immediately; never wait for the answer. He answers from his phone later, and any agent working on this project picks the answer up via \`check\`.
 Write it so it can be answered in seconds without opening links: one-sentence ask, ≤2 lines of why, 2–4 choices with your pick, and a default you'll apply if nobody answers.
-Key rules (full guide: skills/norte/writing-cards.md): every choice names who acts ("Miguel merges" / "Agent merges"), never "I" or "you", because he reads choices out of context. Put long context in an issue and link it in \`links\`; keep enough in \`details\` to decide on the phone. No jargon. Use blocking only when work is stopped.
+Key rules (full guide: skills/norte/writing-cards.md): every choice names who acts ("Miguel merges" / "Agent merges"), never "I" or "you", because he reads choices out of context. Put long context in an issue and link it in \`links\`; keep enough in \`details\` to decide on the phone. No jargon. Use blocking only when work is stopped. Leave priority at normal unless there's a reason (see the priority field).
 Kinds: ${KINDS.map((k) => `${k.id} (${k.hint})`).join("; ")}.
 If Miguel already declined or answered something similar, you get that back instead of a new card. Set force=true only if it's genuinely different.`,
       inputSchema: {
@@ -198,6 +207,7 @@ If Miguel already declined or answered something similar, you get that back inst
           .describe("Old names `code` and `practical` still work (mapped to architecture and only_you)."),
         effort: z.enum(EFFORT_IDS).describe("tap = seconds; minute = a short answer; think = needs a calm moment"),
         blocking: z.boolean().default(false).describe("True only if work is actually stopped until answered."),
+        priority: z.enum(PRIORITY_IDS).default(DEFAULT_PRIORITY).describe(PRIORITY_HELP),
         asked_by: askedBy,
         force: z.boolean().default(false),
       },
@@ -222,13 +232,16 @@ If Miguel already declined or answered something similar, you get that back inst
         kind: a.kind,
         effort: a.effort,
         blocking: a.blocking,
+        priority: a.priority,
         askedBy: { host: a.asked_by?.host, agent: a.asked_by?.agent, machine },
         force: a.force,
       })
       let msg: string
+      let stage: ProjectStage | undefined
       switch (r.outcome) {
         case "created": {
           const project = await getProject(env, r.card.projectId)
+          stage = project?.stage
           ctx.waitUntil(notifyOnAsk(env, r.card, !!project?.interrupt).then(() => undefined))
           msg = `Card #${r.card.id} is waiting for Miguel. Carry on: don't wait. Note the ID in your plan. If nobody answers by ${fmtDate(r.card.defaultAt)}, the default applies: ${r.card.defaultAction}`
           break
@@ -242,11 +255,8 @@ If Miguel already declined or answered something similar, you get that back inst
         case "answered_before":
           msg = `Miguel already answered something similar:\n${cardText(r.card, true)}\nUse that answer. If it's genuinely different, ask again with force=true.`
           break
-        case "over_budget":
-          msg = `Not created: project already has ${r.waiting} cards waiting (this project's limit is ${r.budget}). Decide this yourself using your default, and note the decision where the work lives. Use blocking=true only if work truly cannot continue.`
-          break
       }
-      return text(msg + (r.outcome === "created" ? actorWarning(choices) + taskChoicesWarning(a.type, a.choices) : "") + (await footer(env, a.project)))
+      return text(msg + (r.outcome === "created" ? actorWarning(choices) + taskChoicesWarning(a.type, a.choices) + stageWarning(stage, a.kind, a.effort) : "") + (await footer(env, a.project)))
     },
   )
 
@@ -266,6 +276,8 @@ If Miguel already declined or answered something similar, you get that back inst
       const r = await checkForAgent(env, project, who(agent))
       const fb = await feedbackPendingForAgent(env, project ? slugify(project) : undefined)
       const parts: string[] = []
+      const guide = project ? await guidelinesForCheck(env, slugify(project), who(agent)) : ""
+      if (guide) parts.push(guide)
       if (r.answered.length) parts.push(`## Answers to act on (${r.answered.length})\n\n${r.answered.map((c) => cardText(c, true)).join("\n\n")}`)
       if (r.outcomes.length) parts.push(`## Outcomes (${r.outcomes.length})\n\n${r.outcomes.map((c) => cardText(c, true)).join("\n\n")}`)
       if (r.needsInfo.length)
@@ -321,7 +333,7 @@ If Miguel already declined or answered something similar, you get that back inst
     "list_cards",
     {
       title: "List cards",
-      description: "List cards for a project, e.g. to see what's already waiting before asking, or to recall past decisions.",
+      description: "List cards for a project, e.g. to see what's already waiting before asking, or to recall past decisions. Most pressing first: blocking, then priority.",
       inputSchema: {
         project: z.string().optional(),
         status: z.array(z.enum(CARD_STATUSES)).optional().describe("Default: waiting"),
@@ -329,16 +341,19 @@ If Miguel already declined or answered something similar, you get that back inst
           .array(z.preprocess((v) => (typeof v === "string" ? normalizeKind(v) : v), z.enum(KIND_IDS)))
           .optional()
           .describe("Only these kinds. Old names `code` and `practical` still work."),
+        priority: z.array(z.enum(PRIORITY_IDS)).optional().describe("Only these priorities"),
         query: z.string().optional().describe("Search text in ask/why/answer"),
         limit: z.number().int().min(1).max(100).default(30),
       },
       annotations: { readOnlyHint: true },
     },
-    async ({ project, status, kind, query, limit }) => {
+    async ({ project, status, kind, priority, query, limit }) => {
       const cards = await listCards(env, {
         projectId: project ? slugify(project) : undefined,
         status: status ?? ["waiting"],
         kind,
+        priority,
+        order: "focus",
         q: query,
         limit,
         includeDeferred: true,
@@ -438,7 +453,7 @@ If Miguel already declined or answered something similar, you get that back inst
     "update_card",
     {
       title: "Add to a waiting card",
-      description: "Add context, links, a note, or change your default on a card that's still waiting.",
+      description: "Add context, links, a note, or change your default, blocking flag or priority on a card that's still waiting.",
       inputSchema: {
         card_id: z.number().int(),
         why: z.string().max(500).optional(),
@@ -447,6 +462,7 @@ If Miguel already declined or answered something similar, you get that back inst
         default_action: z.string().optional(),
         default_in_days: z.number().min(0.01).max(60).optional(),
         blocking: z.boolean().optional(),
+        priority: z.enum(PRIORITY_IDS).optional().describe(PRIORITY_HELP),
         note: z.string().optional().describe("A short update Miguel sees in the card's history"),
         agent: z.string().optional(),
       },
@@ -462,6 +478,7 @@ If Miguel already declined or answered something similar, you get that back inst
           defaultAction: patch.default_action,
           defaultInDays: patch.default_in_days,
           blocking: patch.blocking,
+          priority: patch.priority,
           note: patch.note,
         },
         who(agent),
@@ -509,13 +526,22 @@ If Miguel already declined or answered something similar, you get that back inst
     "projects",
     {
       title: "List projects",
-      description: "Projects in Norte with how much is waiting.",
+      description: "Projects in Norte with how much is waiting, their stage (building or live) and guidelines. Follow them.",
       inputSchema: {},
       annotations: { readOnlyHint: true },
     },
     async () => {
       const ps = await listProjects(env)
-      return text(ps.length ? ps.map((p) => `${p.id} — ${p.name}: ${p.waiting} waiting, ${p.answered} answered${p.repoUrl ? ` · ${p.repoUrl}` : ""}`).join("\n") : "No projects yet. They're created by `ask`.")
+      return text(
+        ps.length
+          ? ps
+              .map(
+                (p) =>
+                  `${p.id} — ${p.name} [${p.stage}]: ${p.waiting} waiting, ${p.answered} answered${p.repoUrl ? ` · ${p.repoUrl}` : ""}\n  ${STAGE_TEXT[p.stage]}${p.guidelines ? `\n  Guidelines: ${p.guidelines.replace(/\n/g, "\n  ")}` : ""}`,
+              )
+              .join("\n")
+          : "No projects yet. They're created by `ask`.",
+      )
     },
   )
 

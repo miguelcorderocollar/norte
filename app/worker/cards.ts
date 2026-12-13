@@ -8,13 +8,16 @@ import type {
   Followup,
   HomeSummary,
   Kind,
+  Priority,
   Project,
+  ProjectStage,
   ReplyTo,
 } from "@shared/model"
+import { DEFAULT_PRIORITY, PRIORITIES, PRIORITY_IDS } from "@shared/model"
 import { linkLabel, mergeLinks, normalizeLinks, readLinks, type Link, type LinkInput } from "@shared/links"
-import { cardLimit, overLimit } from "./budget"
 import { PERSON, type Env } from "./env"
 import { getSettings } from "./settings"
+import { guidelinesNotice } from "./stage"
 import { now, parseJson, similarity, slugify } from "./util"
 
 type Row = Record<string, unknown>
@@ -42,6 +45,7 @@ export function rowToCard(r: Row): Card {
     kind: r.kind as Kind,
     effort: r.effort as Effort,
     blocking: !!r.blocking,
+    priority: (PRIORITY_IDS as string[]).includes(r.priority as string) ? (r.priority as Priority) : DEFAULT_PRIORITY,
     askedBy: parseJson<AskedBy>(r.asked_by, {}),
     status: r.status as Card["status"],
     deferredUntil: (r.deferred_until as number) ?? null,
@@ -55,6 +59,9 @@ export function rowToCard(r: Row): Card {
     updatedAt: r.updated_at as number,
   }
 }
+
+/** Sort key from PRIORITIES (first = most important); anything unknown sorts with Normal. */
+const PRIORITY_ORDER = `CASE c.priority ${PRIORITIES.map((p, i) => `WHEN '${p.id}' THEN ${i}`).join(" ")} ELSE ${PRIORITIES.findIndex((p) => p.id === DEFAULT_PRIORITY)} END`
 
 const CARD_SELECT = `SELECT c.*, p.name AS project_name FROM cards c JOIN projects p ON p.id = c.project_id`
 
@@ -99,7 +106,8 @@ function rowToProject(r: Row): Project {
     description: (r.description as string) ?? null,
     repoUrl: (r.repo_url as string) ?? null,
     interrupt: !!r.interrupt,
-    budget: (r.budget as number) ?? null,
+    stage: r.stage === "live" ? "live" : "building",
+    guidelines: (r.guidelines as string) ?? null,
     createdAt: r.created_at as number,
     lastActivityAt: r.last_activity_at as number,
     waiting: (r.waiting as number) ?? 0,
@@ -153,17 +161,18 @@ export async function upsertProject(
 export async function updateProjectSettings(
   env: Env,
   id: string,
-  patch: { name?: string; description?: string | null; repoUrl?: string | null; interrupt?: boolean; budget?: number | null },
+  patch: { name?: string; description?: string | null; repoUrl?: string | null; interrupt?: boolean; stage?: ProjectStage; guidelines?: string | null },
 ) {
   const p = await getProject(env, id)
   if (!p) return null
-  await env.DB.prepare(`UPDATE projects SET name = ?, description = ?, repo_url = ?, interrupt = ?, budget = ? WHERE id = ?`)
+  await env.DB.prepare(`UPDATE projects SET name = ?, description = ?, repo_url = ?, interrupt = ?, stage = ?, guidelines = ? WHERE id = ?`)
     .bind(
       patch.name ?? p.name,
       patch.description !== undefined ? patch.description : p.description,
       patch.repoUrl !== undefined ? patch.repoUrl : p.repoUrl,
       (patch.interrupt ?? p.interrupt) ? 1 : 0,
-      patch.budget !== undefined ? patch.budget : p.budget,
+      patch.stage === "live" || patch.stage === "building" ? patch.stage : p.stage,
+      patch.guidelines !== undefined ? patch.guidelines?.trim() || null : p.guidelines,
       id,
     )
     .run()
@@ -193,6 +202,7 @@ export type AskInput = {
   kind: Kind
   effort: Effort
   blocking?: boolean
+  priority?: Priority
   askedBy?: AskedBy
   force?: boolean
 }
@@ -202,7 +212,6 @@ export type AskOutcome =
   | { outcome: "merged"; card: Card }
   | { outcome: "declined_before"; card: Card }
   | { outcome: "answered_before"; card: Card }
-  | { outcome: "over_budget"; waiting: number; budget: number }
 
 export async function askCard(env: Env, input: AskInput): Promise<AskOutcome> {
   const settings = await getSettings(env)
@@ -228,20 +237,20 @@ export async function askCard(env: Env, input: AskInput): Promise<AskOutcome> {
       if (input.blocking && !hit.blocking) {
         await env.DB.prepare(`UPDATE cards SET blocking = 1, updated_at = ? WHERE id = ?`).bind(now(), hit.id).run()
       }
+      const rank = (p: Priority) => PRIORITY_IDS.indexOf(p)
+      if (input.priority && rank(input.priority) < rank(hit.priority)) {
+        await env.DB.prepare(`UPDATE cards SET priority = ?, updated_at = ? WHERE id = ?`).bind(input.priority, now(), hit.id).run()
+      }
       return { outcome: "merged", card: (await getCard(env, hit.id))! }
     }
-  }
-
-  if (overLimit(project.waiting, project.budget, settings.projectBudget, input.blocking)) {
-    return { outcome: "over_budget", waiting: project.waiting, budget: cardLimit(project.budget, settings.projectBudget)! }
   }
 
   const t = now()
   const days = input.defaultInDays ?? settings.defaultExpiryDays
   const choices = (input.choices ?? []).map((c) => c.trim()).filter(Boolean).slice(0, 6)
   const res = await env.DB.prepare(
-    `INSERT INTO cards (person, project_id, type, ask, why, details, choices, recommended, default_action, default_at, reply_to, links, kind, effort, blocking, asked_by, status, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'waiting', ?, ?)`,
+    `INSERT INTO cards (person, project_id, type, ask, why, details, choices, recommended, default_action, default_at, reply_to, links, kind, effort, blocking, priority, asked_by, status, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'waiting', ?, ?)`,
   )
     .bind(
       PERSON,
@@ -259,6 +268,7 @@ export async function askCard(env: Env, input: AskInput): Promise<AskOutcome> {
       input.kind,
       input.effort,
       input.blocking ? 1 : 0,
+      input.priority ?? DEFAULT_PRIORITY,
       JSON.stringify(input.askedBy ?? {}),
       t,
       t,
@@ -273,13 +283,13 @@ export async function askCard(env: Env, input: AskInput): Promise<AskOutcome> {
 export async function updateCardByAgent(
   env: Env,
   id: number,
-  patch: { why?: string; details?: string; links?: LinkInput[]; defaultAction?: string; defaultInDays?: number; note?: string; blocking?: boolean },
+  patch: { why?: string; details?: string; links?: LinkInput[]; defaultAction?: string; defaultInDays?: number; note?: string; blocking?: boolean; priority?: Priority },
   agent: string,
 ) {
   const card = await getCard(env, id)
   if (!card) return null
   await env.DB.prepare(
-    `UPDATE cards SET why = ?, details = ?, links = ?, default_action = ?, default_at = ?, blocking = ?, updated_at = ? WHERE id = ?`,
+    `UPDATE cards SET why = ?, details = ?, links = ?, default_action = ?, default_at = ?, blocking = ?, priority = ?, updated_at = ? WHERE id = ?`,
   )
     .bind(
       patch.why ?? card.why,
@@ -288,6 +298,7 @@ export async function updateCardByAgent(
       patch.defaultAction ?? card.defaultAction,
       patch.defaultInDays !== undefined ? now() + patch.defaultInDays * DAY : card.defaultAt,
       (patch.blocking ?? card.blocking) ? 1 : 0,
+      patch.priority ?? card.priority,
       now(),
       id,
     )
@@ -369,6 +380,16 @@ export async function deferCard(env: Env, id: number, until: number | null) {
   if (!card) return null
   await env.DB.prepare(`UPDATE cards SET deferred_until = ?, updated_at = ? WHERE id = ?`).bind(until, now(), id).run()
   await addEvent(env, id, "me", until === null ? "undeferred" : "deferred", until === null ? null : new Date(until).toISOString())
+  return getCard(env, id)
+}
+
+/** Miguel changes a card's priority. Logged in the card's history so agents see it in get_card. */
+export async function setPriority(env: Env, id: number, priority: Priority) {
+  const card = await getCard(env, id)
+  if (!card) return null
+  if (card.priority === priority) return card
+  await env.DB.prepare(`UPDATE cards SET priority = ? WHERE id = ?`).bind(priority, id).run()
+  await addEvent(env, id, "me", "priority", `${card.priority} → ${priority}`)
   return getCard(env, id)
 }
 
@@ -455,6 +476,23 @@ export async function withdrawCard(env: Env, id: number, reason: string, by: str
   return getCard(env, id)
 }
 
+/** Stage and guidelines for `check`: shown once per agent, again after a change. Two small queries. */
+export async function guidelinesForCheck(env: Env, projectId: string, agent: string) {
+  const p = await getProject(env, projectId)
+  if (!p) return ""
+  const seen = await env.DB.prepare(`SELECT stamp FROM agent_guidelines_seen WHERE project_id = ? AND agent = ?`)
+    .bind(p.id, agent)
+    .first<{ stamp: string }>()
+  const n = guidelinesNotice(p, seen?.stamp ?? null)
+  if (n.text)
+    await env.DB.prepare(
+      `INSERT INTO agent_guidelines_seen (project_id, agent, stamp, seen_at) VALUES (?, ?, ?, ?) ON CONFLICT(project_id, agent) DO UPDATE SET stamp = excluded.stamp, seen_at = excluded.seen_at`,
+    )
+      .bind(p.id, agent, n.stamp, now())
+      .run()
+  return n.text
+}
+
 /** What an agent gets when it checks in: answers to act on, plus outcomes it should know about. */
 export async function checkForAgent(env: Env, project: string | undefined, agent: string) {
   const projectId = project ? slugify(project) : null
@@ -519,6 +557,7 @@ export type CardFilter = {
   kind?: string[]
   effort?: string[]
   blocking?: boolean
+  priority?: string[]
   q?: string
   includeDeferred?: boolean
   limit?: number
@@ -545,6 +584,10 @@ export async function listCards(env: Env, f: CardFilter) {
     binds.push(...f.effort)
   }
   if (f.blocking) where.push(`c.blocking = 1`)
+  if (f.priority?.length) {
+    where.push(`c.priority IN (${f.priority.map(() => "?").join(",")})`)
+    binds.push(...f.priority)
+  }
   if (f.q) {
     where.push(`(c.ask LIKE ? OR c.why LIKE ? OR c.details LIKE ? OR c.answer LIKE ?)`)
     const like = `%${f.q}%`
@@ -558,7 +601,7 @@ export async function listCards(env: Env, f: CardFilter) {
     f.order === "random"
       ? `RANDOM()`
       : f.order === "focus"
-        ? `c.blocking DESC, CASE c.effort WHEN 'tap' THEN 0 WHEN 'minute' THEN 1 ELSE 2 END, c.created_at`
+        ? `c.blocking DESC, ${PRIORITY_ORDER}, CASE c.effort WHEN 'tap' THEN 0 WHEN 'minute' THEN 1 ELSE 2 END, c.created_at`
         : `c.updated_at DESC`
   const { results } = await env.DB.prepare(`${CARD_SELECT} WHERE ${where.join(" AND ")} ORDER BY ${order} LIMIT ?`)
     .bind(...binds, f.limit ?? 200)

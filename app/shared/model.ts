@@ -26,6 +26,17 @@ export const EFFORTS = [
 export type Effort = (typeof EFFORTS)[number]["id"]
 export const EFFORT_IDS = EFFORTS.map((e) => e.id) as [Effort, ...Effort[]]
 
+/** How much a card matters, most first. Order here is the sort order; "drop everything" is `blocking`, not a level. */
+export const PRIORITIES = [
+  { id: "high", label: "High", hint: "Matters most; look at it soon" },
+  { id: "normal", label: "Normal", hint: "The usual" },
+  { id: "low", label: "Low", hint: "Whenever there's a quiet moment" },
+] as const
+export type Priority = (typeof PRIORITIES)[number]["id"]
+export const PRIORITY_IDS = PRIORITIES.map((p) => p.id) as [Priority, ...Priority[]]
+export const DEFAULT_PRIORITY: Priority = "normal"
+export const priorityLabel = (id: string) => PRIORITIES.find((p) => p.id === id)?.label ?? id
+
 export const CARD_TYPES = ["question", "offer", "approval", "task"] as const
 export type CardType = (typeof CARD_TYPES)[number]
 export const TYPE_LABEL: Record<CardType, string> = { question: "Question", offer: "Offer", approval: "Approval", task: "Task" }
@@ -81,6 +92,7 @@ export type Card = {
   kind: Kind
   effort: Effort
   blocking: boolean
+  priority: Priority
   askedBy: AskedBy
   status: CardStatus
   deferredUntil: number | null
@@ -104,13 +116,18 @@ export type CardEvent = {
   body: string | null
 }
 
+export const PROJECT_STAGES = ["building", "live"] as const
+export type ProjectStage = (typeof PROJECT_STAGES)[number]
+
 export type Project = {
   id: string
   name: string
   description: string | null
   repoUrl: string | null
   interrupt: boolean
-  budget: number | null
+  stage: ProjectStage
+  /** Markdown, optional: how autonomous agents can be here, what is a card and what is not. */
+  guidelines: string | null
   createdAt: number
   lastActivityAt: number
   waiting: number
@@ -187,8 +204,6 @@ export type Settings = {
   quietHours: { start: string; end: string } | null
   interruptBlocking: boolean
   defaultExpiryDays: number
-  /** Waiting cards allowed per project. 0 = no limit (the default). */
-  projectBudget: number
   transcriptionModel: string
   transcriptionLanguage: string // "" = auto
   /** Voice calls (#15). */
@@ -209,7 +224,6 @@ export const DEFAULT_SETTINGS: Settings = {
   quietHours: { start: "23:00", end: "08:00" },
   interruptBlocking: true,
   defaultExpiryDays: 7,
-  projectBudget: 0,
   transcriptionModel: "openai/whisper-large-v3-turbo",
   transcriptionLanguage: "",
   voiceEnabled: true,

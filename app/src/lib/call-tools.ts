@@ -14,6 +14,7 @@ const brief = (c: Card) => ({
   kind: c.kind,
   effort: c.effort,
   blocking: c.blocking,
+  priority: c.priority,
   ask: c.ask,
   why: clip(c.why, 300),
   choices: c.choices,
