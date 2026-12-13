@@ -28,6 +28,8 @@ const EVENT_LABEL: Record<string, string> = {
   withdrawn: "withdrew it",
   more_info_requested: "asked for more context",
   context_added: "added context",
+  priority: "changed the priority",
+  linked: "linked something",
 }
 
 export function CardPage() {

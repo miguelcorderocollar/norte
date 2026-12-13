@@ -179,6 +179,33 @@ export async function updateProjectSettings(
   return getProject(env, id)
 }
 
+export const GUIDELINES_MAX = 4000
+
+/** Check a project PATCH body from the app. Returns the cleaned patch, or an error message. */
+export function parseProjectPatch(body: unknown): { ok: true; patch: Parameters<typeof updateProjectSettings>[2] } | { ok: false; error: string } {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return { ok: false, error: "Send a JSON object." }
+  const b = body as Record<string, unknown>
+  const patch: Record<string, unknown> = {}
+  for (const k of ["name"] as const) if (b[k] !== undefined) {
+    if (typeof b[k] !== "string" || !(b[k] as string).trim()) return { ok: false, error: `${k} must be a non-empty string.` }
+    patch[k] = (b[k] as string).trim()
+  }
+  for (const k of ["description", "repoUrl", "guidelines"] as const) if (b[k] !== undefined) {
+    if (b[k] !== null && typeof b[k] !== "string") return { ok: false, error: `${k} must be a string or null.` }
+    patch[k] = b[k]
+  }
+  if (typeof patch.guidelines === "string" && patch.guidelines.length > GUIDELINES_MAX) return { ok: false, error: `Guidelines can be at most ${GUIDELINES_MAX} characters (this is ${patch.guidelines.length}). Link a doc for the rest.` }
+  if (b.interrupt !== undefined) {
+    if (typeof b.interrupt !== "boolean") return { ok: false, error: "interrupt must be true or false." }
+    patch.interrupt = b.interrupt
+  }
+  if (b.stage !== undefined) {
+    if (b.stage !== "building" && b.stage !== "live") return { ok: false, error: "stage must be building or live." }
+    patch.stage = b.stage
+  }
+  return { ok: true, patch }
+}
+
 async function touchProject(env: Env, id: string) {
   await env.DB.prepare(`UPDATE projects SET last_activity_at = ? WHERE id = ?`).bind(now(), id).run()
 }
@@ -240,6 +267,7 @@ export async function askCard(env: Env, input: AskInput): Promise<AskOutcome> {
       const rank = (p: Priority) => PRIORITY_IDS.indexOf(p)
       if (input.priority && rank(input.priority) < rank(hit.priority)) {
         await env.DB.prepare(`UPDATE cards SET priority = ?, updated_at = ? WHERE id = ?`).bind(input.priority, now(), hit.id).run()
+        await addEvent(env, hit.id, "agent", "priority", `${hit.priority} → ${input.priority}`, who)
       }
       return { outcome: "merged", card: (await getCard(env, hit.id))! }
     }
@@ -288,6 +316,8 @@ export async function updateCardByAgent(
 ) {
   const card = await getCard(env, id)
   if (!card) return null
+  // Priority orders Miguel's queue. A card that's no longer waiting isn't in it, so leave it alone.
+  if (card.status !== "waiting" && card.status !== "needs_info") patch = { ...patch, priority: undefined }
   await env.DB.prepare(
     `UPDATE cards SET why = ?, details = ?, links = ?, default_action = ?, default_at = ?, blocking = ?, priority = ?, updated_at = ? WHERE id = ?`,
   )
@@ -312,6 +342,8 @@ export async function addCardLink(env: Env, id: number, link: Link, agent: strin
   const card = await getCard(env, id)
   if (!card) return null
   const links = mergeLinks(card.links, [link])
+  // Linking the same thing again changes nothing: no write, no second "linked" event.
+  if (JSON.stringify(links) === JSON.stringify(card.links)) return card
   await env.DB.prepare(`UPDATE cards SET links = ?, updated_at = ? WHERE id = ?`).bind(JSON.stringify(links), now(), id).run()
   await addEvent(env, id, "agent", "linked", `Linked ${linkLabel(link)}${link.state ? ` (${link.state})` : ""}`, agent)
   return getCard(env, id)
@@ -388,7 +420,7 @@ export async function setPriority(env: Env, id: number, priority: Priority) {
   const card = await getCard(env, id)
   if (!card) return null
   if (card.priority === priority) return card
-  await env.DB.prepare(`UPDATE cards SET priority = ? WHERE id = ?`).bind(priority, id).run()
+  await env.DB.prepare(`UPDATE cards SET priority = ?, updated_at = ? WHERE id = ?`).bind(priority, now(), id).run()
   await addEvent(env, id, "me", "priority", `${card.priority} → ${priority}`)
   return getCard(env, id)
 }
@@ -436,9 +468,12 @@ export async function addContext(env: Env, id: number, input: { answer: string; 
   else followups.push({ q: "(no question; the agent added context)", a: input.answer.trim(), askedAt: t, answeredAt: t, by })
   const choices = input.choices?.map((c) => c.trim()).filter(Boolean)
   const nextChoices = choices?.length ? choices : card.choices
-  const nextPick = input.recommended?.trim() || card.recommended
+  // `recommended: ""` clears the pick. Not sent: keep it, unless the new choices no longer include it.
+  const sent = input.recommended !== undefined ? input.recommended.trim() || null : undefined
+  let nextPick = sent !== undefined ? sent : card.recommended
+  if (sent === undefined && choices?.length && nextPick && !choices.includes(nextPick)) nextPick = null
   const changes: string[] = []
-  if (input.recommended?.trim() && nextPick !== card.recommended) changes.push(`Pick changed: ${card.recommended ?? "none"} → ${nextPick}`)
+  if (nextPick !== card.recommended) changes.push(nextPick ? `Pick changed: ${card.recommended ?? "none"} → ${nextPick}` : `Pick cleared (was: ${card.recommended})`)
   if (choices?.length && JSON.stringify(choices) !== JSON.stringify(card.choices)) changes.push(`Choices now: ${choices.join(" | ")}`)
   await env.DB.prepare(
     `UPDATE cards SET status = CASE WHEN status = 'needs_info' THEN 'waiting' ELSE status END, followups = ?, details = ?, choices = ?, recommended = ?, default_at = MAX(default_at, ?), notified_at = NULL, updated_at = ? WHERE id = ?`,

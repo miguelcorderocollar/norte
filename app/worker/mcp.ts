@@ -128,7 +128,7 @@ async function footer(env: Env, project?: string) {
 }
 
 /** One line per link: `[pr] norte#17 (merged) Add links: https://…` */
-const linkText = (l: Link) => `[${l.provider === "url" ? l.kind : `${l.provider} ${l.kind}`}] ${linkLabel(l)}${l.state ? ` (${l.state})` : ""}${l.title && l.key ? ` ${l.title}` : ""}: ${l.url}`
+const linkText = (l: Link) => l.invalid ? `[not a web link] ${l.title ? `${l.title}: ` : ""}${l.url}` : `[${l.provider === "url" ? l.kind : `${l.provider} ${l.kind}`}] ${linkLabel(l)}${l.state ? ` (${l.state})` : ""}${l.title && l.key ? ` ${l.title}` : ""}: ${l.url}`
 
 const LINKS_HELP =
   "Each link is a URL string (best) or { url, title?, state? }. Norte recognises GitHub issues, PRs and commits and Linear issues from the URL and shows a chip with the key (norte#12, ENG-42). state is open | merged | closed, only if you know it."
@@ -483,7 +483,8 @@ If Miguel already declined or answered something similar, you get that back inst
         },
         who(agent),
       )
-      return text(c ? `Updated.\n${cardText(c)}` : `Card #${card_id} not found.`)
+      const ignored = c && patch.priority && c.priority !== patch.priority ? "\n(Priority not changed: the card is no longer waiting.)" : ""
+      return text(c ? `Updated.${ignored}\n${cardText(c)}` : `Card #${card_id} not found.`)
     },
   )
 
@@ -497,7 +498,7 @@ If Miguel already declined or answered something similar, you get that back inst
         card_id: z.number().int(),
         answer: z.string().min(3).max(4000).describe("Your answer to his question"),
         details: z.string().max(6000).optional().describe("Replace the second-level context, if it should change"),
-        recommended: z.string().max(80).optional().describe("Your pick, if your answer changed it. Replaces the card's 'agent's pick' and shows on the card."),
+        recommended: z.string().max(80).optional().describe("Your pick, if your answer changed it. Replaces the card's 'agent's pick' and shows on the card. Send an empty string to clear it. If you change `choices` and leave this out, the old pick is cleared when it's no longer a choice."),
         choices: z.array(z.string().max(80)).max(6).optional().describe("Replace the choices, if they changed. Send the full list."),
         agent: z.string().optional(),
       },

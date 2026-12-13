@@ -137,3 +137,21 @@ describe("odd GitHub URLs", () => {
     expect(parseLink("https://github.com/o/r/actions")).toMatchObject({ kind: "other", key: "o/r" })
   })
 })
+
+describe("follow-ups (#35)", () => {
+  it("`/pull/` with no id is a plain URL, not the repo", () => {
+    expect(parseLink("https://github.com/o/r/pull/")?.provider).toBe("url")
+    expect(parseLink("https://github.com/o/r/issues")?.provider).toBe("url")
+  })
+  it("identity keeps the port and ignores query order", () => {
+    const id = (u: string) => linkIdentity(parseLink(u)!)
+    expect(id("http://localhost:3000/a")).not.toBe(id("http://localhost:5173/a"))
+    expect(id("https://x.test/a?b=1&c=2")).toBe(id("https://x.test/a?c=2&b=1"))
+    expect(id("https://x.test/a?utm_source=z")).toBe(id("https://x.test/a"))
+  })
+  it("two repos with the same number stay apart; the same repo in other case is one", () => {
+    const id = (u: string) => linkIdentity(parseLink(u)!)
+    expect(id("https://github.com/a/norte/pull/1")).not.toBe(id("https://github.com/b/norte/pull/1"))
+    expect(id("https://github.com/A/Norte/pull/1")).toBe(id("https://github.com/a/norte/pull/1/files"))
+  })
+})
