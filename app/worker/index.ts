@@ -241,7 +241,7 @@ api.post("/feedback/quick", async (c) => {
   // A repeat of a request that already worked (a Retry after a lost answer) is not filed or routed twice.
   if (created) {
     c.executionCtx.waitUntil(routeQuickItem(c.env, itemId))
-    c.executionCtx.waitUntil(autoTagItem(c.env, itemId))
+    c.executionCtx.waitUntil(autoTagItem(c.env, itemId).catch(() => {}))
   }
   return c.json({ itemId, threadId })
 })
@@ -267,7 +267,7 @@ api.post("/feedback/:id/items", async (c) => {
   const { body } = await c.req.json<{ body: string }>()
   const itemId = await addItem(c.env, id(c), body, "me")
   c.executionCtx.waitUntil(autoTitleItem(c.env, itemId))
-  c.executionCtx.waitUntil(autoTagItem(c.env, itemId))
+  c.executionCtx.waitUntil(autoTagItem(c.env, itemId).catch(() => {}))
   return c.json({ ...(await getThread(c.env, id(c))), itemId })
 })
 api.delete("/feedback/items/:id", async (c) => c.json({ ok: await deleteMyItem(c.env, id(c)) }))
@@ -280,7 +280,7 @@ api.patch("/feedback/items/:id", async (c) => {
   if (body.body) {
     await editItem(c.env, id(c), body.body)
     c.executionCtx.waitUntil(autoTitleItem(c.env, id(c)))
-    c.executionCtx.waitUntil(autoTagItem(c.env, id(c)))
+    c.executionCtx.waitUntil(autoTagItem(c.env, id(c)).catch(() => {}))
   }
   // Set or clear the tag by hand (null clears). A manual tag, even a cleared one, is never overwritten.
   if (body.tag !== undefined) {
