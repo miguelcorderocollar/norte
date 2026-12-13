@@ -462,6 +462,13 @@ export async function addCardLink(env: Env, id: number, link: Link, agent: strin
 
 // ---------- answering (from the app) ----------
 
+/** A replayed offline action must not reopen a card that was decided meanwhile (withdrawn, picked up, answered). */
+export async function replayConflict(env: Env, id: number): Promise<string | null> {
+  const card = await getCard(env, id)
+  if (!card || card.status === "waiting" || card.status === "needs_info") return null
+  return `That card is already ${card.status.replace("_", " ")}, so your offline change wasn't sent.`
+}
+
 export async function answerCard(env: Env, id: number, answer: Answer) {
   const card = await getCard(env, id)
   if (!card) return null

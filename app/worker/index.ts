@@ -6,6 +6,7 @@ import {
   removeMyNote,
   requestMoreInfo,
   answerCard,
+  replayConflict,
   declineCard,
   deferCard,
   parseProjectPatch,
@@ -148,9 +149,13 @@ api.get("/cards/:id", async (c) => {
 })
 
 api.post("/cards/:id/answer", async (c) => {
-  const body = await c.req.json<Answer>()
+  const body = await c.req.json<Answer & { replay?: boolean }>()
   if (!body.choice && !body.text) return c.json({ error: "Empty answer" }, 400)
   // A call acts without a read-back, so it never overwrites a decision that was already made.
+  if (body.replay) {
+    const conflict = await replayConflict(c.env, id(c))
+    if (conflict) return c.json({ error: conflict }, 409)
+  }
   if (body.via === "call") {
     const cur = await getCard(c.env, id(c))
     if (cur && cur.status !== "waiting" && cur.status !== "needs_info") return c.json({ error: notOpenMessage(cur.status) }, 409)
@@ -158,7 +163,11 @@ api.post("/cards/:id/answer", async (c) => {
   return c.json(await answerCard(c.env, id(c), { choice: body.choice, text: body.text?.trim() || undefined, via: body.via ?? "text" }))
 })
 api.post("/cards/:id/decline", async (c) => {
-  const { reason, via } = await c.req.json<{ reason?: string; via?: "call" }>()
+  const { reason, via, replay } = await c.req.json<{ reason?: string; via?: "call"; replay?: boolean }>()
+  if (replay) {
+    const conflict = await replayConflict(c.env, id(c))
+    if (conflict) return c.json({ error: conflict }, 409)
+  }
   if (via === "call") {
     const cur = await getCard(c.env, id(c))
     if (cur && cur.status !== "waiting") return c.json({ error: notOpenMessage(cur.status) }, 409)
@@ -171,7 +180,11 @@ api.post("/cards/:id/undo-answer", async (c) => {
   return res.ok ? c.json(res.card) : c.json({ error: res.error }, res.status as 404 | 409)
 })
 api.post("/cards/:id/defer", async (c) => {
-  const { until } = await c.req.json<{ until: number | null }>()
+  const { until, replay } = await c.req.json<{ until: number | null; replay?: boolean }>()
+  if (replay) {
+    const conflict = await replayConflict(c.env, id(c))
+    if (conflict) return c.json({ error: conflict }, 409)
+  }
   return c.json(await deferCard(c.env, id(c), until))
 })
 api.post("/cards/:id/priority", async (c) => {
