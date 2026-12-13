@@ -352,11 +352,12 @@ export async function undoAnswer(env: Env, id: number, restore: { deferredUntil?
   const until = typeof restore.deferredUntil === "number" && restore.deferredUntil > t ? restore.deferredUntil : null
   // The status check is in the UPDATE too, so a pickup between the read and the write still wins.
   const res = await env.DB.prepare(
-    `UPDATE cards SET status = 'waiting', answer = NULL, answered_at = NULL, decline_reason = NULL, deferred_until = ?, delivered_at = NULL, default_at = MAX(default_at, ?), updated_at = ? WHERE id = ? AND status IN ('answered', 'declined')`,
+    `UPDATE cards SET status = 'waiting', answer = NULL, answered_at = NULL, decline_reason = NULL, deferred_until = ?, delivered_at = NULL, default_at = MAX(default_at, ?), updated_at = ? WHERE id = ? AND status IN ('answered', 'declined') AND delivered_at IS NULL`,
   )
     .bind(until, t + HOUR, t, id)
     .run()
-  if (!res.meta.changes) return { ok: false as const, status: 409, error: "An agent already picked this up." }
+  // Once an agent's \`check\` has delivered the answer, it may already be acting on it: don't take it back.
+  if (!res.meta.changes) return { ok: false as const, status: 409, error: "An agent already has this answer." }
   await addEvent(env, id, "me", "undone", card.status === "declined" ? "Took back the decline" : "Took back the answer")
   await touchProject(env, card.projectId)
   return { ok: true as const, card: (await getCard(env, id))! }

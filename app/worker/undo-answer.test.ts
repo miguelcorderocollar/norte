@@ -33,11 +33,19 @@ describe("undoAnswer", () => {
   it("puts a declined card back to waiting and clears the reason", async () => {
     const { db, env } = setup()
     await declineCard(env, 1, "not now")
-    expect((await checkForAgent(env, undefined, "a")).outcomes).toHaveLength(1)
     expect((await undoAnswer(env, 1)).ok).toBe(true)
     expect(row(db)).toMatchObject({ status: "waiting", decline_reason: null, delivered_at: null })
     expect(db.prepare(`SELECT body FROM card_events WHERE type = 'undone'`).all()).toEqual([{ body: "Took back the decline" }])
     expect((await checkForAgent(env, undefined, "a")).outcomes).toEqual([])
+  })
+
+  it("refuses once an agent's check has delivered the answer", async () => {
+    const { db, env } = setup()
+    await answerCard(env, 1, { text: "yes", via: "call" })
+    expect((await checkForAgent(env, undefined, "a")).answered).toHaveLength(1)
+    const res = await undoAnswer(env, 1)
+    expect(res).toMatchObject({ ok: false, status: 409, error: "An agent already has this answer." })
+    expect(row(db)).toMatchObject({ status: "answered", answer: expect.anything() })
   })
 
   it("refuses once an agent picked it up", async () => {
