@@ -36,9 +36,10 @@ export function TaskRow({ card, hideProject = false }: { card: Card; hideProject
         )}
         <span className="flex min-w-0 flex-col gap-0.5">
           <span className="line-clamp-2 text-sm font-medium">{card.ask}</span>
-          <span className="truncate text-xs text-muted-foreground">{[later && "Later", ago(card.updatedAt)].filter(Boolean).join(" · ")}</span>
+          <span className="truncate text-xs text-muted-foreground">{[card.blocking && open && "Blocking", later && "Later", ago(card.updatedAt)].filter(Boolean).join(" · ")}</span>
         </span>
       </Link>
+      {open && <p className="truncate text-xs text-muted-foreground">Defaults {ago(card.defaultAt)}</p>}
       {open && (
         <div className="flex items-center gap-2">
           <Button size="sm" className="flex-1" onClick={() => finish(TASK_DONE)}>

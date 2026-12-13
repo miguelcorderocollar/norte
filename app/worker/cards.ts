@@ -857,11 +857,11 @@ export async function homeSummary(env: Env): Promise<HomeSummary> {
       .bind(PERSON)
       .all<{ id: string; n: number }>(),
     env.DB.prepare(
-      `SELECT COUNT(*) AS n FROM cards c JOIN projects p ON p.id = c.project_id
+      `SELECT COUNT(*) AS n, COALESCE(SUM(c.blocking = 1), 0) AS blocking FROM cards c JOIN projects p ON p.id = c.project_id
        WHERE c.person = ? AND c.status = 'waiting' AND c.type = 'task' AND p.archived_at IS NULL AND (c.deferred_until IS NULL OR c.deferred_until <= ?)`,
     )
       .bind(PERSON, t)
-      .first<{ n: number }>(),
+      .first<{ n: number; blocking: number }>(),
   ])
   const decisionsByProject = new Map(projectRows.results.map((r) => [r.id, r.n]))
   const kinds = new Map<Kind, number>()
@@ -877,7 +877,8 @@ export async function homeSummary(env: Env): Promise<HomeSummary> {
   return {
     waiting,
     quick,
-    blocking,
+    blocking: blocking + (taskRow?.blocking ?? 0),
+    blockingTasks: taskRow?.blocking ?? 0,
     answeredNotPickedUp: answeredRow?.n ?? 0,
     tasks: taskRow?.n ?? 0,
     projects: projects

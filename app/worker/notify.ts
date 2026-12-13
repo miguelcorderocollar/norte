@@ -131,7 +131,7 @@ function allowedNow(s: Settings, t: number) {
 
 /** Called right after a card is created: "every card" mode, or an interrupt for blocking work. */
 export async function notifyOnAsk(env: Env, card: Card, interruptProject: boolean) {
-  if (card.type === "task") return // tasks wait quietly; the digest counts them
+  if (card.type === "task" && !card.blocking) return // tasks wait quietly; the digest counts them. A blocking one still interrupts.
   const s = await getSettings(env)
   const t = now()
   const quiet = s.quietHours && inRange(localParts(t, s.timezone).hhmm, s.quietHours.start, s.quietHours.end)
@@ -184,14 +184,16 @@ export async function runScheduler(env: Env, t = now()) {
       slot = slot ?? `${date} window ${w.start}`
     }
   }
-  if (!slot || pending.length === 0 || (await slotUsed(env, slot))) return { defaulted, sent: null }
+  // Tasks the digest hasn't mentioned yet count as news too, so a lone task still gets one push.
+  const pendingTasks = tasks.filter((c) => freshIds.has(c.id))
+  if (!slot || (pending.length === 0 && pendingTasks.length === 0) || (await slotUsed(env, slot))) return { defaulted, sent: null }
   const result = await recordAndPush(env, {
     kind: "digest",
     slot,
     title: "Norte",
-    body: [describe(waiting), taskLine(tasks.length)].filter(Boolean).join(" "),
+    body: [waiting.length ? describe(waiting) : "", taskLine(tasks.length)].filter(Boolean).join(" "),
     url: "/",
-    cardIds: pending.map((c) => c.id),
+    cardIds: [...pending, ...pendingTasks].map((c) => c.id),
   })
   return { defaulted, sent: result }
 }

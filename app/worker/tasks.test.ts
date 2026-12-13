@@ -3,7 +3,7 @@ import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import type { Env } from "./env"
 import { homeSummary, listCards } from "./cards"
-import { taskLine } from "./notify"
+import { notifyOnAsk, runScheduler, taskLine } from "./notify"
 import { fakeD1 } from "./test/fake-d1"
 
 function setup() {
@@ -42,5 +42,36 @@ describe("tasks apart from decisions", () => {
     expect(taskLine(0)).toBe("")
     expect(taskLine(1)).toBe("1 task for you.")
     expect(taskLine(3)).toBe("3 tasks for you.")
+  })
+
+  it("a blocking task counts as blocking and opens in Tasks", async () => {
+    const { db, env } = setup()
+    db.exec(`UPDATE cards SET blocking = 1 WHERE ask = 'do a'`)
+    const h = await homeSummary(env)
+    expect(h.blocking).toBe(1)
+    expect(h.blockingTasks).toBe(1)
+  })
+
+  it("a blocking task interrupts; a plain one stays quiet", async () => {
+    const { db, env } = setup()
+    db.prepare(`INSERT INTO settings (person, data) VALUES ('me', ?)`).run(JSON.stringify({ interruptBlocking: true, quietHours: null, windows: [] }))
+    const card = (blocking: boolean) => ({ id: 1, type: "task", blocking, projectName: "P", ask: "x" }) as never
+    await notifyOnAsk(env, card(false), true)
+    expect(db.prepare(`SELECT COUNT(*) n FROM notifications`).get()).toEqual({ n: 0 })
+    await notifyOnAsk(env, card(true), true)
+    expect(db.prepare(`SELECT COUNT(*) n FROM notifications WHERE kind = 'interrupt'`).get()).toEqual({ n: 1 })
+  })
+
+  it("a lone task still gets one push, once", async () => {
+    const { db, env } = setup()
+    db.exec(`DELETE FROM cards WHERE type != 'task'`)
+    db.prepare(`INSERT INTO settings (person, data) VALUES ('me', ?)`).run(JSON.stringify({ notifyMode: "hourly", quietHours: null, windows: [] }))
+    const first = await runScheduler(env, Date.now())
+    expect(first.sent).toBeTruthy()
+    const row = db.prepare(`SELECT body FROM notifications WHERE kind = 'digest'`).get() as { body: string }
+    expect(row.body).toBe("2 tasks for you.") // the snoozed one is left out
+    expect(db.prepare(`SELECT COUNT(*) n FROM cards WHERE notified_at IS NOT NULL`).get()).toEqual({ n: 2 })
+    // Next hour: nothing new, so nothing sent.
+    expect((await runScheduler(env, Date.now() + 3_600_000)).sent).toBeNull()
   })
 })

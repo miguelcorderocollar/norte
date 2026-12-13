@@ -318,7 +318,11 @@ function patchCard(qc: QueryClient, id: number, fn: (c: Card) => Card, event?: {
     const was = before.status === "waiting" && !(before.deferredUntil && before.deferredUntil > Date.now())
     const is = after.status === "waiting" && !(after.deferredUntil && after.deferredUntil > Date.now())
     if (was && !is && before.type === "task") {
-      qc.setQueryData<HomeSummary>(["home"], (h) => h && { ...h, tasks: Math.max(0, h.tasks - 1) })
+      const b = before.blocking ? 1 : 0
+      qc.setQueryData<HomeSummary>(
+        ["home"],
+        (h) => h && { ...h, tasks: Math.max(0, h.tasks - 1), blocking: Math.max(0, h.blocking - b), blockingTasks: Math.max(0, h.blockingTasks - b) },
+      )
     } else if (was && !is) {
       const c = before
       qc.setQueryData<HomeSummary>(
