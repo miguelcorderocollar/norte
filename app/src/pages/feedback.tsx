@@ -60,7 +60,7 @@ export function FeedbackPage() {
 
   return (
     <div className="flex flex-col gap-5">
-      <PageHeader title="Feedback" description="Long-running notes for agents. They check, mark what they've seen and say what they addressed." action={<NewThread />} />
+      <PageHeader title="Feedback" action={<NewThread />} />
       <div className="flex flex-wrap items-center gap-3">
         <div className="min-w-48 flex-1">
           <FilterBox value={filter} onChange={setFilter} placeholder="Filter threads and notes" />
@@ -267,7 +267,7 @@ export function ThreadPage() {
       </Button>
       <PageHeader
         title={thread.title}
-        description={[thread.projectName, thread.description].filter(Boolean).join(" · ") || undefined}
+        description={thread.projectName || undefined}
         action={
           thread.isInbox ? undefined : (
             <Button
@@ -335,7 +335,7 @@ function StatusFilter({ items, value, onChange }: { items: FeedbackItem[]; value
             aria-pressed={on}
             onClick={() => onChange(o.id)}
             className={cn(
-              "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-3 text-sm transition-colors focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none",
+              "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border px-3 text-sm transition-colors focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none",
               on ? "border-foreground bg-foreground text-background" : "bg-card text-muted-foreground hover:bg-muted",
             )}
           >

@@ -1,7 +1,8 @@
 import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { GithubIcon, Mail01Icon } from "@hugeicons/core-free-icons"
-import { Compass, Icon } from "@/components/icons"
+import { Icon } from "@/components/icons"
+import { Logo } from "@/components/logo"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Field, FieldGroup, FieldLabel, FieldSeparator } from "@/components/ui/field"
@@ -43,8 +44,9 @@ export function SignInPage() {
     <main className="flex min-h-svh items-center justify-center bg-background px-6 py-12">
       <div className="flex w-full max-w-sm flex-col gap-8">
         <div className="flex flex-col items-center gap-3 text-center">
-          <Compass className="size-14" />
-          <h1 className="text-3xl font-semibold tracking-tight">Norte</h1>
+          <h1>
+            <Logo className="h-11 text-foreground" />
+          </h1>
           <p className="text-muted-foreground">Where your agents' questions wait for you.</p>
         </div>
 
@@ -64,19 +66,19 @@ export function SignInPage() {
         ) : (
           <div className="flex flex-col gap-6">
             {options.data?.github !== false && (
-              <Button size="lg" className="h-12 rounded-full text-base" disabled={state !== "idle"} onClick={github}>
+              <Button size="lg" className="h-12 text-base" disabled={state !== "idle"} onClick={github}>
                 {state === "github" ? <Spinner data-icon="inline-start" /> : <Icon icon={GithubIcon} data-icon="inline-start" />}
                 Continue with GitHub
               </Button>
             )}
-            <FieldSeparator>or</FieldSeparator>
+            {options.data?.github !== false && <FieldSeparator>or</FieldSeparator>}
             <form onSubmit={sendLink}>
               <FieldGroup>
                 <Field>
                   <FieldLabel htmlFor="email">Email me a sign-in link</FieldLabel>
                   <Input id="email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
                 </Field>
-                <Button type="submit" variant="outline" size="lg" className="h-12 rounded-full" disabled={state !== "idle" || !email.includes("@")}>
+                <Button type="submit" variant="outline" size="lg" className="h-12" disabled={state !== "idle" || !email.includes("@")}>
                   {state === "sending" && <Spinner data-icon="inline-start" />}
                   Send link
                 </Button>

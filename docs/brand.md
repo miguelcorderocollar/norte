@@ -67,8 +67,8 @@ Values live in `design/brand/tokens.mjs`. Token names match `app/src/index.css` 
 | `brand-soft` | `#DCEFF6` | `#123442` |
 | `chart-1` | `#0B6A8C` | `#66C7E8` |
 | `chart-2` | `#2A8FB5` | `#2F93B8` |
-| `chart-3` | `#4F5C64` | `#9AA7AE` |
-| `chart-4` | `#7C8990` | `#6A7880` |
+| `chart-3` | `#3D5A80` | `#9DB4E0` |
+| `chart-4` | `#5B8291` | `#7BA7B5` |
 | `chart-5` | `#14191C` | `#EDF2F4` |
 | `sidebar` | `#FFFFFF` | `#181D20` |
 | `sidebar-foreground` | `#14191C` | `#EDF2F4` |
@@ -125,8 +125,8 @@ Measured by `node design/brand/contrast.mjs` (WCAG 2.x). Text pairs need 4.5:1; 
 | primary on card | `#0B6A8C` on `#FFFFFF` | 6.08:1 | 3:1 | pass | selected choice outline |
 | chart-1 on card | `#0B6A8C` on `#FFFFFF` | 6.08:1 | 3:1 | pass | chart series 1 |
 | chart-2 on card | `#2A8FB5` on `#FFFFFF` | 3.69:1 | 3:1 | pass | chart series 2 |
-| chart-3 on card | `#4F5C64` on `#FFFFFF` | 6.89:1 | 3:1 | pass | chart series 3 |
-| chart-4 on card | `#7C8990` on `#FFFFFF` | 3.60:1 | 3:1 | pass | chart series 4 |
+| chart-3 on card | `#3D5A80` on `#FFFFFF` | 7.06:1 | 3:1 | pass | chart series 3 |
+| chart-4 on card | `#5B8291` on `#FFFFFF` | 4.16:1 | 3:1 | pass | chart series 4 |
 | chart-5 on card | `#14191C` on `#FFFFFF` | 17.71:1 | 3:1 | pass | chart series 5 |
 | border on background | `#DAE0E3` on `#F3F5F6` | 1.22:1 | none | n/a | divider and card edge (decorative) |
 | sidebar-border on sidebar | `#DAE0E3` on `#FFFFFF` | 1.33:1 | none | n/a | sidebar divider (decorative) |
@@ -163,8 +163,8 @@ Measured by `node design/brand/contrast.mjs` (WCAG 2.x). Text pairs need 4.5:1; 
 | primary on card | `#66C7E8` on `#181D20` | 8.82:1 | 3:1 | pass | selected choice outline |
 | chart-1 on card | `#66C7E8` on `#181D20` | 8.82:1 | 3:1 | pass | chart series 1 |
 | chart-2 on card | `#2F93B8` on `#181D20` | 4.85:1 | 3:1 | pass | chart series 2 |
-| chart-3 on card | `#9AA7AE` on `#181D20` | 6.89:1 | 3:1 | pass | chart series 3 |
-| chart-4 on card | `#6A7880` on `#181D20` | 3.73:1 | 3:1 | pass | chart series 4 |
+| chart-3 on card | `#9DB4E0` on `#181D20` | 8.13:1 | 3:1 | pass | chart series 3 |
+| chart-4 on card | `#7BA7B5` on `#181D20` | 6.51:1 | 3:1 | pass | chart series 4 |
 | chart-5 on card | `#EDF2F4` on `#181D20` | 15.06:1 | 3:1 | pass | chart series 5 |
 | border on background | `#2A3237` on `#101416` | 1.42:1 | none | n/a | divider and card edge (decorative) |
 | sidebar-border on sidebar | `#2A3237` on `#181D20` | 1.30:1 | none | n/a | sidebar divider (decorative) |
@@ -211,7 +211,8 @@ These came from Miguel's feedback on rounds 2 and 3 and are part of the brand.
 - **Bottom bar:** icons only, no labels. The active icon sits in a wider pill (84 × 44 px, 10 px corners) filled with `primary`. Other icons are `muted-foreground`.
 - **Lists:** a title and one line under it. No icon tile per row.
 - **Switch:** a 40 × 24 px track with a 20 px thumb. Off track is `input`, on track is `primary`.
-- **Icons** only where they speed up reading: the bottom bar, the doors on Home, the mic, the sheet actions.
+- **Icons** only where they speed up reading: the bottom bar, the mic, project tiles.
+- **No filler words.** No greetings, no page subtitles, no text that explains what is already on screen. Keep a line only if it changes what Miguel does next (what a setting does, where his audio goes, what happens if he doesn't answer).
 
 ## Do / Don't
 
@@ -240,6 +241,6 @@ These came from Miguel's feedback on rounds 2 and 3 and are part of the brand.
 - **`border` is below 3:1 on purpose** (1.22:1 light, 1.42:1 dark). Issue #2 asked for border and ring at 3:1. `ring` and `input` pass. A 3:1 `border` would draw a heavy grid around every card and row, which is the opposite of the calm look Miguel picked. So `border` stays a decorative hairline, and anything you must see to use a control takes `input`. If Miguel wants heavier borders, change one value in `tokens.mjs`.
 - **App icon tile.** Ink with a light-blue mark was chosen over a sea-blue tile with a white mark. It is one line in `export.mjs` to swap.
 - **Status colours.** There is no success green or warning yellow. Done and neutral states use `secondary`; in-progress uses `brand-soft`. Revisit if a screen needs more states.
-- **Charts** use blues and greys (`chart-1` to `chart-5`). Check the Stats page when the brand is applied.
+- **Charts and project accents** stay in the blue family: sea blue, sky, steel blue, blue-grey and ink (`chart-1` to `chart-5`).
 - **Trademark and domain** checks are not done.
 - Applying all of this to the app is issue #4.

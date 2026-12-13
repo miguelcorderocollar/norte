@@ -313,7 +313,7 @@ export function useVoiceCall() {
       document.addEventListener("visibilitychange", onVisible)
       window.addEventListener("pagehide", onHide)
       if ("mediaSession" in navigator) {
-        navigator.mediaSession.metadata = new MediaMetadata({ title: "Call with Norte", artist: "Norte", artwork: [{ src: "/icon-192.png", sizes: "192x192", type: "image/png" }] })
+        navigator.mediaSession.metadata = new MediaMetadata({ title: "Call with Norte", artist: "Norte", artwork: [{ src: "/icons/icon-192.png", sizes: "192x192", type: "image/png" }] })
         navigator.mediaSession.playbackState = "playing"
         const handlers: [string, () => void][] = [
           ["hangup", () => void finish(null)],

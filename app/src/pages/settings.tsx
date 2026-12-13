@@ -41,7 +41,7 @@ export function SettingsPage() {
 
   return (
     <div className="flex flex-col gap-5">
-      <PageHeader title="Settings" description="Saved as you change them." />
+      <PageHeader title="Settings" />
       <NotificationsCard s={s} set={set} />
       <PushCard />
       <CardsCard s={s} set={set} />
@@ -65,7 +65,6 @@ function NotificationsCard({ s, set }: CardProps) {
     <Card>
       <CardHeader>
         <CardTitle>When Norte reaches you</CardTitle>
-        <CardDescription>Nothing is urgent by default. Cards wait here until you come.</CardDescription>
       </CardHeader>
       <CardContent>
         <FieldGroup>
@@ -89,7 +88,7 @@ function NotificationsCard({ s, set }: CardProps) {
                   <div key={i} className="flex items-center gap-1">
                     <Input
                       type="time"
-                      className="w-28"
+                      className="w-36"
                       value={t}
                       onChange={(e) => set({ digestTimes: s.digestTimes.map((x, j) => (j === i ? e.target.value : x)) })}
                     />
@@ -115,10 +114,10 @@ function NotificationsCard({ s, set }: CardProps) {
               {s.windows.map((w, i) => (
                 <div key={i} className="flex flex-col gap-2 rounded-xl border p-3">
                   <div className="flex items-center gap-2">
-                    <Input type="time" className="w-32" value={w.start} onChange={(e) => updateWindow(i, { start: e.target.value })} />
+                    <Input type="time" className="min-w-0 flex-1" value={w.start} onChange={(e) => updateWindow(i, { start: e.target.value })} />
                     <span className="text-sm text-muted-foreground">to</span>
-                    <Input type="time" className="w-32" value={w.end} onChange={(e) => updateWindow(i, { end: e.target.value })} />
-                    <Button variant="ghost" size="icon-sm" className="ml-auto" aria-label="Remove window" onClick={() => set({ windows: s.windows.filter((_, j) => j !== i) })}>
+                    <Input type="time" className="min-w-0 flex-1" value={w.end} onChange={(e) => updateWindow(i, { end: e.target.value })} />
+                    <Button variant="ghost" size="icon-sm" className="shrink-0" aria-label="Remove window" onClick={() => set({ windows: s.windows.filter((_, j) => j !== i) })}>
                       <Icon icon={Delete02Icon} />
                     </Button>
                   </div>
@@ -149,9 +148,9 @@ function NotificationsCard({ s, set }: CardProps) {
           </Field>
           {s.quietHours && (
             <div className="-mt-3 flex items-center gap-2">
-              <Input type="time" className="w-32" value={s.quietHours.start} onChange={(e) => set({ quietHours: { ...s.quietHours!, start: e.target.value } })} />
+              <Input type="time" className="w-36" value={s.quietHours.start} onChange={(e) => set({ quietHours: { ...s.quietHours!, start: e.target.value } })} />
               <span className="text-sm text-muted-foreground">to</span>
-              <Input type="time" className="w-32" value={s.quietHours.end} onChange={(e) => set({ quietHours: { ...s.quietHours!, end: e.target.value } })} />
+              <Input type="time" className="w-36" value={s.quietHours.end} onChange={(e) => set({ quietHours: { ...s.quietHours!, end: e.target.value } })} />
             </div>
           )}
 
@@ -240,7 +239,6 @@ function CardsCard({ s, set }: CardProps) {
     <Card>
       <CardHeader>
         <CardTitle>Cards</CardTitle>
-        <CardDescription>How cards behave. There is no limit: every card reaches you.</CardDescription>
       </CardHeader>
       <CardContent>
         <FieldGroup>
@@ -261,7 +259,7 @@ function CardsCard({ s, set }: CardProps) {
           <Field orientation="horizontal">
             <FieldContent>
               <FieldLabel htmlFor="sounds">Sounds</FieldLabel>
-              <FieldDescription>A soft sound when you answer, snooze, send a note or feedback, and on calls. Never louder than a whisper.</FieldDescription>
+              <FieldDescription>A soft sound when you answer, snooze, send a note or feedback, and on calls.</FieldDescription>
             </FieldContent>
             <Switch id="sounds" checked={s.sounds} onCheckedChange={(v) => set({ sounds: v })} />
           </Field>
@@ -543,7 +541,6 @@ function StatsRow() {
       </ItemMedia>
       <ItemContent>
         <ItemTitle>Stats</ItemTitle>
-        <ItemDescription>Answers, tasks, feedback and how fast you answer.</ItemDescription>
       </ItemContent>
       <ItemActions>
         <Icon icon={ArrowRight01Icon} size={16} className="text-muted-foreground" />

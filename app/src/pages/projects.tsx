@@ -44,7 +44,7 @@ export function ProjectsPage() {
   )
   return (
     <div className="flex flex-col gap-5">
-      <PageHeader title="Projects" description="Created automatically when an agent first asks about one." />
+      <PageHeader title="Projects" />
       {isLoading ? (
         <Skeleton className="h-20 w-full rounded-2xl" />
       ) : !data?.length ? (
@@ -347,11 +347,11 @@ export function ProjectPage() {
           <TabsTrigger value="settings">Settings</TabsTrigger>
         </TabsList>
         <TabsContent value="waiting" className="flex flex-col gap-2 pt-3">
-          {waiting.data?.length ? waiting.data.map((c) => <CardRow key={c.id} card={c} />) : <p className="py-6 text-center text-sm text-muted-foreground">Nothing waiting here.</p>}
+          {waiting.data?.length ? waiting.data.map((c) => <CardRow key={c.id} card={c} hideProject />) : <p className="py-6 text-center text-sm text-muted-foreground">Nothing waiting here.</p>}
         </TabsContent>
         <TabsContent value="decided" className="flex flex-col gap-2 pt-3">
           <p className="text-sm text-muted-foreground">What you've decided. Agents read this with the `decisions` tool before asking.</p>
-          {decided.data?.length ? decided.data.map((c) => <CardRow key={c.id} card={c} />) : <p className="py-6 text-center text-sm text-muted-foreground">No decisions yet.</p>}
+          {decided.data?.length ? decided.data.map((c) => <CardRow key={c.id} card={c} hideProject />) : <p className="py-6 text-center text-sm text-muted-foreground">No decisions yet.</p>}
         </TabsContent>
         <TabsContent value="feedback" className="flex flex-col gap-2 pt-3">
           {threads.data?.length ? (

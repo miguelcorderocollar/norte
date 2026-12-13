@@ -40,7 +40,7 @@ export function StatsPage() {
         <Icon icon={ArrowLeft01Icon} data-icon="inline-start" />
         Settings
       </Button>
-      <PageHeader title="Stats" description="How Norte is going. Weeks start on Monday." />
+      <PageHeader title="Stats" />
       <ToggleGroup variant="outline" size="sm" value={[String(weeks)]} onValueChange={(v) => v[0] && setWeeks(Number(v[0]))} className="self-start">
         {RANGES.map((r) => (
           <ToggleGroupItem key={r.weeks} value={String(r.weeks)}>

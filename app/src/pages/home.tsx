@@ -1,74 +1,57 @@
 import { Link } from "react-router"
-import { ArrowRight01Icon, BubbleChatIcon, Call02Icon, FlashIcon, Robot01Icon, ShuffleIcon } from "@hugeicons/core-free-icons"
+import { useState } from "react"
+import { ArrowDown01Icon, ArrowRight01Icon } from "@hugeicons/core-free-icons"
 import { kindLabel, KINDS, softCount } from "@shared/model"
-import { Compass, Icon, KIND_ICON } from "@/components/icons"
+import { Compass, Icon } from "@/components/icons"
 import { Button } from "@/components/ui/button"
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
+import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useHome, useMe } from "@/lib/api"
-import { ago, greeting } from "@/lib/time"
+import { ago } from "@/lib/time"
 import { cn } from "@/lib/utils"
 
-function Door({ to, title, hint, icon, tone }: { to: string; title: string; hint: string; icon: React.ComponentProps<typeof Icon>["icon"]; tone?: "brand" }) {
+/** A way in: one line and a hint. Rows sit together in one bordered list (docs/brand.md: lists are a title and one line). */
+function Door({ to, title, hint }: { to: string; title: string; hint?: string }) {
   return (
-    <Link
-      to={to}
-      className={cn(
-        "group flex items-center gap-4 rounded-3xl border bg-card p-4 transition-all hover:-translate-y-0.5 hover:shadow-sm active:translate-y-0",
-        tone === "brand" && "border-brand/30 bg-brand-soft",
-      )}
-    >
-      <span className={cn("flex size-11 shrink-0 items-center justify-center rounded-2xl bg-muted", tone === "brand" && "bg-brand text-brand-foreground")}>
-        <Icon icon={icon} size={22} />
-      </span>
+    <Link to={to} className="group flex min-h-14 items-center gap-3 px-4 py-3 transition-colors hover:bg-muted/60 active:bg-muted">
       <span className="flex min-w-0 flex-col">
-        <span className="text-[17px] font-semibold">{title}</span>
-        <span className="text-sm text-muted-foreground">{hint}</span>
+        <span className="truncate font-bold">{title}</span>
+        {hint && <span className="truncate text-sm text-muted-foreground">{hint}</span>}
       </span>
-      <Icon icon={ArrowRight01Icon} size={18} className="ml-auto text-muted-foreground transition-transform group-hover:translate-x-0.5" />
+      <Icon icon={ArrowRight01Icon} size={18} className="ml-auto shrink-0 text-muted-foreground" />
     </Link>
   )
+}
+
+function Doors({ children }: { children: React.ReactNode }) {
+  return <div className="flex flex-col divide-y overflow-hidden rounded-xl border bg-card">{children}</div>
 }
 
 export function HomePage() {
   const { data, isLoading } = useHome()
   const me = useMe()
+  const [byKind, setByKind] = useState(false)
 
   if (isLoading || !data) {
     return (
       <div className="flex flex-col gap-4">
         <Skeleton className="h-10 w-48" />
-        <Skeleton className="h-20 w-full rounded-3xl" />
-        <Skeleton className="h-20 w-full rounded-3xl" />
-        <Skeleton className="h-20 w-full rounded-3xl" />
+        <Skeleton className="h-20 w-full rounded-xl" />
+        <Skeleton className="h-20 w-full rounded-xl" />
+        <Skeleton className="h-20 w-full rounded-xl" />
       </div>
     )
   }
 
-  const status =
-    data.waiting === 0
-      ? "Nothing needs you right now."
-      : data.blocking > 0
-        ? `${softCount(data.waiting).replace(/^./, (c) => c.toUpperCase())}. ${data.blocking === 1 ? "One is" : "A few are"} holding work up.`
-        : `${softCount(data.waiting).replace(/^./, (c) => c.toUpperCase())}. Nothing urgent.`
-
   return (
-    <div className="flex flex-col gap-8">
-      <header className="flex flex-col gap-2">
-        <h1 className="text-3xl font-semibold tracking-tight">{greeting()}</h1>
-        <p className="text-muted-foreground">{status}</p>
-      </header>
-
-      {data.waiting > 0 && me.data?.voiceCalls && <Door to="/call" title="Talk it through" hint="A hands-free call: Norte reads, you answer" icon={Call02Icon} />}
-
+    <div className="flex flex-col gap-7">
       {data.waiting === 0 ? (
-        <Empty className="rounded-3xl border border-dashed">
+        <Empty className="rounded-xl border border-dashed">
           <EmptyHeader>
             <EmptyMedia variant="icon">
               <Compass className="size-6" />
             </EmptyMedia>
             <EmptyTitle>All clear</EmptyTitle>
-            <EmptyDescription>Agents will bring things here when they need you. Go do something nice.</EmptyDescription>
           </EmptyHeader>
           <EmptyContent>
             <Button variant="outline" nativeButton={false} render={<Link to="/browse?status=answered,picked_up,declined,defaulted" />}>
@@ -77,48 +60,69 @@ export function HomePage() {
           </EmptyContent>
         </Empty>
       ) : (
-        <section className="flex flex-col gap-3">
-          <h2 className="text-lg font-semibold tracking-tight">What do you feel like?</h2>
-          <div className="flex flex-col gap-3">
-            {data.blocking > 0 && <Door to="/focus?blocking=1" title="Unblock something" hint="Work is stopped until you answer" icon={FlashIcon} tone="brand" />}
-            {data.quick > 0 && <Door to="/focus?effort=tap" title="Something quick" hint={`Taps, seconds each · ${softCount(data.quick)}`} icon={FlashIcon} />}
-            {data.projects.slice(0, 3).map((p) => (
-              <Door key={p.id} to={`/focus?project=${p.id}`} title={p.name} hint={`${softCount(p.waiting)} · active ${ago(p.lastActivityAt)}`} icon={KIND_ICON.direction} />
-            ))}
-            <Door to="/focus?order=random" title="Surprise me" hint="One card, any kind" icon={ShuffleIcon} />
-          </div>
+        <>
+          {data.blocking > 0 && (
+            <section className="flex items-center justify-between gap-3 rounded-xl border bg-card py-2.5 pr-2.5 pl-4">
+              <span className="flex items-center gap-2 font-bold">
+                <span className="size-2 rounded-full bg-destructive" />
+                {data.blocking} blocking
+              </span>
+              <Button nativeButton={false} render={<Link to="/focus?blocking=1" />}>
+                Unblock
+              </Button>
+            </section>
+          )}
+
+          <section>
+            <Doors>
+              {data.quick > 0 && <Door to="/focus?effort=tap" title="Something quick" hint={softCount(data.quick)} />}
+              {data.projects.slice(0, 3).map((p) => (
+                <Door key={p.id} to={`/focus?project=${p.id}`} title={p.name} hint={softCount(p.waiting)} />
+              ))}
+              <Door to="/focus?order=random" title="Surprise me" />
+              {me.data?.voiceCalls && <Door to="/call" title="Talk it through" hint="A hands-free call" />}
+            </Doors>
+          </section>
 
           {data.kinds.length > 0 && (
-            <div className="mt-2 flex flex-col gap-2">
-              <h3 className="text-sm text-muted-foreground">Or by the kind of thinking</h3>
-              <div className="flex flex-wrap gap-2">
-                {KINDS.filter((k) => data.kinds.some((x) => x.kind === k.id)).map((k) => (
-                  <Button key={k.id} variant="outline" className="rounded-full" nativeButton={false} render={<Link to={`/focus?kind=${k.id}`} />}>
-                    <Icon icon={KIND_ICON[k.id]} data-icon="inline-start" />
-                    {kindLabel(k.id)}
-                  </Button>
-                ))}
-              </div>
-            </div>
+            <section className="flex flex-col gap-2.5">
+              <button
+                type="button"
+                onClick={() => setByKind((v) => !v)}
+                aria-expanded={byKind}
+                className="flex items-center gap-1 self-start text-sm font-semibold text-muted-foreground hover:text-foreground"
+              >
+                By kind of thinking
+                <Icon icon={ArrowDown01Icon} size={16} className={cn("transition-transform duration-150", byKind && "rotate-180")} />
+              </button>
+              {byKind && (
+                <Doors>
+                  {KINDS.filter((k) => data.kinds.some((x) => x.kind === k.id)).map((k) => (
+                    <Door key={k.id} to={`/focus?kind=${k.id}`} title={kindLabel(k.id)} hint={softCount(data.kinds.find((x) => x.kind === k.id)?.waiting ?? 0)} />
+                  ))}
+                </Doors>
+              )}
+            </section>
           )}
-        </section>
+        </>
       )}
 
-      {data.feedbackUnseenByMe > 0 && <Door to="/feedback" title="Agents replied to your feedback" hint="New replies and status changes" icon={BubbleChatIcon} />}
+      {data.feedbackUnseenByMe > 0 && (
+        <Doors>
+          <Door to="/feedback" title="Agents replied to your feedback" />
+        </Doors>
+      )}
 
       {data.recentlyPickedUp.length > 0 && (
-        <section className="flex flex-col gap-3">
-          <h2 className="text-sm font-medium text-muted-foreground">Recently acted on</h2>
-          <ul className="flex flex-col gap-2">
+        <section className="flex flex-col gap-2.5">
+          <h2 className="text-sm font-semibold text-muted-foreground">Recently acted on</h2>
+          <ul className="flex flex-col divide-y overflow-hidden rounded-xl border bg-card">
             {data.recentlyPickedUp.map((r) => (
               <li key={r.id}>
-                <Link to={`/cards/${r.id}`} className="flex items-start gap-3 rounded-2xl px-1 py-1.5 hover:bg-muted/50">
-                  <Icon icon={Robot01Icon} size={16} className="mt-0.5 shrink-0 text-muted-foreground" />
-                  <span className="flex min-w-0 flex-col text-sm">
-                    <span className="truncate">{r.ask}</span>
-                    <span className="truncate text-muted-foreground">
-                      {r.projectName} · {r.pickupNote ?? "picked up"} · {ago(r.at)}
-                    </span>
+                <Link to={`/cards/${r.id}`} className="flex min-w-0 flex-col px-4 py-3 text-sm hover:bg-muted/60">
+                  <span className="truncate font-semibold">{r.ask}</span>
+                  <span className="truncate text-muted-foreground">
+                    {r.projectName} · {r.pickupNote ?? "picked up"} · {ago(r.at)}
                   </span>
                 </Link>
               </li>
