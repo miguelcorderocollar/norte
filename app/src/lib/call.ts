@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { countActions, emptyUsage, type VoiceAction, type VoiceCall, type VoiceSession, type VoiceUsage } from "@shared/voice"
+import { toast } from "@/components/ui/toast"
 import { api } from "./api"
 import { CallTools } from "./call-tools"
+import { playChime, primeChime } from "./chime"
 
 export type CallState = "idle" | "connecting" | "listening" | "thinking" | "speaking" | "doing" | "ended"
+/** One thing the call did, as the screen shows it. `undo` is there while it can still be taken back. */
+export type CallAction = VoiceAction & { undo?: () => Promise<unknown>; undone?: boolean }
 export type CallLine = { id: string; role: "user" | "assistant"; text: string; final: boolean }
 
 // OpenAI Realtime server events: loosely typed on purpose.
@@ -28,6 +32,7 @@ export function useVoiceCall() {
   const [error, setError] = useState<string | null>(null)
   const [doing, setDoing] = useState<string | null>(null)
   const [result, setResult] = useState<VoiceCall | null>(null)
+  const [actions, setActions] = useState<CallAction[]>([])
   const [connectMs, setConnectMs] = useState<number | null>(null)
 
   const run = useRef<{
@@ -42,7 +47,6 @@ export function useVoiceCall() {
     usage: VoiceUsage
     actions: VoiceAction[]
     logging: Promise<unknown>[]
-    userTurns: number
     speaking: boolean
     busyTools: number
     responses: number
@@ -53,7 +57,7 @@ export function useVoiceCall() {
     warned: boolean
     tools?: CallTools
     cleanup?: () => void
-  }>({ usage: emptyUsage(), actions: [], logging: [], userTurns: 0, speaking: false, busyTools: 0, responses: 0, handled: new Set(), ending: false, remaining: 0, warned: false })
+  }>({ usage: emptyUsage(), actions: [], logging: [], speaking: false, busyTools: 0, responses: 0, handled: new Set(), ending: false, remaining: 0, warned: false })
 
   const send = (e: object) => {
     const dc = run.current.dc
@@ -143,8 +147,6 @@ export function useVoiceCall() {
           break
         }
         case "conversation.item.input_audio_transcription.completed":
-          // A turn counts only when words were heard: a cough isn't a "yes".
-          if (String(ev.transcript ?? "").trim()) r.userTurns++
           upsert(ev.item_id, "user", { text: String(ev.transcript ?? "").trim(), final: true })
           break
         case "response.output_audio_transcript.delta":
@@ -204,19 +206,22 @@ export function useVoiceCall() {
   const start = useCallback(async () => {
     const r = run.current
     if (state !== "idle" && state !== "ended") return
-    Object.assign(r, { usage: emptyUsage(), actions: [], logging: [], userTurns: 0, speaking: false, busyTools: 0, responses: 0, handled: new Set(), endSummary: undefined, ending: false, warned: false })
+    Object.assign(r, { usage: emptyUsage(), actions: [], logging: [], speaking: false, busyTools: 0, responses: 0, handled: new Set(), endSummary: undefined, ending: false, warned: false })
     setLines([])
+    setActions([])
     setResult(null)
     setError(null)
     setMuted(false)
     setSeconds(0)
     setState("connecting")
     const t0 = performance.now()
+    primeChime() // a tap is what lets the phone play sounds
     r.tools = new CallTools({
-      userTurns: () => r.userTurns,
       changed: () => qc.invalidateQueries(),
-      log: (a) => {
+      chime: playChime,
+      log: (a, undo) => {
         r.actions.push(a)
+        setActions((as) => [...as, { ...a, undo }])
         // Record it server-side too, so the summary counts what really happened, even if the tab dies.
         const id = r.callId
         if (id) r.logging.push(api(`/voice/calls/${id}/actions`, { method: "POST", json: a }).catch(() => {}))
@@ -348,6 +353,26 @@ export function useVoiceCall() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state, onEvent, finish, qc])
 
+  /** Take back an action: it leaves the summary and the call's tally too. */
+  const undo = useCallback(
+    async (at: number) => {
+      const r = run.current
+      const a = actions.find((x) => x.at === at)
+      if (!a?.undo || a.undone) return
+      setActions((as) => as.map((x) => (x.at === at ? { ...x, undone: true } : x)))
+      try {
+        await a.undo()
+        r.actions = r.actions.filter((x) => x.at !== at)
+        if (r.callId) r.logging.push(api(`/voice/calls/${r.callId}/actions/undo`, { method: "POST", json: { tool: a.tool, text: a.text } }).catch(() => {}))
+        qc.invalidateQueries()
+      } catch (e) {
+        setActions((as) => as.map((x) => (x.at === at ? { ...x, undone: false } : x)))
+        toast.add({ title: "Couldn't undo that", description: (e as Error).message, type: "error" })
+      }
+    },
+    [actions, qc],
+  )
+
   const end = useCallback(() => finish(null), [finish])
   useEffect(
     () => () => {
@@ -357,5 +382,5 @@ export function useVoiceCall() {
     [finish],
   )
 
-  return { state, lines, muted, seconds, error, doing, result, connectMs, start, end, toggleMute }
+  return { state, lines, actions, muted, seconds, error, doing, result, connectMs, start, end, toggleMute, undo }
 }

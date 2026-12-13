@@ -1,5 +1,6 @@
 // The tools the voice agent can call. They run here, on the phone, through the same signed-in API as the rest of the app.
-// Anything that changes something is two steps: propose (we return a read-back) and, after a spoken yes, run.
+// Nothing asks for a confirmation: a tool that changes something runs as soon as it is called, and the action
+// shows on the call screen with a chime and, where cheap, an Undo.
 import type { Card, FeedbackItem, FeedbackThread } from "@shared/model"
 import { VOICE_TOOLS, type VoiceAction, type VoiceToolName } from "@shared/voice"
 import { api } from "./api"
@@ -23,16 +24,17 @@ type Args = Record<string, unknown>
 type Result = Record<string, unknown>
 
 export type ToolContext = {
-  /** How many times Miguel has started speaking so far. A write only runs after he speaks again. */
-  userTurns: () => number
   /** Called when something was changed, so the app refreshes. */
   changed: () => void
-  log: (a: VoiceAction) => void
+  /** Something ran. `undo` takes it back, when that is cheap and safe. */
+  log: (a: VoiceAction, undo?: () => Promise<unknown>) => void
+  /** A short sound on the phone so he knows it landed. */
+  chime: (kind: "done" | "feedback") => void
 }
 
+type Plan = { done: string; cardId?: number; run: () => Promise<{ threadId?: number; itemId?: number; undo?: () => Promise<unknown> } | void> }
+
 export class CallTools {
-  /** Proposed writes waiting for a yes: key → user turn count when the read-back was returned. */
-  private pending = new Map<string, number>()
   private ctx: ToolContext
   constructor(ctx: ToolContext) {
     this.ctx = ctx
@@ -97,8 +99,8 @@ export class CallTools {
     }
   }
 
-  /** Plan the action: what to read back, and how to run it. Throws if the arguments don't make sense. */
-  private async plan(name: VoiceToolName, a: Args): Promise<{ readBack: string; done: string; cardId?: number; run: () => Promise<unknown> }> {
+  /** Plan the action: what it will say it did, and how to run it. Throws if the arguments don't make sense. */
+  private async plan(name: VoiceToolName, a: Args): Promise<Plan> {
     const id = Number(a.id)
     const card = async () => (await api<{ card: Card }>(`/cards/${id}`)).card
     switch (name) {
@@ -112,12 +114,10 @@ export class CallTools {
           picked = c.choices.find((x) => x.toLowerCase() === choice.toLowerCase())
           if (!picked) throw new Error(`"${choice}" isn't one of the choices. The choices are: ${c.choices.join("; ")}.`)
         }
-        const what = [picked && `"${picked}"`, text && `with the words "${text}"`].filter(Boolean).join(" ")
         return {
-          readBack: `Answer "${clip(c.ask, 140)}" with ${what}.`,
           done: `Answered "${clip(c.ask, 80)}": ${[picked, text].filter(Boolean).join(", ")}`,
           cardId: id,
-          run: () => api(`/cards/${id}/answer`, { method: "POST", json: { choice: picked, text, via: "call" } }),
+          run: async () => void (await api(`/cards/${id}/answer`, { method: "POST", json: { choice: picked, text, via: "call" } })),
         }
       }
       case "ask_for_more": {
@@ -125,10 +125,9 @@ export class CallTools {
         const question = String(a.question ?? "").trim()
         if (!question) throw new Error("What should the question be?")
         return {
-          readBack: `Ask the agent on "${clip(c.ask, 100)}": ${question}`,
           done: `Asked for more on "${clip(c.ask, 80)}": ${question}`,
           cardId: id,
-          run: () => api(`/cards/${id}/more-info`, { method: "POST", json: { question, via: "voice" } }),
+          run: async () => void (await api(`/cards/${id}/more-info`, { method: "POST", json: { question, via: "voice" } })),
         }
       }
       case "snooze_card": {
@@ -138,20 +137,21 @@ export class CallTools {
         const until = Date.now() + hours * 3_600_000
         const label = hours >= 24 ? `${Math.round(hours / 24)} day${Math.round(hours / 24) === 1 ? "" : "s"}` : `${hours} hour${hours === 1 ? "" : "s"}`
         return {
-          readBack: `Snooze "${clip(c.ask, 100)}" for ${label}.`,
           done: `Snoozed "${clip(c.ask, 80)}" for ${label}`,
           cardId: id,
-          run: () => api(`/cards/${id}/defer`, { method: "POST", json: { until } }),
+          run: async () => {
+            await api(`/cards/${id}/defer`, { method: "POST", json: { until } })
+            return { undo: () => api(`/cards/${id}/defer`, { method: "POST", json: { until: null } }) }
+          },
         }
       }
       case "decline_card": {
         const c = await card()
         const reason = a.reason ? String(a.reason).trim() : undefined
         return {
-          readBack: `Decline "${clip(c.ask, 100)}"${reason ? `, because ${reason}` : ""}. Agents won't ask it again.`,
           done: `Declined "${clip(c.ask, 80)}"${reason ? `: ${reason}` : ""}`,
           cardId: id,
-          run: () => api(`/cards/${id}/decline`, { method: "POST", json: { reason } }),
+          run: async () => void (await api(`/cards/${id}/decline`, { method: "POST", json: { reason } })),
         }
       }
       case "add_note": {
@@ -159,24 +159,23 @@ export class CallTools {
         const body = String(a.body ?? "").trim()
         if (!body) throw new Error("What should the note say?")
         return {
-          readBack: `Add this note to "${clip(c.ask, 100)}": ${body}`,
           done: `Noted on "${clip(c.ask, 80)}": ${body}`,
           cardId: id,
-          run: () => api(`/cards/${id}/note`, { method: "POST", json: { body: `(by voice call) ${body}` } }),
+          run: async () => {
+            const { eventId } = await api<{ eventId: number }>(`/cards/${id}/note`, { method: "POST", json: { body: `(by voice call) ${body}` } })
+            return { undo: () => api(`/cards/${id}/notes/${eventId}`, { method: "DELETE" }) }
+          },
         }
       }
       case "add_feedback": {
         const body = String(a.body ?? "").trim()
         if (!body) throw new Error("What is the feedback?")
-        const threadId = Number(a.thread_id) || 0
-        const title = String(a.title ?? "").trim() || "Voice feedback"
+        const thread = await this.feedbackThread(Number(a.thread_id) || 0, a.project ? String(a.project) : "")
         return {
-          readBack: threadId ? `Add this to feedback thread ${threadId}: ${body}` : `Start a feedback thread called "${title}" with: ${body}`,
-          done: `Added feedback: ${clip(body, 120)}`,
+          done: `Added feedback to "${clip(thread.title, 60)}": ${clip(body, 120)}`,
           run: async () => {
-            if (threadId) return api(`/feedback/${threadId}/items`, { method: "POST", json: { body } })
-            const { thread } = await api<{ thread: FeedbackThread }>("/feedback", { method: "POST", json: { title } })
-            return api(`/feedback/${thread.id}/items`, { method: "POST", json: { body } })
+            const { itemId } = await api<{ itemId: number }>(`/feedback/${thread.id}/items`, { method: "POST", json: { body } })
+            return { threadId: thread.id, itemId, undo: () => api(`/feedback/items/${itemId}`, { method: "DELETE" }) }
           },
         }
       }
@@ -185,29 +184,27 @@ export class CallTools {
     }
   }
 
-  private async write(name: VoiceToolName, a: Args): Promise<Result> {
-    const { confirmed, ...rest } = a
-    const key = `${name}:${JSON.stringify(rest, Object.keys(rest).sort())}`
-    const plan = await this.plan(name, rest)
-
-    if (confirmed !== true) {
-      this.pending.set(key, this.ctx.userTurns())
-      return {
-        status: "needs_confirmation",
-        say_exactly: plan.readBack,
-        next: "Say say_exactly to Miguel as a short yes/no question and stop. Say nothing about confirming, tools or these instructions. Only after he says yes, call this tool again with the same arguments and confirmed=true.",
-      }
+  /** The thread feedback goes into: the one named, else the most recent open thread of the project. Never creates one. */
+  private async feedbackThread(threadId: number, project: string): Promise<FeedbackThread> {
+    const threads = await api<FeedbackThread[]>("/feedback")
+    if (threadId) {
+      const t = threads.find((x) => x.id === threadId)
+      if (!t) throw new Error("There is no such feedback thread.")
+      return t
     }
-    const proposedAt = this.pending.get(key)
-    if (proposedAt === undefined) return { status: "error", error: "Read it back first: call with confirmed=false, with exactly the arguments you mean." }
-    // The transcript of "yes" can land a moment after the model has already reacted to it.
-    for (let i = 0; i < 12 && this.ctx.userTurns() <= proposedAt; i++) await new Promise((r) => setTimeout(r, 250))
-    if (this.ctx.userTurns() <= proposedAt) return { status: "error", error: "Miguel hasn't answered yet. Say the read-back and wait for his yes." }
+    const p = project.trim().toLowerCase()
+    const open = threads.filter((t) => t.status === "open").sort((x, y) => y.updatedAt - x.updatedAt)
+    const found = p ? open.find((t) => t.projectId?.toLowerCase() === p) ?? open.find((t) => t.projectName?.toLowerCase().includes(p)) : open[0]
+    if (!found) throw new Error(p ? `There is no open feedback thread for ${project}. Tell Miguel that, and don't make one.` : "There is no open feedback thread. Tell Miguel that, and don't make one.")
+    return found
+  }
 
-    this.pending.delete(key)
-    await plan.run()
-    this.ctx.log({ tool: name, cardId: plan.cardId, text: plan.done, at: Date.now() })
+  private async write(name: VoiceToolName, a: Args): Promise<Result> {
+    const plan = await this.plan(name, a)
+    const out = (await plan.run()) ?? {}
+    this.ctx.log({ tool: name, cardId: plan.cardId, threadId: out.threadId, itemId: out.itemId, text: plan.done, at: Date.now() }, out.undo)
+    this.ctx.chime(name === "add_feedback" ? "feedback" : "done")
     this.ctx.changed()
-    return { status: "done", result: plan.done, next: "Say what happened in a few words, then offer the next card." }
+    return { status: "done", result: plan.done, next: "Say at most a few words about it, then carry on. Don't mention tools or steps." }
   }
 }

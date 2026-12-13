@@ -204,3 +204,14 @@ export async function feedbackPendingForAgent(env: Env, projectId?: string) {
   const threads = await listThreads(env, { projectId, status: "open" })
   return threads.filter((t) => t.unseenByAgent > 0)
 }
+
+/** Take back a feedback item Miguel wrote, with its comments. Only his own. */
+export async function deleteMyItem(env: Env, itemId: number) {
+  const item = await env.DB.prepare(`SELECT thread_id FROM feedback_items WHERE id = ? AND author = 'me'`).bind(itemId).first<{ thread_id: number }>()
+  if (!item) return false
+  await env.DB.batch([
+    env.DB.prepare(`DELETE FROM feedback_comments WHERE item_id = ?`).bind(itemId),
+    env.DB.prepare(`DELETE FROM feedback_items WHERE id = ?`).bind(itemId),
+  ])
+  return true
+}

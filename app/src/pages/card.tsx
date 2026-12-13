@@ -20,6 +20,7 @@ const EVENT_LABEL: Record<string, string> = {
   reopened: "changed the answer",
   declined: "declined",
   deferred: "snoozed it",
+  undeferred: "took the snooze back",
   defaulted: "applied the default",
   delivered: "saw the outcome",
   picked_up: "acted on it",

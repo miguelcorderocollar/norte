@@ -3,6 +3,7 @@ import { getAuth } from "./auth"
 import { SEARCH_TYPES, normalizeKind, type Answer, type FeedbackStatus, type SearchType, type Settings } from "@shared/model"
 import {
   addMyNote,
+  removeMyNote,
   requestMoreInfo,
   answerCard,
   declineCard,
@@ -19,6 +20,7 @@ import { isDev, type Env } from "./env"
 import {
   addComment,
   addItem,
+  deleteMyItem,
   createThread,
   editItem,
   getThread,
@@ -42,7 +44,7 @@ import { search } from "./search"
 import { seed, seedCalls } from "./seed"
 import { createToken, getSettings, listTokens, revokeToken, saveSettings, verifyToken } from "./settings"
 import { transcribe } from "./transcribe"
-import { createVoiceSession, endVoiceCall, listVoiceCalls, recordVoiceAction, voiceUsage } from "./voice"
+import { createVoiceSession, endVoiceCall, listVoiceCalls, recordVoiceAction, removeVoiceAction, voiceUsage } from "./voice"
 
 type App = { Bindings: Env }
 const app = new Hono<App>()
@@ -138,7 +140,7 @@ api.post("/cards/:id/decline", async (c) => {
   return c.json(await declineCard(c.env, id(c), reason))
 })
 api.post("/cards/:id/defer", async (c) => {
-  const { until } = await c.req.json<{ until: number }>()
+  const { until } = await c.req.json<{ until: number | null }>()
   return c.json(await deferCard(c.env, id(c), until))
 })
 api.post("/cards/:id/more-info", async (c) => {
@@ -153,8 +155,10 @@ api.post("/cards/:id/more-info", async (c) => {
 })
 api.post("/cards/:id/note", async (c) => {
   const { body } = await c.req.json<{ body: string }>()
-  return c.json(await addMyNote(c.env, id(c), body))
+  const note = await addMyNote(c.env, id(c), body)
+  return c.json(note ? { ...note.card, eventId: note.eventId } : null)
 })
+api.delete("/cards/:id/notes/:eventId", async (c) => c.json({ ok: await removeMyNote(c.env, id(c), Number(c.req.param("eventId"))) }))
 
 api.get("/search", async (c) => {
   const q = c.req.query()
@@ -193,9 +197,10 @@ api.patch("/feedback/:id", async (c) =>
 )
 api.post("/feedback/:id/items", async (c) => {
   const { body } = await c.req.json<{ body: string }>()
-  await addItem(c.env, id(c), body, "me")
-  return c.json(await getThread(c.env, id(c)))
+  const itemId = await addItem(c.env, id(c), body, "me")
+  return c.json({ ...(await getThread(c.env, id(c))), itemId })
 })
+api.delete("/feedback/items/:id", async (c) => c.json({ ok: await deleteMyItem(c.env, id(c)) }))
 api.post("/feedback/:id/seen", async (c) => {
   await markSeenByMe(c.env, id(c))
   return c.json({ ok: true })
@@ -223,6 +228,7 @@ api.post("/voice/calls/:id/actions", async (c) => {
   const r = await recordVoiceAction(c.env, id(c), await c.req.json())
   return "error" in r ? c.json({ error: r.error }, r.status) : c.json({ ok: true })
 })
+api.post("/voice/calls/:id/actions/undo", async (c) => c.json(await removeVoiceAction(c.env, id(c), await c.req.json())))
 api.post("/voice/calls/:id/end", async (c) => {
   const call = await endVoiceCall(c.env, id(c), await c.req.json())
   return call ? c.json(call) : c.json({ error: "Not found or already ended." }, 404)
