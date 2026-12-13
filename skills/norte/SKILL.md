@@ -30,6 +30,8 @@ Every project has a stage, and may have guidelines. `check` with `project` shows
 - **Live**: real users. Ask before user-facing changes, data migrations and anything risky.
 - **Guidelines** are the project's own rules on how free you are and what is or isn't a card. They win over the general advice here.
 
+Setting up a new project? `set_project` takes `stage` and `guidelines` too, so propose them (from the repo's AGENTS.md, for example) instead of carding Miguel. That works only until he saves them in the app: after that `set_project` refuses those two fields, and you ask with a card to change them. The "agents may" toggles are app-only.
+
 ### Agents may…
 
 The same block lists what you may do without asking: **merge PRs**, **deploy to production**, **change production data**, **spend money** (with a monthly cap when on). A toggle that is off means: ask with a card first, then wait for the answer before you do it (carry on with other work meanwhile). A toggle that is on still doesn't cover what the guidelines forbid, and spending stays within the cap. Re-read it when `check` shows it again: Miguel changes these.

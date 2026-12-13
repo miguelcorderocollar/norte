@@ -27,6 +27,7 @@ import {
   type Card,
   type McpScope,
   type ProjectStage,
+  PROJECT_STAGES,
 } from "@shared/model"
 import {
   ackCards,
@@ -41,7 +42,10 @@ import {
   getProject,
   listCards,
   listProjects,
+  GUIDELINES_MAX,
+  OWNER_SETTINGS_REFUSAL,
   pendingCounts,
+  proposeProjectSettings,
   updateCardByAgent,
   upsertProject,
   withdrawCard,
@@ -644,7 +648,7 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
           ? ps
               .map(
                 (p) =>
-                  `${p.id} — ${p.name} [${p.stage}${p.muted ? ", muted" : ""}]: ${p.waiting} waiting, ${p.answered} answered${p.repoUrl ? ` · ${p.repoUrl}` : ""}\n  ${STAGE_TEXT[p.stage]}\n  ${autonomyText(p)}${p.defaultWaitDays ? `\n  Cards default after ${p.defaultWaitDays} day(s) unless you set default_in_days.` : ""}${p.guidelines ? `\n  Guidelines: ${p.guidelines.replace(/\n/g, "\n  ")}` : ""}`,
+                  `${p.id} — ${p.name} [${p.stage}${p.muted ? ", muted" : ""}]: ${p.waiting} waiting, ${p.answered} answered${p.repoUrl ? ` · ${p.repoUrl}` : ""}\n  ${STAGE_TEXT[p.stage]}\n  ${autonomyText(p)}${p.defaultWaitDays ? `\n  Cards default after ${p.defaultWaitDays} day(s) unless you set default_in_days.` : ""}${p.guidelines ? `\n  Guidelines: ${p.guidelines.replace(/\n/g, "\n  ")}` : ""}${p.settingsOwnerAt == null ? "\n  Miguel hasn't set stage or guidelines yet: propose them with set_project." : ""}`,
               )
               .join("\n")
           : "No projects yet. They're created by `ask`.",
@@ -656,12 +660,31 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
     "set_project",
     {
       title: "Create or describe a project",
-      description: "Create a project or set its name, description and repo URL.",
-      inputSchema: { project: z.string(), name: z.string().optional(), description: z.string().optional(), repo_url: z.string().optional() },
+      description:
+        "Create a project or set its name, description and repo URL. For a project Miguel hasn't set up in the app yet, you may also propose its stage (building or live) and guidelines (Markdown: how autonomous agents are here, what needs a card). Once Miguel saves stage or guidelines in the app they are his: this tool then refuses those two fields, and you ask with a card instead. What agents may do alone (merge, deploy, production data, money) is set only in the app.",
+      inputSchema: {
+        project: z.string(),
+        name: z.string().optional(),
+        description: z.string().optional(),
+        repo_url: z.string().optional(),
+        stage: z.enum(PROJECT_STAGES).optional().describe("building: agents decide anything easy to change later. live: real users, ask before risky changes. Only while Miguel hasn't set it."),
+        guidelines: z.string().optional().describe(`Markdown, at most ${GUIDELINES_MAX} characters; empty clears them. Only while Miguel hasn't set them.`),
+      },
     },
-    async ({ project, name, description, repo_url }) => {
-      const p = await upsertProject(env, { project, name, description, repoUrl: repo_url })
-      return text(`Project ${p.id} — ${p.name}${p.repoUrl ? ` · ${p.repoUrl}` : ""}`)
+    async ({ project, name, description, repo_url, stage, guidelines }) => {
+      if (guidelines !== undefined && guidelines.trim().length > GUIDELINES_MAX)
+        return text(`Nothing changed. Guidelines can be at most ${GUIDELINES_MAX} characters (this is ${guidelines.trim().length}). Link a doc for the rest.`)
+      let p = await upsertProject(env, { project, name, description, repoUrl: repo_url })
+      let note = ""
+      if (stage !== undefined || guidelines !== undefined) {
+        const r = await proposeProjectSettings(env, p.id, { stage, guidelines })
+        const what = [stage !== undefined && "stage", guidelines !== undefined && "guidelines"].filter(Boolean).join(" and ")
+        if (r === "set") {
+          p = (await getProject(env, p.id)) ?? p
+          note = `\nSet ${what}. Miguel can change them in the app.`
+        } else if (r === "refused") note = `\nDid not change ${what}: ${OWNER_SETTINGS_REFUSAL}${name || description || repo_url ? " Name, description and repo URL were saved." : ""}`
+      }
+      return text(`Project ${p.id} — ${p.name} [${p.stage}]${p.repoUrl ? ` · ${p.repoUrl}` : ""}${note}`)
     },
   )
 
