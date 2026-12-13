@@ -1,3 +1,4 @@
+import { Markdown } from "@/components/markdown"
 import { useState } from "react"
 import { Link } from "react-router"
 import { ArrowDown01Icon, ArrowUp01Icon, GitBranchIcon, MoreHorizontalIcon, Robot01Icon, Tick02Icon } from "@hugeicons/core-free-icons"
@@ -181,7 +182,7 @@ function CardForm({ card, onDone, draft }: Props & { draft?: StoredDraft }) {
       <div className="flex flex-col gap-3">
         <CardMeta card={card} />
         <h2 className="text-[22px] leading-snug font-extrabold tracking-tight text-balance md:text-2xl">{card.ask}</h2>
-        <p className="text-[15px] leading-relaxed text-muted-foreground">{card.why}</p>
+        <Markdown className="text-[15px] leading-relaxed text-muted-foreground">{card.why}</Markdown>
         {card.details && <MoreContext details={card.details} />}
         {card.followups.length > 0 && <Followups followups={card.followups} />}
       </div>
@@ -436,7 +437,7 @@ export function MoreContext({ details }: { details: string }) {
         {open ? "Less context" : "More context"}
         <Icon icon={open ? ArrowUp01Icon : ArrowDown01Icon} size={16} />
       </button>
-      {open && <div className="rounded-xl border bg-card p-4 text-sm leading-relaxed whitespace-pre-wrap">{details}</div>}
+      {open && <Markdown className="rounded-xl border bg-card p-4 text-sm leading-relaxed">{details}</Markdown>}
     </div>
   )
 }

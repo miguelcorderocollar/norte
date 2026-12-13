@@ -1,3 +1,4 @@
+import { Markdown } from "@/components/markdown"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Link, useLocation, useNavigate, useParams } from "react-router"
 import { Add01Icon, ArrowDown01Icon, ArrowLeft01Icon, ArrowRight01Icon, ArrowUp01Icon, BubbleChatIcon, InboxIcon, Search01Icon, ViewIcon } from "@hugeicons/core-free-icons"
@@ -484,7 +485,7 @@ function FeedbackItemView({ item, inbox, isNew }: { item: FeedbackItem; inbox: b
       </div>
       {details}
       {statusNote}
-      {hasBody && <p className={cn("text-[15px] leading-relaxed whitespace-pre-wrap", done && "text-muted-foreground")}>{item.body}</p>}
+      {hasBody && <Markdown className={cn("text-[15px] leading-relaxed", done && "text-muted-foreground")}>{item.body}</Markdown>}
       {item.comments.length > 0 && (
         <ol className="flex flex-col gap-2 border-l-2 pl-3">
           {item.comments.map((c) => {
@@ -498,7 +499,7 @@ function FeedbackItemView({ item, inbox, isNew }: { item: FeedbackItem; inbox: b
                   {fresh && <Badge>New</Badge>}
                   <SeenMark author={c.author} seenByAgentAt={c.seenByAgentAt} />
                 </span>
-                <span className="whitespace-pre-wrap">{c.body}</span>
+                <Markdown className="min-w-0">{c.body}</Markdown>
               </li>
             )
           })}

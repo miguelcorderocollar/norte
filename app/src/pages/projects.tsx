@@ -18,11 +18,30 @@ import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { Switch } from "@/components/ui/switch"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { useCards, useProject, useProjects, useSaveProject, useThreads } from "@/lib/api"
+import { useAllProjects, useCards, useProject, useSaveProject, useThreads } from "@/lib/api"
 import { ago } from "@/lib/time"
 
 export function ProjectsPage() {
-  const { data, isLoading } = useProjects()
+  const all = useAllProjects()
+  const isLoading = all.isLoading
+  const data = all.data?.filter((p) => !p.archivedAt)
+  const archived = all.data?.filter((p) => p.archivedAt) ?? []
+  const row = (p: Project) => (
+    <Item key={p.id} variant="outline" className={`rounded-2xl bg-card ${p.archivedAt ? "opacity-70" : ""}`} render={<Link to={`/projects/${p.id}`} />}>
+      <ItemMedia variant="icon">
+        <ProjectMark name={p.name} icon={p.icon} accent={p.accent} />
+      </ItemMedia>
+      <ItemContent>
+        <ItemTitle>{p.name}</ItemTitle>
+        <ItemDescription>
+          {p.archivedAt ? "Archived" : `${softCount(p.waiting)}${p.muted ? " · muted" : ""} · active ${ago(p.lastActivityAt)}`}
+        </ItemDescription>
+      </ItemContent>
+      <ItemActions>
+        <Icon icon={ArrowRight01Icon} size={16} className="text-muted-foreground" />
+      </ItemActions>
+    </Item>
+  )
   return (
     <div className="flex flex-col gap-5">
       <PageHeader title="Projects" />
@@ -36,23 +55,12 @@ export function ProjectsPage() {
           </EmptyHeader>
         </Empty>
       ) : (
+        <div className="flex flex-col gap-2">{data.map(row)}</div>
+      )}
+      {archived.length > 0 && (
         <div className="flex flex-col gap-2">
-          {data.map((p) => (
-            <Item key={p.id} variant="outline" className="rounded-2xl bg-card" render={<Link to={`/projects/${p.id}`} />}>
-              <ItemMedia variant="icon">
-                <ProjectMark name={p.name} icon={p.icon} accent={p.accent} />
-              </ItemMedia>
-              <ItemContent>
-                <ItemTitle>{p.name}</ItemTitle>
-                <ItemDescription>
-                  {softCount(p.waiting)} · active {ago(p.lastActivityAt)}
-                </ItemDescription>
-              </ItemContent>
-              <ItemActions>
-                <Icon icon={ArrowRight01Icon} size={16} className="text-muted-foreground" />
-              </ItemActions>
-            </Item>
-          ))}
+          <h2 className="px-1 text-sm font-medium text-muted-foreground">Archived</h2>
+          {archived.map(row)}
         </div>
       )}
     </div>
@@ -64,11 +72,28 @@ const STAGES: { value: ProjectStage; label: string; hint: string }[] = [
   { value: "live", label: "Live", hint: "Real users. Agents ask before user-facing changes, data migrations and anything risky." },
 ]
 
+const WAITS = [
+  { value: "default", label: "Norte's default" },
+  { value: "1", label: "1 day" },
+  { value: "3", label: "3 days" },
+  { value: "7", label: "7 days" },
+  { value: "14", label: "14 days" },
+  { value: "30", label: "30 days" },
+]
+
+const AUTONOMY: { key: "allowMerge" | "allowDeploy" | "allowProdData" | "allowSpend"; label: string; hint: string }[] = [
+  { key: "allowMerge", label: "Merge PRs", hint: "Off: agents ask with a card before merging." },
+  { key: "allowDeploy", label: "Deploy to production", hint: "Off: agents ask first." },
+  { key: "allowProdData", label: "Change production data", hint: "Off: agents ask first." },
+  { key: "allowSpend", label: "Spend money", hint: "Off: agents ask first. On: only within the cap." },
+]
+
 function ProjectSettings({ p }: { p: Project }) {
   const save = useSaveProject()
   const [name, setName] = useState(p.name)
   const [repo, setRepo] = useState(p.repoUrl ?? "")
   const [text, setText] = useState(p.guidelines ?? "")
+  const [cap, setCap] = useState(p.spendCapUsd == null ? "" : String(p.spendCapUsd))
   const stage = STAGES.find((s) => s.value === p.stage) ?? STAGES[0]
   return (
     <div className="flex flex-col gap-3">
@@ -162,6 +187,63 @@ function ProjectSettings({ p }: { p: Project }) {
               </Select>
             </Field>
             <Field>
+              <FieldLabel>Agents may</FieldLabel>
+              <FieldDescription>Turned off means the agent asks with a card first.</FieldDescription>
+              <div className="flex flex-col gap-3 pt-1">
+                {AUTONOMY.map((a) => (
+                  <Field key={a.key} orientation="horizontal">
+                    <FieldContent>
+                      <FieldLabel htmlFor={a.key}>{a.label}</FieldLabel>
+                      <FieldDescription>{a.hint}</FieldDescription>
+                    </FieldContent>
+                    <Switch id={a.key} checked={p[a.key]} onCheckedChange={(v) => save.mutate({ id: p.id, [a.key]: v })} />
+                  </Field>
+                ))}
+              </div>
+              {p.allowSpend && (
+                <div className="flex items-center gap-2 pt-1">
+                  <FieldLabel htmlFor="spend-cap" className="shrink-0">Monthly cap ($)</FieldLabel>
+                  <Input
+                    id="spend-cap"
+                    type="number"
+                    inputMode="decimal"
+                    min={0}
+                    className="w-28"
+                    placeholder="none"
+                    value={cap}
+                    onChange={(e) => setCap(e.target.value)}
+                    onBlur={() => {
+                      const n = cap.trim() === "" ? null : Number(cap)
+                      if (n !== null && !(n >= 0)) return setCap(p.spendCapUsd == null ? "" : String(p.spendCapUsd))
+                      if (n !== p.spendCapUsd) save.mutate({ id: p.id, spendCapUsd: n })
+                    }}
+                  />
+                </div>
+              )}
+            </Field>
+            <Field>
+              <FieldLabel>Wait before a default applies</FieldLabel>
+              <FieldDescription>When an agent doesn't say, a card's default applies after this long.</FieldDescription>
+              <Select
+                items={WAITS}
+                value={p.defaultWaitDays == null ? "default" : String(p.defaultWaitDays)}
+                onValueChange={(v) => save.mutate({ id: p.id, defaultWaitDays: v === "default" ? null : Number(v) })}
+              >
+                <SelectTrigger className="w-48">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    {WAITS.map((w) => (
+                      <SelectItem key={w.value} value={w.value}>
+                        {w.label}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+            </Field>
+            <Field>
               <FieldLabel htmlFor="guidelines">Guidelines</FieldLabel>
               <FieldDescription>Optional, Markdown. How free agents are to decide, what is a card and what isn't.</FieldDescription>
               <Textarea
@@ -188,6 +270,35 @@ function ProjectSettings({ p }: { p: Project }) {
             </FieldContent>
             <Switch id="interrupt" checked={p.interrupt} onCheckedChange={(v) => save.mutate({ id: p.id, interrupt: v })} />
           </Field>
+          <Field orientation="horizontal" className="mt-4">
+            <FieldContent>
+              <FieldLabel htmlFor="muted">Mute project</FieldLabel>
+              <FieldDescription>Cards still arrive and count, but no pushes, and it's left off Home. For paused projects.</FieldDescription>
+            </FieldContent>
+            <Switch id="muted" checked={p.muted} onCheckedChange={(v) => save.mutate({ id: p.id, muted: v })} />
+          </Field>
+          <Field orientation="horizontal" className="mt-4">
+            <FieldContent>
+              <FieldLabel htmlFor="in-calls">In voice calls</FieldLabel>
+              <FieldDescription>Off: calls leave this project's cards out of the greeting and the list.</FieldDescription>
+            </FieldContent>
+            <Switch id="in-calls" checked={p.inCalls} onCheckedChange={(v) => save.mutate({ id: p.id, inCalls: v })} />
+          </Field>
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>Archive</CardTitle>
+          <CardDescription>
+            {p.archivedAt
+              ? "Archived: hidden from lists, and agents can't add cards. Restore it any time."
+              : "Hides the project from lists and stops new cards (agents are told it's archived). You can restore it."}
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Button variant="outline" onClick={() => save.mutate({ id: p.id, archived: !p.archivedAt })}>
+            {p.archivedAt ? "Restore project" : "Archive project"}
+          </Button>
         </CardContent>
       </Card>
     </div>

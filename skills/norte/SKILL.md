@@ -30,6 +30,15 @@ Every project has a stage, and may have guidelines. `check` with `project` shows
 - **Live**: real users. Ask before user-facing changes, data migrations and anything risky.
 - **Guidelines** are the project's own rules on how free you are and what is or isn't a card. They win over the general advice here.
 
+### Agents may…
+
+The same block lists what you may do without asking: **merge PRs**, **deploy to production**, **change production data**, **spend money** (with a monthly cap when on). A toggle that is off means: ask with a card first, then wait for the answer before you do it (carry on with other work meanwhile). A toggle that is on still doesn't cover what the guidelines forbid, and spending stays within the cap. Re-read it when `check` shows it again: Miguel changes these.
+
+Other project settings you'll notice:
+- **Default wait:** if you don't pass `default_in_days`, the project's own wait applies.
+- **Archived:** `ask` refuses with "project archived" and creates no card. Don't retry or work around it; carry on with your default, and tell Miguel in chat if it matters.
+- **Muted:** cards still arrive, but Miguel isn't pushed. Ask as usual.
+
 If you ask a likely-reversible card (design or ideas, a tap) in a Building project, the reply adds a gentle note. The card is still created; use the note to ask less next time.
 
 Don't ask when:

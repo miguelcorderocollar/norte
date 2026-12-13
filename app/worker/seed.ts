@@ -57,6 +57,18 @@ export async function seed(env: Env, reset = false) {
   const round2: Omit<AskInput, "project">[] = [
     {
       type: "question",
+      ask: "Does this plan read well?",
+      why: "A sample with **Markdown**, a table, an image and a diagram, to check rich details.",
+      choices: ["Looks good", "Needs changes"],
+      recommended: "Looks good",
+      details:
+        "## Plan\n\n- Step one\n- Step two with `code` and a [link](https://example.com)\n\n| Option | Cost | Time |\n| --- | --- | --- |\n| A | $0 | 1h |\n| B | $5 | 10m |\n\n![Sketch](https://placehold.co/600x300/png)\n\n```mermaid\nflowchart LR\n  Ask --> Card --> Answer --> Work\n```\n\n<script>alert(1)</script>",
+      defaultAction: "Go with the plan.",
+      kind: "review",
+      effort: "tap",
+    },
+    {
+      type: "question",
       ask: "Keep these 6 kinds: direction, architecture, design & UI, review, ideas, only you?",
       why: "You asked me to be critical. I added Direction (what/why/scope) and Review (check something done), and kept a kind for things only you can do (Only you).",
       choices: ["Keep the 6", "Split Code out of Architecture", "Drop Review"],
