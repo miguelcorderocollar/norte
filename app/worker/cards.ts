@@ -21,6 +21,7 @@ type Row = Record<string, unknown>
 
 const SIMILAR = 0.55
 const DAY = 86_400_000
+const HOUR = 3_600_000
 
 export function rowToCard(r: Row): Card {
   return {
@@ -334,6 +335,32 @@ export async function declineCard(env: Env, id: number, reason?: string) {
   await addEvent(env, id, "me", "declined", reason?.trim() || null)
   await touchProject(env, card.projectId)
   return getCard(env, id)
+}
+
+/**
+ * Take back an answer or decline made a moment ago. Only while no agent has picked it up:
+ * the card goes back to waiting, the answer is cleared (so `check` won't return it) and no
+ * notification goes out. `deferredUntil` puts back a snooze the answer cleared.
+ */
+export async function undoAnswer(env: Env, id: number, restore: { deferredUntil?: number | null } = {}) {
+  const card = await getCard(env, id)
+  if (!card) return { ok: false as const, status: 404, error: "Not found" }
+  if (card.status !== "answered" && card.status !== "declined") {
+    return { ok: false as const, status: 409, error: card.status === "picked_up" ? "An agent already picked this up." : `That card is ${card.status.replace("_", " ")}, so there is nothing to undo.` }
+  }
+  const t = now()
+  const until = typeof restore.deferredUntil === "number" && restore.deferredUntil > t ? restore.deferredUntil : null
+  // The status check is in the UPDATE too, so a pickup between the read and the write still wins.
+  const res = await env.DB.prepare(
+    `UPDATE cards SET status = 'waiting', answer = NULL, answered_at = NULL, decline_reason = NULL, deferred_until = ?, delivered_at = NULL, default_at = MAX(default_at, ?), updated_at = ? WHERE id = ? AND status IN ('answered', 'declined') AND delivered_at IS NULL`,
+  )
+    .bind(until, t + HOUR, t, id)
+    .run()
+  // Once an agent's \`check\` has delivered the answer, it may already be acting on it: don't take it back.
+  if (!res.meta.changes) return { ok: false as const, status: 409, error: "An agent already has this answer." }
+  await addEvent(env, id, "me", "undone", card.status === "declined" ? "Took back the decline" : "Took back the answer")
+  await touchProject(env, card.projectId)
+  return { ok: true as const, card: (await getCard(env, id))! }
 }
 
 /** Snooze until a time, or `null` to take the snooze back. */
