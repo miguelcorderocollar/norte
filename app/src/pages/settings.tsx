@@ -378,7 +378,7 @@ function AgentsCard() {
 
 function NewToken({ name, token, origin, onDone }: { name: string; token: string; origin: string; onDone: () => void }) {
   const claude = `claude mcp add --scope user --transport http norte ${origin}/mcp --header "Authorization: Bearer ${token}"`
-  const codex = `# ~/.codex/config.toml\n[mcp_servers.norte]\nurl = "${origin}/mcp"\nbearer_token_env_var = "NORTE_TOKEN"\n\n# and in your shell profile:\nexport NORTE_TOKEN=${token}`
+  const codex = `# add to ~/.codex/config.toml\n[mcp_servers.norte]\nurl = "${origin}/mcp"\nhttp_headers = { Authorization = "Bearer ${token}" }`
   const copy = (text: string) => navigator.clipboard.writeText(text).then(() => toast.add({ title: "Copied" }))
   return (
     <Alert>

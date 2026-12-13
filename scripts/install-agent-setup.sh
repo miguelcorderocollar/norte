@@ -38,23 +38,21 @@ if command -v claude >/dev/null; then
   else
     run "claude mcp add --scope user --transport http norte '$URL/mcp' --header 'Authorization: Bearer $TOKEN'"
   fi
-  run "mkdir -p ~/.claude/skills && ln -sfn '$SKILL' ~/.claude/skills/norte"
+  run "mkdir -p ~/.claude/skills && ln -sfn ../../.agents/skills/norte ~/.claude/skills/norte"
 else
   echo "Claude Code not found; skipping."
 fi
 echo
 
-# Codex: config.toml entry reading the token from NORTE_TOKEN + skill.
+# Codex: config.toml entry with the token as a header (apps launched from the desktop don't see shell env vars) + skill.
 if command -v codex >/dev/null || [[ -d ~/.codex ]]; then
   CONFIG=~/.codex/config.toml
   if grep -q '^\[mcp_servers.norte\]' "$CONFIG" 2>/dev/null; then
     echo "Codex: [mcp_servers.norte] already in $CONFIG."
   else
-    run "printf '\n[mcp_servers.norte]\nurl = \"%s/mcp\"\nbearer_token_env_var = \"NORTE_TOKEN\"\n' '$URL' >> $CONFIG"
+    run "printf '\n[mcp_servers.norte]\nurl = \"%s/mcp\"\nhttp_headers = { Authorization = \"Bearer %s\" }\n' '$URL' '$TOKEN' >> $CONFIG"
   fi
-  run "mkdir -p ~/.agents/skills && ln -sfn '$SKILL' ~/.agents/skills/norte"
-  echo "Codex reads the token from NORTE_TOKEN. Add this to your shell profile yourself:"
-  echo "  export NORTE_TOKEN=$TOKEN"
+  run "mkdir -p ~/.agents/skills && rm -rf ~/.agents/skills/norte && cp -r '$SKILL' ~/.agents/skills/norte"
 else
   echo "Codex not found; skipping."
 fi

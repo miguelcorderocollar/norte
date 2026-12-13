@@ -25,7 +25,7 @@ scripts/install-agent-setup.sh http://localhost:5173 norte-dev-token           #
 scripts/install-agent-setup.sh http://localhost:5173 norte-dev-token --apply   # does it
 ```
 
-It adds the MCP server to Claude Code (user scope) and Codex (`~/.codex/config.toml`), and links `skills/norte` into `~/.claude/skills` and `~/.agents/skills`. Run it from the permanent clone (`~/dev/projects/norte`), not a worktree, because the skill is linked, not copied.
+It adds the MCP server to Claude Code (user scope) and Codex (`~/.codex/config.toml`, key as a header), copies `skills/norte` to `~/.agents/skills/norte` and links it from `~/.claude/skills`. Re-run it after the skill changes.
 
 ## On your phone, before deploying
 
