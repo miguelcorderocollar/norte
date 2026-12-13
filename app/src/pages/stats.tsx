@@ -40,7 +40,7 @@ export function StatsPage() {
         <Icon icon={ArrowLeft01Icon} data-icon="inline-start" />
         Settings
       </Button>
-      <PageHeader title="Stats" description="How Norte is going. Weeks start on Monday." />
+      <PageHeader title="Stats" />
       <ToggleGroup variant="outline" size="sm" value={[String(weeks)]} onValueChange={(v) => v[0] && setWeeks(Number(v[0]))} className="self-start">
         {RANGES.map((r) => (
           <ToggleGroupItem key={r.weeks} value={String(r.weeks)}>
@@ -66,11 +66,11 @@ function Body({ stats }: { stats: Stats }) {
       <div className="grid grid-cols-3 gap-2">
         <Tile label="Answered" value={totals.answered} />
         <Tile label="Tasks done" value={totals.tasks} />
-        <Tile label="Feedback" value={totals.feedback} />
+        <Tile label="Notes" value={totals.feedback} />
       </div>
       <WeeklyChart title="Cards answered" description="Questions, offers and approvals you answered" weeks={weeks} field="answered" unit="answered" />
       <WeeklyChart title="Tasks done" description="Tasks you marked Done" weeks={weeks} field="tasks" unit="done" />
-      <WeeklyChart title="Feedback given" description="Notes you wrote" weeks={weeks} field="feedback" unit="notes" />
+      <WeeklyChart title="Notes written" description="Quick notes and thread notes" weeks={weeks} field="feedback" unit="notes" />
       <AnswerTimes stats={stats} />
       <Outcomes o={stats.outcomes} />
     </>

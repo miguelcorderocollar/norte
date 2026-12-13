@@ -1,8 +1,8 @@
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "react-router"
-import { Add01Icon, ArrowRight01Icon, ChartHistogramIcon, Copy01Icon, Delete02Icon, Key01Icon } from "@hugeicons/core-free-icons"
-import type { Settings, TimeWindow } from "@shared/model"
+import { Add01Icon, ArrowRight01Icon, ChartHistogramIcon, Copy01Icon, Delete02Icon, Key01Icon, PlugSocketIcon } from "@hugeicons/core-free-icons"
+import { formatPerHour, MCP_SCOPES, shortAppName, TRANSCRIPTION_MODELS, type Connection, type Settings, type TimeWindow } from "@shared/model"
 import { PageHeader } from "@/components/app-shell"
 import { Icon } from "@/components/icons"
 import { useTheme } from "@/components/theme-provider"
@@ -18,6 +18,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
 import { toast } from "@/components/ui/toast"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { persister } from "@/lib/offline"
 import { api, useMe, useSaveSettings, useSettings, useVoiceUsage } from "@/lib/api"
 import { VOICES } from "@shared/voice"
 import { analyticsConfigured, analyticsOn, setAnalyticsOn } from "@/lib/analytics"
@@ -42,7 +43,7 @@ export function SettingsPage() {
 
   return (
     <div className="flex flex-col gap-5">
-      <PageHeader title="Settings" description="Saved as you change them." />
+      <PageHeader title="Settings" />
       <NotificationsCard s={s} set={set} />
       <PushCard />
       <CardsCard s={s} set={set} />
@@ -50,6 +51,7 @@ export function SettingsPage() {
       <CallsCard s={s} set={set} />
       <StatsRow />
       <AgentsCard />
+      <ConnectedAppsCard />
       <AppearanceCard />
       <UsageCard />
       <AccountCard />
@@ -67,7 +69,6 @@ function NotificationsCard({ s, set }: CardProps) {
     <Card>
       <CardHeader>
         <CardTitle>When Norte reaches you</CardTitle>
-        <CardDescription>Nothing is urgent by default. Cards wait here until you come.</CardDescription>
       </CardHeader>
       <CardContent>
         <FieldGroup>
@@ -91,7 +92,7 @@ function NotificationsCard({ s, set }: CardProps) {
                   <div key={i} className="flex items-center gap-1">
                     <Input
                       type="time"
-                      className="w-28"
+                      className="w-36"
                       value={t}
                       onChange={(e) => set({ digestTimes: s.digestTimes.map((x, j) => (j === i ? e.target.value : x)) })}
                     />
@@ -117,10 +118,10 @@ function NotificationsCard({ s, set }: CardProps) {
               {s.windows.map((w, i) => (
                 <div key={i} className="flex flex-col gap-2 rounded-xl border p-3">
                   <div className="flex items-center gap-2">
-                    <Input type="time" className="w-32" value={w.start} onChange={(e) => updateWindow(i, { start: e.target.value })} />
+                    <Input type="time" className="min-w-0 flex-1" value={w.start} onChange={(e) => updateWindow(i, { start: e.target.value })} />
                     <span className="text-sm text-muted-foreground">to</span>
-                    <Input type="time" className="w-32" value={w.end} onChange={(e) => updateWindow(i, { end: e.target.value })} />
-                    <Button variant="ghost" size="icon-sm" className="ml-auto" aria-label="Remove window" onClick={() => set({ windows: s.windows.filter((_, j) => j !== i) })}>
+                    <Input type="time" className="min-w-0 flex-1" value={w.end} onChange={(e) => updateWindow(i, { end: e.target.value })} />
+                    <Button variant="ghost" size="icon-sm" className="shrink-0" aria-label="Remove window" onClick={() => set({ windows: s.windows.filter((_, j) => j !== i) })}>
                       <Icon icon={Delete02Icon} />
                     </Button>
                   </div>
@@ -151,9 +152,9 @@ function NotificationsCard({ s, set }: CardProps) {
           </Field>
           {s.quietHours && (
             <div className="-mt-3 flex items-center gap-2">
-              <Input type="time" className="w-32" value={s.quietHours.start} onChange={(e) => set({ quietHours: { ...s.quietHours!, start: e.target.value } })} />
+              <Input type="time" className="w-36" value={s.quietHours.start} onChange={(e) => set({ quietHours: { ...s.quietHours!, start: e.target.value } })} />
               <span className="text-sm text-muted-foreground">to</span>
-              <Input type="time" className="w-32" value={s.quietHours.end} onChange={(e) => set({ quietHours: { ...s.quietHours!, end: e.target.value } })} />
+              <Input type="time" className="w-36" value={s.quietHours.end} onChange={(e) => set({ quietHours: { ...s.quietHours!, end: e.target.value } })} />
             </div>
           )}
 
@@ -232,12 +233,16 @@ function PushCard() {
 const EXPIRY = [1, 3, 7, 14, 30]
 
 function CardsCard({ s, set }: CardProps) {
+  const motionItems = [
+    { value: "system", label: "System" },
+    { value: "reduced", label: "Reduced" },
+    { value: "full", label: "Full" },
+  ]
   const expiryItems = EXPIRY.map((d) => ({ value: String(d), label: d === 1 ? "1 day" : `${d} days` }))
   return (
     <Card>
       <CardHeader>
         <CardTitle>Cards</CardTitle>
-        <CardDescription>How cards behave. There is no limit: every card reaches you.</CardDescription>
       </CardHeader>
       <CardContent>
         <FieldGroup>
@@ -254,6 +259,33 @@ function CardsCard({ s, set }: CardProps) {
               <FieldDescription>In Focus on a phone, swipe a card left to skip it or right to snooze it until tomorrow. The Skip button always works.</FieldDescription>
             </FieldContent>
             <Switch id="swipes" checked={s.swipeGestures} onCheckedChange={(v) => set({ swipeGestures: v })} />
+          </Field>
+          <Field orientation="horizontal">
+            <FieldContent>
+              <FieldLabel htmlFor="sounds">Sounds</FieldLabel>
+              <FieldDescription>A soft sound when you answer, snooze, send a note, and on calls.</FieldDescription>
+            </FieldContent>
+            <Switch id="sounds" checked={s.sounds} onCheckedChange={(v) => set({ sounds: v })} />
+          </Field>
+          <Field orientation="horizontal">
+            <FieldContent>
+              <FieldLabel>Motion</FieldLabel>
+              <FieldDescription>How cards move after you send. System follows your phone. Reduced uses a short fade instead of sliding.</FieldDescription>
+            </FieldContent>
+            <Select items={motionItems} value={s.motion} onValueChange={(v) => set({ motion: v as Settings["motion"] })}>
+              <SelectTrigger className="w-32">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  {motionItems.map((i) => (
+                    <SelectItem key={i.value} value={i.value}>
+                      {i.label}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </SelectContent>
+            </Select>
           </Field>
           <Field orientation="horizontal">
             <FieldContent>
@@ -281,6 +313,8 @@ function CardsCard({ s, set }: CardProps) {
   )
 }
 
+const modelItems = TRANSCRIPTION_MODELS.map((m) => ({ value: m.id, label: `${m.label} · ${formatPerHour(m.perHour)}` }))
+
 function VoiceCard({ s, set }: CardProps) {
   const me = useMe()
   return (
@@ -298,9 +332,24 @@ function VoiceCard({ s, set }: CardProps) {
             </Alert>
           )}
           <Field>
-            <FieldLabel htmlFor="model">Model</FieldLabel>
-            <Input id="model" defaultValue={s.transcriptionModel} onBlur={(e) => e.target.value !== s.transcriptionModel && set({ transcriptionModel: e.target.value })} />
-            <FieldDescription>Whisper Large v3 Turbo costs about $0.0002 a minute.</FieldDescription>
+            <FieldLabel htmlFor="model">
+              Model <Badge variant="secondary">Admin</Badge>
+            </FieldLabel>
+            <Select items={modelItems} value={s.transcriptionModel} onValueChange={(v) => v && v !== s.transcriptionModel && set({ transcriptionModel: v })}>
+              <SelectTrigger id="model" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  {TRANSCRIPTION_MODELS.map((m) => (
+                    <SelectItem key={m.id} value={m.id}>
+                      {m.label} · {formatPerHour(m.perHour)}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+            <FieldDescription>Prices are per hour of audio. A ten-second note costs a fraction of a cent on any of them.</FieldDescription>
           </Field>
           <Field>
             <FieldLabel htmlFor="lang">Language</FieldLabel>
@@ -455,6 +504,75 @@ function AgentsCard() {
   )
 }
 
+/** Apps signed in with OAuth, like Claude.ai and ChatGPT (#85). Revoking is instant: the row goes first, the server catches up. */
+function ConnectedAppsCard() {
+  const qc = useQueryClient()
+  const key = ["connections"]
+  const apps = useQuery({ queryKey: key, queryFn: () => api<Connection[]>("/connections") })
+  const revoke = useMutation({
+    mutationFn: (id: string) => api(`/connections/${encodeURIComponent(id)}`, { method: "DELETE" }),
+    onMutate: async (id) => {
+      await qc.cancelQueries({ queryKey: key })
+      const before = qc.getQueryData<Connection[]>(key)
+      qc.setQueryData<Connection[]>(key, (cur) => cur?.filter((c) => c.id !== id))
+      return { before }
+    },
+    onError: (e, _id, ctx) => {
+      qc.setQueryData(key, ctx?.before)
+      toast.add({ title: "Couldn't disconnect it", description: `${e.message} It's back in the list.`, type: "error" })
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: key }),
+  })
+  const url = `${typeof window !== "undefined" ? window.location.origin : ""}/mcp`
+  const scopeLabel = (id: string) => MCP_SCOPES.find((s) => s.id === id)?.label
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Connected apps</CardTitle>
+        <CardDescription>
+          Apps you signed in to Norte with, like Claude.ai or ChatGPT. In the app, add a custom connector with this address, then approve it here:
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        <div className="flex items-center gap-2 rounded-2xl border bg-muted/40 py-1.5 pr-1.5 pl-3">
+          <code className="min-w-0 flex-1 truncate text-sm">{url}</code>
+          <Button variant="ghost" size="sm" aria-label="Copy the address" onClick={() => navigator.clipboard.writeText(url).then(() => toast.add({ title: "Copied" }))}>
+            <Icon icon={Copy01Icon} data-icon="inline-start" />
+            Copy
+          </Button>
+        </div>
+        {apps.data?.length === 0 && <p className="text-sm text-muted-foreground">No apps connected yet.</p>}
+        <div className="flex flex-col gap-2">
+          {apps.data?.map((c) => {
+            const scopes = c.scopes.map(scopeLabel).filter(Boolean)
+            return (
+              <Item key={c.id} variant="outline" size="sm">
+                <ItemMedia variant="icon">
+                  <Icon icon={PlugSocketIcon} />
+                </ItemMedia>
+                <ItemContent>
+                  <ItemTitle>{shortAppName(c.name)}</ItemTitle>
+                  <ItemDescription className="line-clamp-none">
+                    {scopes.length ? scopes.join(" · ") : "No access"}
+                    <br />
+                    {c.lastUsedAt ? `Last used ${ago(c.lastUsedAt)}` : `Connected ${ago(c.connectedAt)}, not used yet`}
+                  </ItemDescription>
+                </ItemContent>
+                <ItemActions>
+                  <Button variant="ghost" size="sm" onClick={() => revoke.mutate(c.id)}>
+                    Revoke
+                  </Button>
+                </ItemActions>
+              </Item>
+            )
+          })}
+        </div>
+      </CardContent>
+    </Card>
+  )
+}
+
 function NewToken({ name, token, origin, onDone }: { name: string; token: string; origin: string; onDone: () => void }) {
   const claude = `claude mcp add --scope user --transport http norte ${origin}/mcp --header "Authorization: Bearer ${token}"`
   const codex = `# add to ~/.codex/config.toml\n[mcp_servers.norte]\nurl = "${origin}/mcp"\nhttp_headers = { Authorization = "Bearer ${token}" }`
@@ -548,7 +666,6 @@ function StatsRow() {
       </ItemMedia>
       <ItemContent>
         <ItemTitle>Stats</ItemTitle>
-        <ItemDescription>Answers, tasks, feedback and how fast you answer.</ItemDescription>
       </ItemContent>
       <ItemActions>
         <Icon icon={ArrowRight01Icon} size={16} className="text-muted-foreground" />
@@ -574,6 +691,7 @@ function AccountCard() {
             onClick={async () => {
               await authClient.signOut()
               qc.clear()
+              persister.removeClient()
               location.href = "/"
             }}
           >

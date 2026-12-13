@@ -25,7 +25,7 @@ export function CallHistoryPage() {
         <Icon icon={ArrowLeft01Icon} data-icon="inline-start" />
         Call
       </Button>
-      <PageHeader title="Calls" description="What each call got done." />
+      <PageHeader title="Calls" />
 
       {projects.size > 1 && (
         <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1" role="group" aria-label="Filter by project">
@@ -36,8 +36,8 @@ export function CallHistoryPage() {
               aria-pressed={project === id}
               onClick={() => setProject(id)}
               className={cn(
-                "shrink-0 rounded-full border px-3 py-1.5 text-sm transition-colors",
-                project === id ? "border-brand/40 bg-brand-soft font-medium text-brand" : "bg-card text-muted-foreground hover:text-foreground",
+                "shrink-0 rounded-lg border px-3 py-1.5 text-sm transition-colors",
+                project === id ? "border-transparent bg-primary font-bold text-primary-foreground" : "bg-card text-muted-foreground hover:text-foreground",
               )}
             >
               {name}

@@ -39,7 +39,7 @@ export function LinkChips({ links, className }: { links: Link[]; className?: str
           <span
             key={l.url}
             title="Not a web link"
-            className="inline-flex h-7 max-w-full items-center gap-1.5 rounded-full border border-dashed bg-card px-2.5 text-xs text-muted-foreground"
+            className="inline-flex h-7 max-w-full items-center gap-1.5 rounded-md border border-dashed bg-card px-2.5 text-xs text-muted-foreground"
           >
             <Icon icon={Alert02Icon} size={13} className="shrink-0" />
             <span className="truncate">{l.title ?? l.url}</span>
@@ -52,7 +52,7 @@ export function LinkChips({ links, className }: { links: Link[]; className?: str
           target="_blank"
           rel="noreferrer"
           title={l.title ? `${l.title} (${l.url})` : l.url}
-          className="inline-flex h-7 max-w-full items-center gap-1.5 rounded-full border bg-card px-2.5 text-xs text-foreground transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+          className="inline-flex h-7 max-w-full items-center gap-1.5 rounded-md border bg-card px-2.5 text-xs text-foreground transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
         >
           <Icon icon={linkIcon(l)} size={13} className="shrink-0 text-muted-foreground" />
           <span className="truncate font-medium">{linkLabel(l)}</span>

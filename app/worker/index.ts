@@ -1,11 +1,14 @@
 import { Hono, type Context, type Next } from "hono"
-import { getAuth } from "./auth"
-import { PRIORITY_IDS, SEARCH_TYPES, normalizeKind, type Answer, type Priority, type FeedbackStatus, type SearchType, type Settings } from "@shared/model"
+import { requireMcpAuth } from "@better-auth/mcp"
+import { getAuth, mcpResource } from "./auth"
+import { effectiveScopes, listConnections, revokeConnection, sweepUnusedClients, verifyConnection } from "./connections"
+import { MCP_SCOPE_IDS, NOTE_TAGS, PRIORITY_IDS, isNoteTag, SEARCH_TYPES, normalizeKind, type Answer, type Priority, type FeedbackStatus, type SearchType, type Settings } from "@shared/model"
 import {
   addMyNote,
   removeMyNote,
   requestMoreInfo,
   answerCard,
+  replayConflict,
   declineCard,
   deferCard,
   parseProjectPatch,
@@ -13,6 +16,7 @@ import {
   undoAnswer,
   getCard,
   getEvents,
+  archiveBlocker,
   getProject,
   homeSummary,
   listCards,
@@ -30,12 +34,13 @@ import {
   listThreads,
   markSeenByMe,
   setItemStatus,
+  setItemTag,
   setItemTitle,
   updateThread,
 } from "./feedback"
-import { handleMcp } from "./mcp"
+import { handleMcp, type McpClient } from "./mcp"
 import { getStats } from "./stats"
-import { ensureMigrated } from "./migrate"
+import { ensureMigrated, isMigrated } from "./migrate"
 import {
   countSubscriptions,
   latestNotification,
@@ -51,16 +56,18 @@ import { createToken, getSettings, listTokens, revokeToken, saveSettings, verify
 import { transcribe } from "./transcribe"
 import { addQuickItem, itemPlacement, moveItem, routeQuickItem } from "./routing"
 import { autoTitleItem, autoTitleThread, backfillTitles } from "./titles"
+import { autoTagItem, backfillTags } from "./tags"
 import { createVoiceSession, endVoiceCall, listVoiceCalls, recordVoiceAction, removeVoiceAction, voiceUsage } from "./voice"
 
 /** What the voice agent can say when a card isn't open any more. */
 const notOpenMessage = (status: string) => `That card is already ${status.replace("_", " ")}.`
 
-type App = { Bindings: Env }
+type Session = Awaited<ReturnType<ReturnType<typeof getAuth>["api"]["getSession"]>>
+type App = { Bindings: Env; Variables: { session: Session } }
 const app = new Hono<App>()
 
 app.use("*", async (c, next) => {
-  await ensureMigrated(c.env)
+  if (!isMigrated()) await ensureMigrated(c.env)
   return next()
 })
 
@@ -72,6 +79,7 @@ app.use("*", async (c, next) => {
  */
 async function requireMe(c: Context<App>, next: Next) {
   const session = await getAuth(c.env, new URL(c.req.url).origin).api.getSession({ headers: c.req.raw.headers })
+  c.set("session", session)
   if (session || isDev(c.env)) return next()
   return c.json({ error: "Not signed in." }, 401)
 }
@@ -82,18 +90,44 @@ app.get("/api/signin-options", (c) => c.json({ github: !!(c.env.GITHUB_CLIENT_ID
 // Sign-in routes. Mounted before the guarded API.
 app.on(["GET", "POST"], "/api/auth/*", (c) => getAuth(c.env, new URL(c.req.url).origin).handler(c.req.raw))
 
-// ---------- MCP (agents, bearer token) ----------
+// ---------- MCP (agents) ----------
+// Two ways in: a bearer key (CLI agents, every scope) or OAuth (Claude.ai, ChatGPT and other remote clients,
+// the scopes Miguel approved). OAuth discovery lives under /.well-known and /api/auth/oauth2.
+
+// Protected-resource and authorization-server metadata (RFC 9728 and 8414) for MCP clients.
+app.on(["GET", "HEAD", "OPTIONS"], "/.well-known/*", (c) => getAuth(c.env, new URL(c.req.url).origin).handler(c.req.raw))
+
+const ALL_SCOPES: McpClient["scopes"] = new Set(MCP_SCOPE_IDS)
 
 app.all("/mcp", async (c) => {
-  const auth = c.req.header("Authorization") ?? ""
-  const token = auth.replace(/^Bearer\s+/i, "")
-  const machine = token ? await verifyToken(c.env, token) : null
-  if (!machine) {
-    return c.json({ jsonrpc: "2.0", error: { code: -32001, message: "Missing or invalid Norte token" }, id: null }, 401, {
-      "WWW-Authenticate": 'Bearer realm="norte"',
-    })
-  }
-  return handleMcp(c.req.raw, c.env, machine, c.executionCtx as ExecutionContext)
+  const header = c.req.header("Authorization") ?? ""
+  const token = header.replace(/^Bearer\s+/i, "")
+  const machine = token ? await verifyToken(c.env, token, c.executionCtx) : null
+  if (machine) return handleMcp(c.req.raw, c.env, { name: machine, scopes: ALL_SCOPES }, c.executionCtx as ExecutionContext)
+
+  // Not one of our keys: it's an OAuth access token, or nothing. With nothing, the client gets the
+  // 401 and `WWW-Authenticate` that starts its sign-in.
+  const origin = new URL(c.req.url).origin
+  const guard = requireMcpAuth(
+    getAuth(c.env, origin),
+    async (req, claims) => {
+      const clientId = typeof claims.azp === "string" ? claims.azp : ""
+      const userId = typeof claims.sub === "string" ? claims.sub : ""
+      const conn = clientId && userId ? await verifyConnection(c.env, clientId, userId) : null
+      if (!conn) {
+        // Revoked in Settings, or the person is gone. The token itself may still be valid for a while.
+        const resource = new URL(mcpResource(c.env, origin))
+        return Response.json({ jsonrpc: "2.0", error: { code: -32001, message: "This connection was revoked. Connect Norte again." }, id: null }, {
+          status: 401,
+          headers: { "WWW-Authenticate": `Bearer error="invalid_token", error_description="revoked", resource_metadata="${resource.origin}/.well-known/oauth-protected-resource${resource.pathname}"` },
+        })
+      }
+      // Token scopes narrowed to what the consent holds now: reconnecting with fewer scopes narrows old tokens too.
+      return handleMcp(req, c.env, { name: conn.name, scopes: effectiveScopes(claims.scope, conn.scopes) }, c.executionCtx as ExecutionContext)
+    },
+    { resource: mcpResource(c.env, origin), challengeScopes: MCP_SCOPE_IDS },
+  )
+  return guard(c.req.raw)
 })
 
 // ---------- API (the web app) ----------
@@ -105,7 +139,7 @@ const id = (c: Context<App>) => Number(c.req.param("id"))
 const list = (v?: string) => (v ? v.split(",").filter(Boolean) : undefined)
 
 api.get("/me", async (c) => {
-  const session = await getAuth(c.env, new URL(c.req.url).origin).api.getSession({ headers: c.req.raw.headers })
+  const session = c.get("session") // already looked up by requireMe
   return c.json({
     user: session ? { name: session.user.name, email: session.user.email, image: session.user.image ?? null } : null,
     signIn: { github: !!(c.env.GITHUB_CLIENT_ID && c.env.GITHUB_CLIENT_SECRET), email: true },
@@ -125,10 +159,13 @@ api.get("/cards", async (c) => {
     projectId: q.project || undefined,
     kind: list(q.kind)?.map(normalizeKind),
     effort: list(q.effort),
+    type: list(q.type),
+    excludeType: list(q.excludeType),
     blocking: q.blocking === "1",
     priority: list(q.priority),
     q: q.q || undefined,
     includeDeferred: q.deferred === "1",
+    callsOnly: q.calls === "1",
     order: (q.order as "focus" | "recent" | "random") || "recent",
     limit: q.limit ? Number(q.limit) : undefined,
   })
@@ -142,9 +179,13 @@ api.get("/cards/:id", async (c) => {
 })
 
 api.post("/cards/:id/answer", async (c) => {
-  const body = await c.req.json<Answer>()
+  const body = await c.req.json<Answer & { replay?: boolean }>()
   if (!body.choice && !body.text) return c.json({ error: "Empty answer" }, 400)
   // A call acts without a read-back, so it never overwrites a decision that was already made.
+  if (body.replay) {
+    const conflict = await replayConflict(c.env, id(c))
+    if (conflict) return c.json({ error: conflict }, 409)
+  }
   if (body.via === "call") {
     const cur = await getCard(c.env, id(c))
     if (cur && cur.status !== "waiting" && cur.status !== "needs_info") return c.json({ error: notOpenMessage(cur.status) }, 409)
@@ -152,7 +193,11 @@ api.post("/cards/:id/answer", async (c) => {
   return c.json(await answerCard(c.env, id(c), { choice: body.choice, text: body.text?.trim() || undefined, via: body.via ?? "text" }))
 })
 api.post("/cards/:id/decline", async (c) => {
-  const { reason, via } = await c.req.json<{ reason?: string; via?: "call" }>()
+  const { reason, via, replay } = await c.req.json<{ reason?: string; via?: "call"; replay?: boolean }>()
+  if (replay) {
+    const conflict = await replayConflict(c.env, id(c))
+    if (conflict) return c.json({ error: conflict }, 409)
+  }
   if (via === "call") {
     const cur = await getCard(c.env, id(c))
     if (cur && cur.status !== "waiting") return c.json({ error: notOpenMessage(cur.status) }, 409)
@@ -165,7 +210,11 @@ api.post("/cards/:id/undo-answer", async (c) => {
   return res.ok ? c.json(res.card) : c.json({ error: res.error }, res.status as 404 | 409)
 })
 api.post("/cards/:id/defer", async (c) => {
-  const { until } = await c.req.json<{ until: number | null }>()
+  const { until, replay } = await c.req.json<{ until: number | null; replay?: boolean }>()
+  if (replay) {
+    const conflict = await replayConflict(c.env, id(c))
+    if (conflict) return c.json({ error: conflict }, 409)
+  }
   return c.json(await deferCard(c.env, id(c), until))
 })
 api.post("/cards/:id/priority", async (c) => {
@@ -204,7 +253,7 @@ api.get("/search", async (c) => {
   )
 })
 
-api.get("/projects", async (c) => c.json(await listProjects(c.env)))
+api.get("/projects", async (c) => c.json(await listProjects(c.env, { includeArchived: c.req.query("archived") === "1" })))
 api.get("/projects/:pid", async (c) => {
   const p = await getProject(c.env, c.req.param("pid"))
   return p ? c.json(p) : c.json({ error: "Not found" }, 404)
@@ -212,6 +261,10 @@ api.get("/projects/:pid", async (c) => {
 api.patch("/projects/:pid", async (c) => {
   const parsed = parseProjectPatch(await c.req.json().catch(() => null))
   if (!parsed.ok) return c.json({ error: parsed.error }, 400)
+  if (parsed.patch.archived) {
+    const blocker = await archiveBlocker(c.env, c.req.param("pid"))
+    if (blocker) return c.json({ error: blocker }, 409)
+  }
   const p = await updateProjectSettings(c.env, c.req.param("pid"), parsed.patch)
   return p ? c.json(p) : c.json({ error: "Not found" }, 404)
 })
@@ -229,7 +282,10 @@ api.post("/feedback/quick", async (c) => {
   if (!body?.trim()) return c.json({ error: "Nothing to file" }, 400)
   const { itemId, threadId, created } = await addQuickItem(c.env, body, clientId)
   // A repeat of a request that already worked (a Retry after a lost answer) is not filed or routed twice.
-  if (created) c.executionCtx.waitUntil(routeQuickItem(c.env, itemId))
+  if (created) {
+    c.executionCtx.waitUntil(routeQuickItem(c.env, itemId))
+    c.executionCtx.waitUntil(autoTagItem(c.env, itemId).catch(() => {}))
+  }
   return c.json({ itemId, threadId })
 })
 api.get("/feedback/items/:id/placement", async (c) => {
@@ -254,6 +310,7 @@ api.post("/feedback/:id/items", async (c) => {
   const { body } = await c.req.json<{ body: string }>()
   const itemId = await addItem(c.env, id(c), body, "me")
   c.executionCtx.waitUntil(autoTitleItem(c.env, itemId))
+  c.executionCtx.waitUntil(autoTagItem(c.env, itemId).catch(() => {}))
   return c.json({ ...(await getThread(c.env, id(c))), itemId })
 })
 api.delete("/feedback/items/:id", async (c) => c.json({ ok: await deleteMyItem(c.env, id(c)) }))
@@ -262,10 +319,16 @@ api.post("/feedback/:id/seen", async (c) => {
   return c.json({ ok: true })
 })
 api.patch("/feedback/items/:id", async (c) => {
-  const body = await c.req.json<{ body?: string; title?: string; status?: FeedbackStatus; note?: string }>()
+  const body = await c.req.json<{ body?: string; title?: string; status?: FeedbackStatus; note?: string; tag?: string | null }>()
   if (body.body) {
     await editItem(c.env, id(c), body.body)
     c.executionCtx.waitUntil(autoTitleItem(c.env, id(c)))
+    c.executionCtx.waitUntil(autoTagItem(c.env, id(c)).catch(() => {}))
+  }
+  // Set or clear the tag by hand (null clears). A manual tag, even a cleared one, is never overwritten.
+  if (body.tag !== undefined) {
+    if (body.tag !== null && !isNoteTag(body.tag)) return c.json({ error: `Tag must be one of ${NOTE_TAGS.join(", ")}, or null` }, 400)
+    await setItemTag(c.env, id(c), body.tag)
   }
   if (body.title !== undefined && (await setItemTitle(c.env, id(c), body.title))) c.executionCtx.waitUntil(autoTitleItem(c.env, id(c)))
   if (body.status) await setItemStatus(c.env, id(c), body.status, "me", body.note)
@@ -309,6 +372,10 @@ api.delete("/tokens/:id", async (c) => {
   return c.json({ ok: true })
 })
 
+// Apps connected with OAuth (#85): list and revoke.
+api.get("/connections", async (c) => c.json(await listConnections(c.env)))
+api.delete("/connections/:cid", async (c) => c.json({ ok: await revokeConnection(c.env, c.req.param("cid")) }))
+
 api.post("/push/subscribe", async (c) => {
   const { endpoint, device } = await c.req.json<{ endpoint: string; device?: string }>()
   await saveSubscription(c.env, endpoint, device)
@@ -340,6 +407,11 @@ api.post("/dev/backfill-titles", async (c) => {
   if (!isDev(c.env) && c.env.TITLE_BACKFILL !== "true") return c.json({ error: "dev only" }, 403)
   return c.json(await backfillTitles(c.env, { limit: Number(c.req.query("limit")) || undefined, after: Number(c.req.query("after")) || undefined }))
 })
+// Backfill note tags with Jev, a few per call: POST until `next` is null, passing it back as ?after=. Same gate as titles.
+api.post("/dev/backfill-tags", async (c) => {
+  if (!isDev(c.env) && c.env.TITLE_BACKFILL !== "true") return c.json({ error: "dev only" }, 403)
+  return c.json(await backfillTags(c.env, { limit: Number(c.req.query("limit")) || undefined, after: Number(c.req.query("after")) || undefined }))
+})
 api.post("/dev/seed-calls", async (c) => (isDev(c.env) ? c.json(await seedCalls(c.env)) : c.json({ error: "dev only" }, 403)))
 
 app.route("/api", api)
@@ -348,6 +420,6 @@ app.notFound((c) => c.json({ error: "Not found" }, 404))
 export default {
   fetch: app.fetch,
   async scheduled(_event, env, ctx) {
-    ctx.waitUntil(ensureMigrated(env).then(() => runScheduler(env)).then(() => undefined))
+    ctx.waitUntil(ensureMigrated(env).then(() => runScheduler(env)).then(() => sweepUnusedClients(env)).then(() => undefined))
   },
 } satisfies ExportedHandler<Env>

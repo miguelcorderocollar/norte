@@ -115,6 +115,16 @@ After:
 > **choices** Use C · Use A · **pick** Use C
 > **details** A: 12k stars, tree-shakes, needs a polyfill. B: 4kb, unmaintained since 2024. C: used by the main app, needs a type wrapper.
 
+## Visuals in details
+
+`details` (and `why`, feedback replies and comments) render as Markdown: lists, tables, code blocks, links, `![alt](https://…)` images and Mermaid diagrams. Raw HTML does not run. Tapping an image or diagram opens it full screen, where he can zoom and pan.
+
+- **Use a table** to compare options: one row per choice, columns for cost, time, risk.
+- **Use a diagram** when the decision is about flow or structure. Put it in a fenced block: ` ```mermaid ` then `flowchart LR` and the nodes. Keep it small, about 10 nodes.
+- **Use a screenshot** for UI or design asks. It must be a public `https` URL (no upload yet), with alt text that says what to look at.
+- **Images load from their host when Miguel opens the card**, so use trusted hosts (GitHub, the repo), not unknown sites.
+- **The text still has to answer on its own.** The `why` and the choices must work if the image never loads. Visuals help him decide faster; they never carry the question.
+
 ## Priority
 
 `priority` is `high`, `normal` (the default) or `low`. It orders Miguel's queue after `blocking`, and he can change it with one tap.

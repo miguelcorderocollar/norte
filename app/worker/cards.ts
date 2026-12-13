@@ -15,9 +15,10 @@ import type {
   ProjectStage,
   ReplyTo,
 } from "@shared/model"
-import { DEFAULT_PRIORITY, PRIORITIES, PRIORITY_IDS, PROJECT_ACCENTS, PROJECT_ICONS } from "@shared/model"
+import { DEFAULT_PRIORITY, PRIORITIES, PRIORITY_IDS, PROJECT_ACCENTS, PROJECT_ICONS, PROJECT_STAGES } from "@shared/model"
 import { linkLabel, mergeLinks, normalizeLinks, readLinks, type Link, type LinkInput } from "@shared/links"
 import { PERSON, type Env } from "./env"
+import { addRelation, loadRelations, type RelateResult } from "./relations"
 import { getSettings } from "./settings"
 import { guidelinesNotice } from "./stage"
 import { now, parseJson, similarity, slugify } from "./util"
@@ -49,6 +50,7 @@ export function rowToCard(r: Row): Card {
     defaultAt: r.default_at as number,
     replyTo: parseJson<ReplyTo>(r.reply_to, {}),
     links: readLinks(parseJson<unknown>(r.links, [])),
+    relations: [],
     kind: r.kind as Kind,
     effort: r.effort as Effort,
     blocking: !!r.blocking,
@@ -74,7 +76,10 @@ const CARD_SELECT = `SELECT c.*, p.name AS project_name, p.icon AS project_icon,
 
 export async function getCard(env: Env, id: number) {
   const r = await env.DB.prepare(`${CARD_SELECT} WHERE c.id = ? AND c.person = ?`).bind(id, PERSON).first()
-  return r ? rowToCard(r) : null
+  if (!r) return null
+  const card = rowToCard(r)
+  card.relations = (await loadRelations(env, "card", [id])).get(id) ?? []
+  return card
 }
 
 export async function getEvents(env: Env, cardId: number): Promise<CardEvent[]> {
@@ -117,6 +122,16 @@ function rowToProject(r: Row): Project {
     icon: asIcon(r.icon),
     accent: asAccent(r.accent),
     guidelines: (r.guidelines as string) ?? null,
+    settingsOwnerAt: (r.settings_owner_at as number) ?? null,
+    allowMerge: !!r.allow_merge,
+    allowDeploy: !!r.allow_deploy,
+    allowProdData: !!r.allow_prod_data,
+    allowSpend: !!r.allow_spend,
+    spendCapUsd: (r.spend_cap_usd as number) ?? null,
+    muted: !!r.muted,
+    inCalls: r.in_calls == null ? true : !!r.in_calls,
+    defaultWaitDays: (r.default_wait_days as number) ?? null,
+    archivedAt: (r.archived_at as number) ?? null,
     createdAt: r.created_at as number,
     lastActivityAt: r.last_activity_at as number,
     waiting: (r.waiting as number) ?? 0,
@@ -131,8 +146,9 @@ const PROJECT_SELECT = `SELECT p.*,
   (SELECT COUNT(*) FROM cards c WHERE c.project_id = p.id) AS total
   FROM projects p`
 
-export async function listProjects(env: Env) {
-  const { results } = await env.DB.prepare(`${PROJECT_SELECT} WHERE p.person = ? ORDER BY p.last_activity_at DESC`)
+/** Archived projects are hidden unless asked for (the project list in the app shows them to restore). */
+export async function listProjects(env: Env, opts: { includeArchived?: boolean } = {}) {
+  const { results } = await env.DB.prepare(`${PROJECT_SELECT} WHERE p.person = ? ${opts.includeArchived ? "" : "AND p.archived_at IS NULL"} ORDER BY p.last_activity_at DESC`)
     .bind(PERSON)
     .all()
   return results.map(rowToProject)
@@ -141,6 +157,19 @@ export async function listProjects(env: Env) {
 export async function getProject(env: Env, id: string) {
   const r = await env.DB.prepare(`${PROJECT_SELECT} WHERE p.id = ? AND p.person = ?`).bind(id, PERSON).first()
   return r ? rowToProject(r) : null
+}
+
+/** The project's "General" notes thread, made if it's missing. Safe to call twice: the unique index keeps it to one. */
+export async function ensureGeneralThread(env: Env, projectId: string) {
+  const t = now()
+  await env.DB.prepare(
+    `INSERT OR IGNORE INTO feedback_threads (person, project_id, title, title_source, description, is_general, created_at, updated_at) VALUES (?, ?, 'General', 'manual', ?, 1, ?, ?)`,
+  )
+    .bind(PERSON, projectId, "Notes for the whole project. Start a thread for a topic of its own.", t, t)
+    .run()
+  // A General thread is never closed; if one was, open it again so notes aren't lost.
+  await env.DB.prepare(`UPDATE feedback_threads SET status = 'open' WHERE project_id = ? AND is_general = 1 AND status = 'closed'`).bind(projectId).run()
+  return (await env.DB.prepare(`SELECT id FROM feedback_threads WHERE project_id = ? AND is_general = 1`).bind(projectId).first<{ id: number }>())!.id
 }
 
 /** Finds a project by slug or name, creating it if it doesn't exist. Projects are born through MCP. */
@@ -153,28 +182,55 @@ export async function upsertProject(
   const t = now()
   if (!existing) {
     await env.DB.prepare(
-      `INSERT INTO projects (id, person, name, description, repo_url, created_at, last_activity_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO projects (id, person, name, description, repo_url, allow_merge, allow_deploy, created_at, last_activity_at) VALUES (?, ?, ?, ?, ?, 1, 1, ?, ?)`,
     )
       .bind(id, PERSON, input.name ?? input.project, input.description ?? null, input.repoUrl ?? null, t, t)
       .run()
+    await ensureGeneralThread(env, id)
   } else if (input.name || input.description || input.repoUrl) {
     await env.DB.prepare(
-      `UPDATE projects SET name = COALESCE(?, name), description = COALESCE(?, description), repo_url = COALESCE(?, repo_url) WHERE id = ?`,
+      `UPDATE projects SET name = COALESCE(?, name), description = COALESCE(?, description), repo_url = COALESCE(?, repo_url) WHERE id = ? AND person = ?`,
     )
-      .bind(input.name ?? null, input.description ?? null, input.repoUrl ?? null, id)
+      .bind(input.name ?? null, input.description ?? null, input.repoUrl ?? null, id, PERSON)
       .run()
   }
   return (await getProject(env, id))!
 }
 
-export async function updateProjectSettings(
-  env: Env,
-  id: string,
-  patch: { name?: string; description?: string | null; repoUrl?: string | null; interrupt?: boolean; stage?: ProjectStage; guidelines?: string | null; icon?: string | null; accent?: string | null },
-) {
+export type ProjectPatch = {
+  name?: string
+  description?: string | null
+  repoUrl?: string | null
+  interrupt?: boolean
+  stage?: ProjectStage
+  guidelines?: string | null
+  icon?: string | null
+  accent?: string | null
+  allowMerge?: boolean
+  allowDeploy?: boolean
+  allowProdData?: boolean
+  allowSpend?: boolean
+  spendCapUsd?: number | null
+  muted?: boolean
+  inCalls?: boolean
+  defaultWaitDays?: number | null
+  archived?: boolean
+}
+
+/**
+ * App only (the signed-in session): saves Project settings. Saving stage or guidelines marks them as Miguel's,
+ * so `set_project` stops changing them. Never call this from MCP.
+ */
+export async function updateProjectSettings(env: Env, id: string, patch: ProjectPatch) {
   const p = await getProject(env, id)
   if (!p) return null
-  await env.DB.prepare(`UPDATE projects SET name = ?, description = ?, repo_url = ?, interrupt = ?, stage = ?, guidelines = ?, icon = ?, accent = ? WHERE id = ?`)
+  const bit = (v: boolean | undefined, cur: boolean) => ((v ?? cur) ? 1 : 0)
+  const ownerSets = patch.stage !== undefined || patch.guidelines !== undefined
+  await env.DB.prepare(
+    `UPDATE projects SET name = ?, description = ?, repo_url = ?, interrupt = ?, stage = ?, guidelines = ?, icon = ?, accent = ?,
+       allow_merge = ?, allow_deploy = ?, allow_prod_data = ?, allow_spend = ?, spend_cap_usd = ?, muted = ?, in_calls = ?, default_wait_days = ?, archived_at = ?,
+       settings_owner_at = ? WHERE id = ? AND person = ?`,
+  )
     .bind(
       patch.name ?? p.name,
       patch.description !== undefined ? patch.description : p.description,
@@ -184,10 +240,62 @@ export async function updateProjectSettings(
       patch.guidelines !== undefined ? patch.guidelines?.trim() || null : p.guidelines,
       patch.icon !== undefined ? asIcon(patch.icon) : p.icon,
       patch.accent !== undefined ? asAccent(patch.accent) : p.accent,
+      bit(patch.allowMerge, p.allowMerge),
+      bit(patch.allowDeploy, p.allowDeploy),
+      bit(patch.allowProdData, p.allowProdData),
+      bit(patch.allowSpend, p.allowSpend),
+      patch.spendCapUsd !== undefined ? patch.spendCapUsd : p.spendCapUsd,
+      bit(patch.muted, p.muted),
+      bit(patch.inCalls, p.inCalls),
+      patch.defaultWaitDays !== undefined ? patch.defaultWaitDays : p.defaultWaitDays,
+      patch.archived === undefined ? p.archivedAt : patch.archived ? (p.archivedAt ?? now()) : null,
+      ownerSets ? now() : p.settingsOwnerAt,
       id,
+      PERSON,
     )
     .run()
   return getProject(env, id)
+}
+
+export const OWNER_SETTINGS_REFUSAL = "Miguel has set this project's stage and guidelines in the app; ask with a card to change them."
+
+/**
+ * MCP: an agent proposes stage and guidelines for a project Miguel hasn't set them on yet.
+ * One guarded UPDATE, so a save in the app between read and write still wins. Never touches the
+ * "agents may" toggles or the owner flag. Returns "refused" once Miguel has set them in the app.
+ */
+export async function proposeProjectSettings(
+  env: Env,
+  id: string,
+  input: { stage?: ProjectStage; guidelines?: string | null },
+): Promise<"set" | "refused" | "not_found" | "nothing"> {
+  const sets: string[] = []
+  const binds: unknown[] = []
+  if (input.stage !== undefined) {
+    if (!(PROJECT_STAGES as readonly string[]).includes(input.stage)) throw new Error(`stage must be one of ${PROJECT_STAGES.join(", ")}.`)
+    sets.push("stage = ?")
+    binds.push(input.stage)
+  }
+  if (input.guidelines !== undefined) {
+    const g = input.guidelines?.trim() || null
+    if (g && g.length > GUIDELINES_MAX) throw new Error(`Guidelines can be at most ${GUIDELINES_MAX} characters (this is ${g.length}). Link a doc for the rest.`)
+    sets.push("guidelines = ?")
+    binds.push(g)
+  }
+  if (!sets.length) return "nothing"
+  const r = await env.DB.prepare(`UPDATE projects SET ${sets.join(", ")} WHERE id = ? AND person = ? AND settings_owner_at IS NULL`)
+    .bind(...binds, id, PERSON)
+    .run()
+  if (r.meta.changes) return "set"
+  return (await getProject(env, id)) ? "refused" : "not_found"
+}
+
+/** Archiving hides a project's cards, but waiting ones would still default unseen. So refuse while any wait. */
+export async function archiveBlocker(env: Env, id: string): Promise<string | null> {
+  const p = await getProject(env, id)
+  if (!p || p.archivedAt) return null
+  if (p.waiting === 0) return null
+  return `Answer or withdraw its ${p.waiting} waiting card${p.waiting === 1 ? "" : "s"} first.`
 }
 
 export const GUIDELINES_MAX = 4000
@@ -214,6 +322,18 @@ export function parseProjectPatch(body: unknown): { ok: true; patch: Parameters<
     if (b.stage !== "building" && b.stage !== "live") return { ok: false, error: "stage must be building or live." }
     patch.stage = b.stage
   }
+  for (const k of ["allowMerge", "allowDeploy", "allowProdData", "allowSpend", "muted", "inCalls", "archived"] as const) if (b[k] !== undefined) {
+    if (typeof b[k] !== "boolean") return { ok: false, error: `${k} must be true or false.` }
+    patch[k] = b[k]
+  }
+  if (b.spendCapUsd !== undefined) {
+    if (b.spendCapUsd !== null && (typeof b.spendCapUsd !== "number" || !(b.spendCapUsd >= 0) || b.spendCapUsd > 1_000_000)) return { ok: false, error: "spendCapUsd must be a number of dollars, or null." }
+    patch.spendCapUsd = b.spendCapUsd
+  }
+  if (b.defaultWaitDays !== undefined) {
+    if (b.defaultWaitDays !== null && (typeof b.defaultWaitDays !== "number" || !(b.defaultWaitDays >= 0.01) || b.defaultWaitDays > 60)) return { ok: false, error: "defaultWaitDays must be between 0.01 and 60, or null." }
+    patch.defaultWaitDays = b.defaultWaitDays
+  }
   return { ok: true, patch }
 }
 
@@ -237,6 +357,10 @@ export type AskInput = {
   defaultInDays?: number
   replyTo?: ReplyTo
   links?: LinkInput[]
+  /** This card is a second round of an earlier card. */
+  follows?: number
+  /** This card came from these feedback items. */
+  fromFeedback?: number[]
   kind: Kind
   effort: Effort
   blocking?: boolean
@@ -246,17 +370,20 @@ export type AskInput = {
 }
 
 export type AskOutcome =
-  | { outcome: "created"; card: Card }
+  | { outcome: "created"; card: Card; relationErrors?: string[] }
   | { outcome: "merged"; card: Card }
   | { outcome: "declined_before"; card: Card }
   | { outcome: "answered_before"; card: Card }
+  | { outcome: "archived"; project: Project }
 
 export async function askCard(env: Env, input: AskInput): Promise<AskOutcome> {
   const settings = await getSettings(env)
   const project = await upsertProject(env, { project: input.project, name: input.projectName, repoUrl: input.repoUrl })
   const who = [input.askedBy?.agent, input.askedBy?.host, input.askedBy?.machine].filter(Boolean).join(" · ") || "agent"
+  if (project.archivedAt) return { outcome: "archived", project }
 
-  if (!input.force) {
+  // A second round is meant to look like the first one: don't fold it into the old card.
+  if (!input.force && !input.follows) {
     const { results } = await env.DB.prepare(
       `${CARD_SELECT} WHERE c.project_id = ? AND c.status IN ('waiting','needs_info','declined','answered','picked_up') AND c.created_at > ? ORDER BY c.created_at DESC LIMIT 300`,
     )
@@ -285,7 +412,7 @@ export async function askCard(env: Env, input: AskInput): Promise<AskOutcome> {
   }
 
   const t = now()
-  const days = input.defaultInDays ?? settings.defaultExpiryDays
+  const days = input.defaultInDays ?? project.defaultWaitDays ?? settings.defaultExpiryDays
   const choices = (input.choices ?? []).map((c) => c.trim()).filter(Boolean).slice(0, 6)
   const res = await env.DB.prepare(
     `INSERT INTO cards (person, project_id, type, ask, why, details, choices, recommended, default_action, default_at, reply_to, links, kind, effort, blocking, priority, asked_by, status, created_at, updated_at)
@@ -316,36 +443,97 @@ export async function askCard(env: Env, input: AskInput): Promise<AskOutcome> {
   const id = res.meta.last_row_id as number
   await addEvent(env, id, "agent", "asked", null, who)
   await touchProject(env, project.id)
-  return { outcome: "created", card: (await getCard(env, id))! }
+  const relationErrors: string[] = []
+  const tie = async (res: Promise<RelateResult>) => {
+    const r = await res
+    if (!r.ok) relationErrors.push(r.error)
+    return r
+  }
+  const self = { type: "card" as const, id }
+  if (input.follows !== undefined) {
+    const r = await tie(addRelation(env, self, { type: "card", id: input.follows }, "follows"))
+    if (r.ok) await addEvent(env, id, "agent", "linked", `Follows card #${input.follows}`, who)
+  }
+  for (const f of [...new Set(input.fromFeedback ?? [])]) {
+    const r = await tie(addRelation(env, self, { type: "feedback", id: f }, "from_feedback"))
+    if (r.ok) await addEvent(env, id, "agent", "linked", `From feedback item ${f}`, who)
+  }
+  return { outcome: "created", card: (await getCard(env, id))!, relationErrors: relationErrors.length ? relationErrors : undefined }
 }
 
 export async function updateCardByAgent(
   env: Env,
   id: number,
-  patch: { why?: string; details?: string; links?: LinkInput[]; defaultAction?: string; defaultInDays?: number; note?: string; blocking?: boolean; priority?: Priority },
+  patch: { ask?: string; why?: string; details?: string; links?: LinkInput[]; defaultAction?: string; defaultInDays?: number; note?: string; blocking?: boolean; priority?: Priority },
   agent: string,
 ) {
   const card = await getCard(env, id)
   if (!card) return null
-  // Priority orders Miguel's queue. A card that's no longer waiting isn't in it, so leave it alone.
-  if (card.status !== "waiting" && card.status !== "needs_info") patch = { ...patch, priority: undefined }
-  await env.DB.prepare(
-    `UPDATE cards SET why = ?, details = ?, links = ?, default_action = ?, default_at = ?, blocking = ?, priority = ?, updated_at = ? WHERE id = ?`,
+  // Priority orders Miguel's queue, and the ask, why and details are what he decides on. Once the card
+  // isn't waiting any more they stay as he saw them. The status check is in the SQL, so an answer that
+  // lands between our read and our write wins.
+  const OPEN = `status IN ('waiting', 'needs_info')`
+  const nextAsk = patch.ask?.trim() && patch.ask.trim() !== card.ask ? patch.ask.trim() : null
+  const text = patch.why !== undefined || patch.details !== undefined || nextAsk
+  const t = now()
+  const textStmt = env.DB.prepare(`UPDATE cards SET ask = ?, why = ?, details = ?, updated_at = ? WHERE id = ? AND ${OPEN}`).bind(
+    nextAsk ?? card.ask,
+    patch.why ?? card.why,
+    patch.details ?? card.details,
+    t,
+    id,
   )
-    .bind(
-      patch.why ?? card.why,
-      patch.details ?? card.details,
-      JSON.stringify(patch.links ? mergeLinks(card.links, normalizeLinks(patch.links)) : card.links),
-      patch.defaultAction ?? card.defaultAction,
-      patch.defaultInDays !== undefined ? now() + patch.defaultInDays * DAY : card.defaultAt,
-      (patch.blocking ?? card.blocking) ? 1 : 0,
-      patch.priority ?? card.priority,
-      now(),
-      id,
-    )
-    .run()
+  const restStmt = env.DB.prepare(
+    `UPDATE cards SET links = ?, default_action = ?, default_at = ?, blocking = ?, priority = CASE WHEN ${OPEN} THEN ? ELSE priority END, updated_at = ? WHERE id = ?`,
+  ).bind(
+    JSON.stringify(patch.links ? mergeLinks(card.links, normalizeLinks(patch.links)) : card.links),
+    patch.defaultAction ?? card.defaultAction,
+    patch.defaultInDays !== undefined ? t + patch.defaultInDays * DAY : card.defaultAt,
+    (patch.blocking ?? card.blocking) ? 1 : 0,
+    patch.priority ?? card.priority,
+    t,
+    id,
+  )
+  const res = await env.DB.batch(text ? [textStmt, restStmt] : [restStmt])
+  const textApplied = text ? res[0].meta.changes > 0 : false
+  if (nextAsk && textApplied) await addEvent(env, id, "agent", "retitled", `Ask changed from "${card.ask}" to "${nextAsk}"`, agent)
   await addEvent(env, id, "agent", patch.note ? "note" : "updated", patch.note ?? "Updated the card", agent)
   return getCard(env, id)
+}
+
+/**
+ * Ack several cards cheaply: one read for all of them, then one atomic batch per card (so a card is
+ * written whole or not at all), then one project touch per project. Keeps a batch within D1's
+ * per-request query limit. A throw on one card is reported for that card and doesn't stop the others.
+ */
+export async function ackCards(env: Env, items: { id: number; note: string }[], by: string) {
+  const ids = [...new Set(items.map((i) => i.id))]
+  const { results } = await env.DB.prepare(`SELECT id, project_id FROM cards WHERE id IN (${ids.map(() => "?").join(",")}) AND person = ?`).bind(...ids, PERSON).all<{ id: number; project_id: string }>()
+  const project = new Map(results.map((r) => [r.id, r.project_id]))
+  const out: { id: number; ok: boolean; error?: string }[] = []
+  const touched = new Set<string>()
+  for (const { id, note } of items) {
+    const pid = project.get(id)
+    if (!pid) {
+      out.push({ id, ok: false, error: "not found" })
+      continue
+    }
+    const t = now()
+    try {
+      await env.DB.batch([
+        env.DB.prepare(
+          `UPDATE cards SET status = CASE WHEN status IN ('answered','defaulted') THEN 'picked_up' ELSE status END, picked_up_at = ?, picked_up_by = ?, pickup_note = ?, delivered_at = COALESCE(delivered_at, ?), updated_at = ? WHERE id = ?`,
+        ).bind(t, by, note, t, t, id),
+        env.DB.prepare(`INSERT INTO card_events (card_id, at, actor, actor_name, type, body) VALUES (?, ?, 'agent', ?, 'picked_up', ?)`).bind(id, t, by || null, note),
+      ])
+      touched.add(pid)
+      out.push({ id, ok: true })
+    } catch (e) {
+      out.push({ id, ok: false, error: e instanceof Error ? e.message : String(e) })
+    }
+  }
+  if (touched.size) await env.DB.batch([...touched].map((pid) => env.DB.prepare(`UPDATE projects SET last_activity_at = ? WHERE id = ?`).bind(now(), pid)))
+  return { results: out, projects: [...touched] }
 }
 
 /** Add one link to a card in any status (e.g. the PR a decision led to) without rewriting the card. */
@@ -361,6 +549,13 @@ export async function addCardLink(env: Env, id: number, link: Link, agent: strin
 }
 
 // ---------- answering (from the app) ----------
+
+/** A replayed offline action must not reopen a card that was decided meanwhile (withdrawn, picked up, answered). */
+export async function replayConflict(env: Env, id: number): Promise<string | null> {
+  const card = await getCard(env, id)
+  if (!card || card.status === "waiting" || card.status === "needs_info") return null
+  return `That card is already ${card.status.replace("_", " ")}, so your offline change wasn't sent.`
+}
 
 export async function answerCard(env: Env, id: number, answer: Answer) {
   const card = await getCard(env, id)
@@ -602,12 +797,20 @@ export type CardFilter = {
   projectId?: string
   kind?: string[]
   effort?: string[]
+  /** Only these card types. */
+  type?: string[]
+  /** Leave these card types out (Focus, pushes and digests leave tasks out). */
+  excludeType?: string[]
   blocking?: boolean
   priority?: string[]
   q?: string
   includeDeferred?: boolean
   limit?: number
   order?: "focus" | "recent" | "random"
+  /** Leave out cards of muted projects (pushes and digests). */
+  excludeMuted?: boolean
+  /** Only projects that take part in voice calls. */
+  callsOnly?: boolean
 }
 
 export async function listCards(env: Env, f: CardFilter) {
@@ -620,7 +823,11 @@ export async function listCards(env: Env, f: CardFilter) {
   if (f.projectId) {
     where.push(`c.project_id = ?`)
     binds.push(f.projectId)
+  } else {
+    where.push(`p.archived_at IS NULL`)
   }
+  if (f.excludeMuted) where.push(`p.muted = 0`)
+  if (f.callsOnly) where.push(`p.in_calls = 1`)
   if (f.kind?.length) {
     where.push(`c.kind IN (${f.kind.map(() => "?").join(",")})`)
     binds.push(...f.kind)
@@ -628,6 +835,14 @@ export async function listCards(env: Env, f: CardFilter) {
   if (f.effort?.length) {
     where.push(`c.effort IN (${f.effort.map(() => "?").join(",")})`)
     binds.push(...f.effort)
+  }
+  if (f.type?.length) {
+    where.push(`c.type IN (${f.type.map(() => "?").join(",")})`)
+    binds.push(...f.type)
+  }
+  if (f.excludeType?.length) {
+    where.push(`c.type NOT IN (${f.excludeType.map(() => "?").join(",")})`)
+    binds.push(...f.excludeType)
   }
   if (f.blocking) where.push(`c.blocking = 1`)
   if (f.priority?.length) {
@@ -657,33 +872,61 @@ export async function listCards(env: Env, f: CardFilter) {
 
 export async function homeSummary(env: Env): Promise<HomeSummary> {
   const t = now()
-  const waiting = await listCards(env, { status: ["waiting"], limit: 500 })
-  const answeredRow = await env.DB.prepare(`SELECT COUNT(*) AS n FROM cards WHERE person = ? AND status = 'answered'`)
-    .bind(PERSON)
-    .first<{ n: number }>()
-  const projects = await listProjects(env)
-  const kinds = new Map<Kind, number>()
-  for (const c of waiting) kinds.set(c.kind, (kinds.get(c.kind) ?? 0) + 1)
-  const fb = await env.DB.prepare(
-    `SELECT
+  // Independent reads run together: one round trip of waiting instead of five.
+  const [waitingRows, answeredRow, projects, fb, recent, projectRows, taskRow] = await Promise.all([
+    // Counts only: no need to load and map up to 500 whole cards.
+    env.DB.prepare(
+      `SELECT c.kind AS kind, COUNT(*) AS n, SUM(c.effort = 'tap') AS quick, SUM(c.blocking = 1) AS blocking
+       FROM cards c WHERE c.person = ? AND c.status = 'waiting' AND c.type != 'task' AND (c.deferred_until IS NULL OR c.deferred_until <= ?)
+       GROUP BY c.kind`,
+    )
+      .bind(PERSON, t)
+      .all<{ kind: string; n: number; quick: number; blocking: number }>(),
+    env.DB.prepare(`SELECT COUNT(*) AS n FROM cards WHERE person = ? AND status = 'answered'`).bind(PERSON).first<{ n: number }>(),
+    listProjects(env),
+    env.DB.prepare(
+      `SELECT
       (SELECT COUNT(*) FROM feedback_items i JOIN feedback_threads t ON t.id = i.thread_id WHERE t.person = ? AND i.author = 'agent' AND i.seen_by_me_at IS NULL) +
       (SELECT COUNT(*) FROM feedback_comments m JOIN feedback_items i ON i.id = m.item_id JOIN feedback_threads t ON t.id = i.thread_id WHERE t.person = ? AND m.author = 'agent' AND m.seen_by_me_at IS NULL) AS n`,
-  )
-    .bind(PERSON, PERSON)
-    .first<{ n: number }>()
-  const recent = await env.DB.prepare(
-    `${CARD_SELECT} WHERE c.person = ? AND c.status = 'picked_up' AND c.picked_up_at > ? ORDER BY c.picked_up_at DESC LIMIT 5`,
-  )
-    .bind(PERSON, t - 3 * DAY)
-    .all()
+    )
+      .bind(PERSON, PERSON)
+      .first<{ n: number }>(),
+    env.DB.prepare(`${CARD_SELECT} WHERE c.person = ? AND c.status = 'picked_up' AND c.picked_up_at > ? ORDER BY c.picked_up_at DESC LIMIT 5`)
+      .bind(PERSON, t - 3 * DAY)
+      .all(),
+    // Tasks wait on their own list, so the project doors count decisions only.
+    env.DB.prepare(`SELECT c.project_id AS id, COUNT(*) AS n FROM cards c WHERE c.person = ? AND c.status = 'waiting' AND c.type != 'task' GROUP BY c.project_id`)
+      .bind(PERSON)
+      .all<{ id: string; n: number }>(),
+    env.DB.prepare(
+      `SELECT COUNT(*) AS n, COALESCE(SUM(c.blocking = 1), 0) AS blocking FROM cards c JOIN projects p ON p.id = c.project_id
+       WHERE c.person = ? AND c.status = 'waiting' AND c.type = 'task' AND p.archived_at IS NULL AND (c.deferred_until IS NULL OR c.deferred_until <= ?)`,
+    )
+      .bind(PERSON, t)
+      .first<{ n: number; blocking: number }>(),
+  ])
+  const decisionsByProject = new Map(projectRows.results.map((r) => [r.id, r.n]))
+  const kinds = new Map<Kind, number>()
+  let waiting = 0
+  let quick = 0
+  let blocking = 0
+  for (const r of waitingRows.results) {
+    kinds.set(r.kind as Kind, r.n)
+    waiting += r.n
+    quick += r.quick ?? 0
+    blocking += r.blocking ?? 0
+  }
   return {
-    waiting: waiting.length,
-    quick: waiting.filter((c) => c.effort === "tap").length,
-    blocking: waiting.filter((c) => c.blocking).length,
+    waiting,
+    quick,
+    blocking: blocking + (taskRow?.blocking ?? 0),
+    blockingTasks: taskRow?.blocking ?? 0,
     answeredNotPickedUp: answeredRow?.n ?? 0,
+    tasks: taskRow?.n ?? 0,
     projects: projects
-      .filter((p) => p.waiting > 0)
-      .map((p) => ({ id: p.id, name: p.name, waiting: p.waiting, lastActivityAt: p.lastActivityAt })),
+      .map((p) => ({ id: p.id, name: p.name, waiting: decisionsByProject.get(p.id) ?? 0, lastActivityAt: p.lastActivityAt, muted: p.muted }))
+      .filter((p) => p.waiting > 0 && !p.muted)
+      .map(({ muted: _muted, ...p }) => p),
     kinds: [...kinds.entries()].map(([kind, n]) => ({ kind, waiting: n })).sort((a, b) => b.waiting - a.waiting),
     feedbackUnseenByMe: fb?.n ?? 0,
     recentlyPickedUp: recent.results.map((r) => ({

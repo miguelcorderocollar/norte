@@ -1,9 +1,9 @@
 import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { describe, expect, it, vi } from "vitest"
-import { upsertProject } from "./cards"
+import { ensureGeneralThread, upsertProject } from "./cards"
 import type { Env } from "./env"
-import { addItem, createThread, getThread, listThreads } from "./feedback"
+import { addItem, createThread, getThread, listThreads, updateThread } from "./feedback"
 import { addQuickItem, inboxThreadId, itemPlacement, moveItem, parseRoute, ROUTE_MODEL, routePrompt, routeQuickItem } from "./routing"
 import { search } from "./search"
 import { fakeD1 } from "./test/fake-d1"
@@ -52,21 +52,22 @@ describe("quick feedback routing (#32)", () => {
     expect((await addQuickItem(env, "another")).threadId).toBe(threadId)
   })
 
-  it("a clear case lands in the project's latest open thread (AC1)", async () => {
+  it("a clear case lands in the project's General thread when no topic thread fits (AC1)", async () => {
     const { env } = setup()
     const w = await world(env)
     const { itemId } = await addQuickItem(env, "In Norte the answer screen is slow")
     const f = model('{"project":"norte","thread":null,"confidence":0.95}', "Answer screen is slow")
     await routeQuickItem(env, itemId, f)
     const p = await where(env, itemId)
-    expect(p).toMatchObject({ inbox: false, pending: false, projectId: "norte", threadId: w.latest })
+    expect(p).toMatchObject({ inbox: false, pending: false, projectId: "norte", threadTitle: "General" })
+    expect(p.threadId).not.toBe(w.latest)
     const calls = (f as unknown as { mock: { calls: [string, RequestInit][] } }).mock.calls
     const body = JSON.parse(calls[0][1].body as string)
     expect(body.model).toBe(ROUTE_MODEL)
     // The model sees each project's description and its open threads.
     expect(body.messages[1].content).toContain("Amateur tournaments")
     expect(body.messages[1].content).toContain('"Week two"')
-    const item = (await getThread(env, w.latest))!.items.at(-1)!
+    const item = (await getThread(env, p.threadId))!.items.at(-1)!
     expect(item.filing).toBe(false)
     expect(item.title).toBe("Answer screen is slow")
   })
@@ -79,13 +80,14 @@ describe("quick feedback routing (#32)", () => {
     expect((await where(env, itemId)).threadId).toBe(w.old)
   })
 
-  it("starts a thread only when the project has none, titled from the note", async () => {
+  it("a note for a project with no matching thread lands in its General thread (#94)", async () => {
     const { env } = setup()
     await world(env)
     const { itemId } = await addQuickItem(env, "Brackets should show byes")
     await routeQuickItem(env, itemId, model('{"project":"cancha","thread":null,"confidence":0.9}', "Show byes in brackets"))
     const p = await where(env, itemId)
-    expect(p).toMatchObject({ projectId: "cancha", inbox: false, threadTitle: "Show byes in brackets" })
+    expect(p).toMatchObject({ projectId: "cancha", inbox: false, threadTitle: "General" })
+    expect((await getThread(env, p.threadId))!.thread).toMatchObject({ isGeneral: true, projectId: "cancha" })
     // Not a second thread the next time.
     const again = await addQuickItem(env, "Brackets need seeds")
     await routeQuickItem(env, again.itemId, model('{"project":"cancha","thread":null,"confidence":0.9}'))
@@ -127,7 +129,7 @@ describe("quick feedback routing (#32)", () => {
     expect((await getThread(env, threadId))!.items[0].filing).toBe(false)
   })
 
-  it("Move: to a thread, or to a project's latest thread, and search follows (AC2)", async () => {
+  it("Move: to a thread, or to a project's General thread, and search follows (AC2)", async () => {
     const { env } = setup()
     const w = await world(env)
     const { itemId, threadId } = await addQuickItem(env, "Zebrafish idea for brackets")
@@ -140,8 +142,9 @@ describe("quick feedback routing (#32)", () => {
     const hits = await search(env, { q: "zebrafish" })
     expect(hits.feedback.some((h) => h.threadId === w.old)).toBe(true)
 
-    // "Latest" is the most recently active open thread: the one the note was just moved into.
-    expect(await moveItem(env, itemId, { projectId: "norte" })).toBe(w.old)
+    // A project alone means its General thread.
+    const general = (await listThreads(env, { projectId: "norte" })).find((t) => t.isGeneral)!.id
+    expect(await moveItem(env, itemId, { projectId: "norte" })).toBe(general)
     expect(await moveItem(env, itemId, { threadId: 99999 })).toBeNull()
     expect(await moveItem(env, 99999, { threadId: w.old })).toBeNull()
     // The router never overrides a manual move: once the note isn't pending, it leaves it alone.
@@ -178,7 +181,7 @@ describe("quick feedback routing (#32)", () => {
       expect(() => db.prepare(`INSERT INTO feedback_threads (person, title, is_inbox, created_at, updated_at) VALUES ('me', 'Inbox', 1, 1, 1)`).run()).toThrow()
     })
 
-    it("moving to an empty project twice makes one thread", async () => {
+    it("moving to a project twice uses its one General thread", async () => {
       const { env } = setup()
       await upsertProject(env, { project: "cancha", name: "Cancha" })
       const x = await addQuickItem(env, "one")
@@ -203,7 +206,7 @@ describe("quick feedback routing (#32)", () => {
       expect((await addQuickItem(env, "Retry me", "req-2")).created).toBe(true)
     })
 
-    it("a router move refused by the manual-move guard leaves no empty thread", async () => {
+    it("a router move refused by the manual-move guard leaves the other project alone", async () => {
       const { env } = setup()
       await upsertProject(env, { project: "cancha", name: "Cancha" })
       const { itemId } = await addQuickItem(env, "Brackets need seeds")
@@ -211,7 +214,51 @@ describe("quick feedback routing (#32)", () => {
       expect(manual).toBeTruthy()
       await upsertProject(env, { project: "norte", name: "Norte" })
       expect(await moveItem(env, itemId, { projectId: "norte" }, fetch, { onlyIfPending: true })).toBeNull()
-      expect((await listThreads(env, { projectId: "norte" })).length).toBe(0)
+      expect((await listThreads(env, { projectId: "norte" })).every((t) => t.itemCount === 0)).toBe(true)
+    })
+  })
+
+  describe("General thread per project (#94)", () => {
+    it("a new project gets exactly one General thread, listed first", async () => {
+      const { env } = setup()
+      await upsertProject(env, { project: "cancha", name: "Cancha" })
+      await upsertProject(env, { project: "cancha", name: "Cancha" }) // again: still one
+      await createThread(env, { title: "Sprint", project: "cancha" })
+      const ts = await listThreads(env, { projectId: "cancha" })
+      expect(ts.filter((t) => t.isGeneral)).toHaveLength(1)
+      expect(ts[0]).toMatchObject({ title: "General", isGeneral: true })
+    })
+
+    it("General can't be closed, and a closed one is reopened when a note needs it", async () => {
+      const { env, db } = setup()
+      await upsertProject(env, { project: "cancha", name: "Cancha" })
+      const g = (await listThreads(env, { projectId: "cancha" })).find((t) => t.isGeneral)!
+      expect((await updateThread(env, g.id, { status: "closed" }))!.thread.status).toBe("open")
+      db.exec(`UPDATE feedback_threads SET status = 'closed' WHERE id = ${g.id}`)
+      expect(await ensureGeneralThread(env, "cancha")).toBe(g.id)
+      expect((await getThread(env, g.id))!.thread.status).toBe("open")
+    })
+
+    it("the migration backfills a General thread for each existing project", () => {
+      const { db } = fakeD1()
+      const files = readdirSync("migrations").sort()
+      const upTo = files.findIndex((f) => f.startsWith("0020_"))
+      for (const f of files.slice(0, upTo)) db.exec(readFileSync(join("migrations", f), "utf8"))
+      db.exec(`INSERT INTO projects (id, name, created_at, last_activity_at) VALUES ('a', 'A', 1, 1), ('b', 'B', 1, 1)`)
+      db.exec(readFileSync(join("migrations", files[upTo]), "utf8"))
+      const rows = db.prepare(`SELECT project_id FROM feedback_threads WHERE is_general = 1 ORDER BY project_id`).all() as { project_id: string }[]
+      expect(rows.map((r) => r.project_id)).toEqual(["a", "b"])
+    })
+
+    it("the model is only offered topic threads, not General", async () => {
+      const { env } = setup()
+      await world(env)
+      const f = model('{"project":"norte","thread":null,"confidence":0.9}')
+      const { itemId } = await addQuickItem(env, "x")
+      await routeQuickItem(env, itemId, f)
+      const prompt = JSON.parse(((f as unknown as ReturnType<typeof vi.fn>).mock.calls[0][1] as RequestInit).body as string).messages[1].content as string
+      expect(prompt).toContain("Week two")
+      expect(prompt).not.toContain('"General"')
     })
   })
 })

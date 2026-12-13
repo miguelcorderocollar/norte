@@ -26,10 +26,11 @@ Miguel answered by voice note. What was decided:
 - **Snooze is one tap** on every waiting card: Tomorrow (9:00 local), Next week (Monday 9:00), or Pick a time. It's optimistic, and the app moves on to the next card.
 - **`task` is a fourth card type**: a to-do only Miguel can do. He taps Done, or Can't do (with an optional note), or snoozes it. Agents read the outcome in `check` like any answer. Kind `only_you` is still the area; `task` is the shape.
 - The type shows as a small label on rows (not for plain questions) and on the card.
+- **Tasks sit apart from decisions (#108).** Focus, the waiting count, project doors, calls and pushes cover questions, offers and approvals only. Tasks get a "Tasks · N" row on Home and a Tasks tab in Cards, each row with Done, Can't do and Snooze. The digest adds one line ("3 tasks for you."). The MCP is unchanged.
 
 ## Status: v0 built, running locally (2026-12-13)
 
-Every area works on your laptop: Home (doors), one-card focus, Browse (search, project, kind, effort, status), card detail with history, Projects (per-project stage, guidelines and interrupt), Feedback threads, Settings (notifications, push, voice, agent keys, theme). The MCP server has 18 tools. Search is in the header on every screen (also `/` or Ctrl/Cmd+K) and each feedback page has a filter box. The agent skill and an install script are in the repo. How to run it: [RUNNING.md](RUNNING.md).
+Every area works on your laptop: Home (doors), one-card focus, Cards (was Browse; search, project, kind, effort, status), card detail with history, Projects (per-project stage, guidelines and interrupt), Notes (was Feedback; threads, with a General thread per project that quick notes land in), Settings (notifications, push, voice, agent keys, theme). The MCP server has 18 tools. Search is in the header on every screen (also `/` or Ctrl/Cmd+K) and each feedback page has a filter box. The agent skill and an install script are in the repo. How to run it: [RUNNING.md](RUNNING.md).
 
 Checked: typecheck and production build pass. All pages render at phone width in light and dark with no console errors. Tested end to end:
 - answering in the app;

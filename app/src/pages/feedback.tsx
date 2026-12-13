@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from "react"
+import { Markdown } from "@/components/markdown"
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Link, useLocation, useNavigate, useParams } from "react-router"
-import { Add01Icon, ArrowDown01Icon, ArrowLeft01Icon, ArrowRight01Icon, ArrowUp01Icon, BubbleChatIcon, InboxIcon, Search01Icon, ViewIcon } from "@hugeicons/core-free-icons"
-import { FEEDBACK_STATUSES, FEEDBACK_STATUS_LABEL, type FeedbackItem, type FeedbackStatus, type SearchHit } from "@shared/model"
+import { Add01Icon, ArrowDown01Icon, ArrowLeft01Icon, ArrowRight01Icon, ArrowUp01Icon, BubbleChatIcon, InboxIcon, Note01Icon as NoteIcon, Search01Icon, ViewIcon } from "@hugeicons/core-free-icons"
+import { FEEDBACK_STATUSES, FEEDBACK_STATUS_LABEL, type FeedbackItem, type FeedbackStatus, type FeedbackThread, type SearchHit } from "@shared/model"
 import { PageHeader } from "@/components/app-shell"
 import { Icon } from "@/components/icons"
 import { Marked } from "@/components/search"
@@ -13,7 +14,9 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group"
+import { NoteTagChip, TagFilter, type TagFilterValue } from "@/components/note-tag"
 import { LinkChips } from "@/components/link-chips"
+import { RelationChips } from "@/components/relation-chips"
 import { STATUS_STYLE, StatusBadge } from "@/components/status-badge"
 import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@/components/ui/item"
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -24,8 +27,22 @@ import { Textarea } from "@/components/ui/textarea"
 import { useFeedbackActions, useProjects, useSearch, useThread, useThreads } from "@/lib/api"
 import { openMove } from "@/lib/quick-feedback"
 import { ago } from "@/lib/time"
+import { sent } from "@/lib/sounds"
 import { useDebounced } from "@/lib/use-debounced"
 import { cn } from "@/lib/utils"
+
+/** Threads by project, newest activity first; inside a project, General comes first. Notes that aren't filed yet sit on top. */
+function groupThreads(threads: FeedbackThread[]) {
+  const groups = new Map<string, { key: string; name: string | null; threads: FeedbackThread[] }>()
+  const sorted = [...threads].sort((x, y) => Number(y.isInbox) - Number(x.isInbox))
+  for (const t of sorted) {
+    const key = t.projectId ?? "_none"
+    if (!groups.has(key)) groups.set(key, { key, name: t.projectName, threads: [] })
+    groups.get(key)!.threads.push(t)
+  }
+  for (const g of groups.values()) g.threads.sort((x, y) => Number(y.isGeneral) - Number(x.isGeneral))
+  return [...groups.values()]
+}
 
 function FilterBox({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder: string }) {
   return (
@@ -38,7 +55,7 @@ function FilterBox({ value, onChange, placeholder }: { value: string; onChange: 
   )
 }
 
-export function FeedbackPage() {
+export function NotesPage() {
   const { data, isLoading } = useThreads()
   const [show, setShow] = useState<"open" | "closed">("open")
   const [filter, setFilter] = useState("")
@@ -57,7 +74,7 @@ export function FeedbackPage() {
 
   return (
     <div className="flex flex-col gap-5">
-      <PageHeader title="Feedback" description="Long-running notes for agents. They check, mark what they've seen and say what they addressed." action={<NewThread />} />
+      <PageHeader title="Notes" action={<NewThread />} />
       <div className="flex flex-wrap items-center gap-3">
         <div className="min-w-48 flex-1">
           <FilterBox value={filter} onChange={setFilter} placeholder="Filter threads and notes" />
@@ -74,40 +91,44 @@ export function FeedbackPage() {
       {isLoading ? (
         <Skeleton className="h-20 w-full rounded-2xl" />
       ) : threads.length ? (
-        <div className="flex flex-col gap-2">
-          {threads.map((t) => (
-            <Item key={t.id} variant="outline" className="rounded-2xl bg-card" render={<Link to={`/feedback/${t.id}`} />}>
-              <ItemMedia variant="icon">
-                <Icon icon={t.isInbox ? InboxIcon : BubbleChatIcon} />
-              </ItemMedia>
-              <ItemContent>
-                <ItemTitle>
-                  {t.title}
-                  {t.isInbox && t.itemCount > 0 && <Badge variant="outline">Needs a home</Badge>}
-                  {t.unseenByMe > 0 && <Badge>New replies</Badge>}
-                </ItemTitle>
-                <ItemDescription>
-                  {[
-                    t.projectName,
-                    `${t.itemCount} ${t.itemCount === 1 ? "item" : "items"}`,
-                    t.itemCount > 0 ? `${t.doneCount} done` : "",
-                    t.inProgressCount > 0 ? `${t.inProgressCount} in progress` : "",
-                    t.unseenByAgent > 0 ? "agents haven't read your latest" : "agents are up to date",
-                    ago(t.updatedAt),
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </ItemDescription>
-                {inside.get(t.id) && (
-                  <ItemDescription className="line-clamp-2">
-                    <Marked text={inside.get(t.id)!.snippet} />
-                  </ItemDescription>
-                )}
-              </ItemContent>
-              <ItemActions>
-                <Icon icon={ArrowRight01Icon} size={16} className="text-muted-foreground" />
-              </ItemActions>
-            </Item>
+        <div className="flex flex-col gap-5">
+          {groupThreads(threads).map((g) => (
+            <section key={g.key} className="flex flex-col gap-2" aria-label={g.name ?? "Not filed"}>
+              <h2 className="px-1 text-xs font-medium text-muted-foreground">{g.name ?? "Not filed"}</h2>
+              {g.threads.map((t) => (
+                <Item key={t.id} variant="outline" className="rounded-2xl bg-card" render={<Link to={`/notes/${t.id}`} />}>
+                  <ItemMedia variant="icon">
+                    <Icon icon={t.isInbox ? InboxIcon : t.isGeneral ? NoteIcon : BubbleChatIcon} />
+                  </ItemMedia>
+                  <ItemContent>
+                    <ItemTitle>
+                      {t.title}
+                      {t.isInbox && t.itemCount > 0 && <Badge variant="outline">Needs a home</Badge>}
+                      {t.unseenByMe > 0 && <Badge>New replies</Badge>}
+                    </ItemTitle>
+                    <ItemDescription>
+                      {[
+                        `${t.itemCount} ${t.itemCount === 1 ? "item" : "items"}`,
+                        t.itemCount > 0 ? `${t.doneCount} done` : "",
+                        t.inProgressCount > 0 ? `${t.inProgressCount} in progress` : "",
+                        t.unseenByAgent > 0 ? "agents haven't read your latest" : "agents are up to date",
+                        ago(t.updatedAt),
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </ItemDescription>
+                    {inside.get(t.id) && (
+                      <ItemDescription className="line-clamp-2">
+                        <Marked text={inside.get(t.id)!.snippet} />
+                      </ItemDescription>
+                    )}
+                  </ItemContent>
+                  <ItemActions>
+                    <Icon icon={ArrowRight01Icon} size={16} className="text-muted-foreground" />
+                  </ItemActions>
+                </Item>
+              ))}
+            </section>
           ))}
         </div>
       ) : (
@@ -145,7 +166,7 @@ function NewThread() {
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>New feedback thread</DialogTitle>
+          <DialogTitle>New thread</DialogTitle>
           <DialogDescription>Add notes to it whenever something comes up. Agents pick them up when they check.</DialogDescription>
         </DialogHeader>
         <FieldGroup>
@@ -187,7 +208,7 @@ function NewThread() {
                   project: project || undefined,
                 },
                 {
-                  onSuccess: (res) => location.pathname === "/feedback" && navigate(`/feedback/${res.thread.id}`),
+                  onSuccess: (res) => location.pathname === "/notes" && navigate(`/notes/${res.thread.id}`),
                 }
               )
               setOpen(false)
@@ -211,6 +232,12 @@ export function ThreadPage() {
   const actions = useFeedbackActions()
   const [filter, setFilter] = useState<Filter>("all")
   const [text, setText] = useState("")
+  const [tagFilter, setTagFilter] = useState<TagFilterValue>("all")
+  // Only one note's text is open in full at a time. A link to a note (from search) opens it.
+  const [expandedId, setExpandedId] = useState<number | null>(() => {
+    const m = /^#i(\d+)$/.exec(window.location.hash)
+    return m ? Number(m[1]) : null
+  })
 
   // What was new for me when I opened the thread stays highlighted for this visit,
   // even though we mark it seen straight away.
@@ -244,8 +271,9 @@ export function ThreadPage() {
 
   const items = useMemo(() => {
     const all = (data?.items ?? []).filter((i) => !text.trim() || matchesAll(`${i.title} ${i.body} ${i.comments.map((c) => c.body).join(" ")}`, text))
-    return filter === "all" ? all : all.filter((i) => i.status === filter)
-  }, [data, filter, text])
+    const byStatus = filter === "all" ? all : all.filter((i) => i.status === filter)
+    return tagFilter === "all" ? byStatus : byStatus.filter((i) => i.tag === tagFilter)
+  }, [data, filter, text, tagFilter])
 
   if (isLoading) return <Skeleton className="h-40 w-full rounded-3xl" />
   if (!data) return <p className="text-muted-foreground">Thread not found.</p>
@@ -258,15 +286,15 @@ export function ThreadPage() {
 
   return (
     <div className="flex flex-col gap-5">
-      <Button variant="ghost" size="sm" className="-ml-2 self-start" nativeButton={false} render={<Link to="/feedback" />}>
+      <Button variant="ghost" size="sm" className="-ml-2 self-start" nativeButton={false} render={<Link to="/notes" />}>
         <Icon icon={ArrowLeft01Icon} data-icon="inline-start" />
-        Feedback
+        Notes
       </Button>
       <PageHeader
         title={thread.title}
-        description={[thread.projectName, thread.description].filter(Boolean).join(" · ") || undefined}
+        description={thread.projectName || undefined}
         action={
-          thread.isInbox ? undefined : (
+          thread.isInbox || thread.isGeneral ? undefined : (
             <Button
               variant="outline"
               size="sm"
@@ -292,18 +320,29 @@ export function ThreadPage() {
         <VoiceInput
           placeholder="Add a note: something you noticed, liked, or want changed"
           submitLabel="Add"
-          onSubmit={(body, _via, voice) => actions.addItem.mutateAsync({ threadId: id, body, voice })}
+          onSubmit={(body, _via, voice) => {
+            sent("feedback", "Added")
+            return actions.addItem.mutateAsync({ threadId: id, body, voice })
+          }}
         />
       )}
 
       <div className="flex flex-col gap-3">
         <FilterBox value={text} onChange={setText} placeholder="Filter notes and comments" />
         <StatusFilter items={data.items} value={filter} onChange={setFilter} />
+        <TagFilter items={data.items} value={tagFilter} onChange={setTagFilter} />
       </div>
 
       <div className="flex flex-col gap-3">
         {[...items].reverse().map((item) => (
-          <FeedbackItemView key={item.id} item={item} inbox={thread.isInbox} isNew={(k) => newForMe.current?.has(k) ?? false} />
+          <FeedbackItemView
+            key={item.id}
+            item={item}
+            inbox={thread.isInbox}
+            isNew={(k) => newForMe.current?.has(k) ?? false}
+            expanded={expandedId === item.id}
+            onExpand={(open) => setExpandedId(open ? item.id : null)}
+          />
         ))}
         {!items.length && <p className="py-6 text-center text-sm text-muted-foreground">{text.trim() ? `Nothing matches “${text.trim()}”.` : "Nothing here."}</p>}
       </div>
@@ -329,7 +368,7 @@ function StatusFilter({ items, value, onChange }: { items: FeedbackItem[]; value
             aria-pressed={on}
             onClick={() => onChange(o.id)}
             className={cn(
-              "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-3 text-sm transition-colors focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none",
+              "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border px-3 text-sm transition-colors focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none",
               on ? "border-foreground bg-foreground text-background" : "bg-card text-muted-foreground hover:bg-muted",
             )}
           >
@@ -348,7 +387,7 @@ function SeenMark({ author, seenByAgentAt }: { author: "me" | "agent"; seenByAge
   return seenByAgentAt ? (
     <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
       <Icon icon={ViewIcon} size={12} />
-      Seen
+      Seen by agent
     </span>
   ) : (
     <Badge variant="outline" className="border-brand/40 text-brand">
@@ -411,7 +450,52 @@ function isOld(item: FeedbackItem) {
   return item.status === "seen" && Date.now() - item.createdAt > 3 * DAY
 }
 
-function FeedbackItemView({ item, inbox, isNew }: { item: FeedbackItem; inbox: boolean; isNew: (key: string) => boolean }) {
+/** The note's text, three lines with a soft fade and "More". Short notes show whole, with no control. */
+function ClampedBody({ children, expanded, onToggle, className }: { children: string; expanded: boolean; onToggle: (open: boolean) => void; className?: string }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [overflows, setOverflows] = useState(false)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const measure = () => setOverflows(el.scrollHeight > el.clientHeight + 1 || el.dataset.open === "true")
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [children])
+  const clamped = !expanded
+  return (
+    <div className="flex flex-col items-start gap-1">
+      <div
+        ref={ref}
+        data-open={expanded}
+        style={clamped ? { maxHeight: "calc(3 * 1.625em)" } : undefined}
+        className={cn("w-full text-[15px] leading-relaxed", clamped && "overflow-hidden", clamped && overflows && "[mask-image:linear-gradient(to_bottom,black_55%,transparent)]")}
+      >
+        <Markdown className={className}>{children}</Markdown>
+      </div>
+      {overflows && (
+        <button type="button" aria-expanded={expanded} onClick={() => onToggle(!expanded)} className="-ml-1 rounded-md px-1 py-0.5 text-sm font-medium text-brand outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          {expanded ? "Less" : "More"}
+        </button>
+      )}
+    </div>
+  )
+}
+
+function FeedbackItemView({
+  item,
+  inbox,
+  isNew,
+  expanded,
+  onExpand,
+}: {
+  item: FeedbackItem
+  inbox: boolean
+  isNew: (key: string) => boolean
+  expanded: boolean
+  onExpand: (open: boolean) => void
+}) {
   const actions = useFeedbackActions()
   const [replying, setReplying] = useState(false)
   // Old items start folded. Anything new for me, or not yet read by agents, stays open, as does anything you tap open.
@@ -433,6 +517,7 @@ function FeedbackItemView({ item, inbox, isNew }: { item: FeedbackItem; inbox: b
       <StatusBadge status={item.status} />
       <span className="font-medium text-foreground">{item.author === "me" ? "You" : (item.authorName ?? "An agent")}</span>
       <span>{ago(item.createdAt)}</span>
+      <NoteTagChip item={item} readOnly={folded} />
       {isNew(`i${item.id}`) && <Badge>New reply</Badge>}
       {item.filing && (
         <Badge variant="outline" className="animate-pulse border-brand/40 text-brand">
@@ -446,9 +531,12 @@ function FeedbackItemView({ item, inbox, isNew }: { item: FeedbackItem; inbox: b
           {n}
         </span>
       )}
+      <RelationChips relations={item.relations} className="contents" />
       <LinkChips links={item.links} className="contents" />
     </div>
   )
+  // The agent's latest note on a status change: one muted line, not a comment.
+  const statusNote = item.statusNote ? <p className="text-xs text-muted-foreground">{item.statusNote}</p> : null
 
   if (folded)
     return (
@@ -457,6 +545,7 @@ function FeedbackItemView({ item, inbox, isNew }: { item: FeedbackItem; inbox: b
           <span className="flex min-w-0 flex-1 flex-col gap-2">
             <span className={cn(TITLE_CLASS, "line-clamp-1", done && "text-muted-foreground")}>{item.title || item.body}</span>
             {details}
+            {statusNote}
           </span>
           <Icon icon={ArrowDown01Icon} size={16} className="mt-0.5 shrink-0 text-muted-foreground" />
         </button>
@@ -474,7 +563,12 @@ function FeedbackItemView({ item, inbox, isNew }: { item: FeedbackItem; inbox: b
         )}
       </div>
       {details}
-      {hasBody && <p className={cn("text-[15px] leading-relaxed whitespace-pre-wrap", done && "text-muted-foreground")}>{item.body}</p>}
+      {statusNote}
+      {hasBody && (
+        <ClampedBody expanded={expanded} onToggle={onExpand} className={cn(done && "text-muted-foreground")}>
+          {item.body}
+        </ClampedBody>
+      )}
       {item.comments.length > 0 && (
         <ol className="flex flex-col gap-2 border-l-2 pl-3">
           {item.comments.map((c) => {
@@ -488,7 +582,7 @@ function FeedbackItemView({ item, inbox, isNew }: { item: FeedbackItem; inbox: b
                   {fresh && <Badge>New</Badge>}
                   <SeenMark author={c.author} seenByAgentAt={c.seenByAgentAt} />
                 </span>
-                <span className="whitespace-pre-wrap">{c.body}</span>
+                <Markdown className="min-w-0">{c.body}</Markdown>
               </li>
             )
           })}
@@ -503,6 +597,7 @@ function FeedbackItemView({ item, inbox, isNew }: { item: FeedbackItem; inbox: b
           autoFocus
           onSubmit={(body, _via, voice) => {
             setReplying(false)
+            sent("note", "Sent")
             return actions.comment.mutateAsync({ itemId: item.id, body, voice })
           }}
         />

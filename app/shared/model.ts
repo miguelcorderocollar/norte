@@ -67,6 +67,31 @@ export const STATUS_LABEL: Record<CardStatus, string> = {
 
 export * from "./links"
 import type { Link } from "./links"
+
+export const RELATION_KINDS = ["follows", "from_feedback", "related"] as const
+export type RelationKind = (typeof RELATION_KINDS)[number]
+export type RelationRef = { type: "card" | "feedback"; id: number }
+/** One relation as seen from one side. `out`: this thing is the `from` side (it follows, or came from). */
+export type Relation = {
+  id: number
+  kind: RelationKind
+  direction: "out" | "in"
+  other: RelationRef & {
+    /** Card ask or feedback title. */
+    label: string
+    /** Card status, or feedback status. */
+    status: string
+    /** Feedback only: the thread to open. */
+    threadId?: number
+  }
+}
+
+/** What to call a relation, from the side that is looking. */
+export function relationLabel(r: Pick<Relation, "kind" | "direction" | "other">) {
+  if (r.kind === "follows") return r.direction === "out" ? "Follows" : "Next round"
+  if (r.kind === "from_feedback") return r.direction === "out" ? "From feedback" : "Led to"
+  return "Related"
+}
 export type ReplyTo = { branch?: string; thread?: string; session?: string; plan?: string }
 export type AskedBy = { host?: string; machine?: string; agent?: string }
 export type Answer = { choice?: string; text?: string; via: "tap" | "text" | "voice" | "call" }
@@ -91,6 +116,8 @@ export type Card = {
   defaultAt: number
   replyTo: ReplyTo
   links: Link[]
+  /** Cards and feedback this one is tied to. Filled when one card is read, empty in lists. */
+  relations: Relation[]
   kind: Kind
   effort: Effort
   blocking: boolean
@@ -139,6 +166,23 @@ export type Project = {
   accent: ProjectAccent | null
   /** Markdown, optional: how autonomous agents can be here, what is a card and what is not. */
   guidelines: string | null
+  /** When Miguel last saved stage or guidelines in the app. null: agents may still propose them (`set_project`). */
+  settingsOwnerAt: number | null
+  /** What agents may do without asking first. Off means: ask with a card. */
+  allowMerge: boolean
+  allowDeploy: boolean
+  allowProdData: boolean
+  allowSpend: boolean
+  /** Monthly cap in dollars when spending is allowed. null: none stated. */
+  spendCapUsd: number | null
+  /** Cards still arrive and count, but no pushes and the project is hidden from Home. */
+  muted: boolean
+  /** Whether voice calls include this project's cards. */
+  inCalls: boolean
+  /** Days before a card's default applies. null: the global default. */
+  defaultWaitDays: number | null
+  /** When it was archived. null: active. Archived projects are hidden and refuse new cards. */
+  archivedAt: number | null
   createdAt: number
   lastActivityAt: number
   waiting: number
@@ -167,6 +211,12 @@ export type FeedbackComment = {
   createdAt: number
 }
 
+/** What a note is: one tag at most. Jev picks it, Miguel can change or clear it. */
+export const NOTE_TAGS = ["bug", "idea", "ui", "task", "question"] as const
+export type NoteTag = (typeof NOTE_TAGS)[number]
+export const isNoteTag = (v: unknown): v is NoteTag => typeof v === "string" && (NOTE_TAGS as readonly string[]).includes(v)
+export const NOTE_TAG_LABEL: Record<NoteTag, string> = { bug: "Bug", idea: "Idea", ui: "UI", task: "Task", question: "Question" }
+
 export type FeedbackItem = {
   id: number
   threadId: number
@@ -176,6 +226,9 @@ export type FeedbackItem = {
   /** Short title: first words at once, then a model title; "manual" once Miguel edits it. */
   title: string
   titleSource: "fallback" | "auto" | "manual"
+  /** Null when untagged. "manual" always wins over "auto". */
+  tag: NoteTag | null
+  tagSource: "auto" | "manual" | null
   status: FeedbackStatus
   /** A quick note whose project is still being worked out ("Filing…"). */
   filing: boolean
@@ -185,6 +238,10 @@ export type FeedbackItem = {
   updatedAt: number
   comments: FeedbackComment[]
   links: Link[]
+  relations: Relation[]
+  /** The agent's latest note on a status change: one muted line, not a comment. */
+  statusNote: string | null
+  statusNoteAt: number | null
 }
 
 export type FeedbackThread = {
@@ -196,6 +253,8 @@ export type FeedbackThread = {
   status: "open" | "closed"
   /** The Inbox: where quick notes wait until they are filed, and stay if no project fits. */
   isInbox: boolean
+  /** The project's General thread: made with the project, where quick notes for it land. */
+  isGeneral: boolean
   createdAt: number
   updatedAt: number
   itemCount: number
@@ -229,7 +288,26 @@ export type Settings = {
   swipeGestures: boolean
   /** The one-time swipe hint has been shown. */
   swipeHintSeen: boolean
+  /** Short sounds when something is sent, answered or snoozed. */
+  sounds: boolean
+  /** Slide the cards, or cross-fade only. "system" follows the phone. */
+  motion: "system" | "reduced" | "full"
 }
+
+/**
+ * Transcription models Norte offers (OpenRouter ids). `perHour` is USD per hour of audio.
+ * Sources, checked 2026-12-13: openrouter.ai/openai/<model> (per-second prices x 3600) and
+ * Turbo is from billed usage (a 3.6 s note cost $0.0000402 on 2026-12-13): its listed price was lower than what OpenRouter charged.
+ * developers.openai.com/api/docs/pricing (gpt-4o-* estimated per-minute prices x 60).
+ */
+export const TRANSCRIPTION_MODELS = [
+  { id: "openai/whisper-large-v3-turbo", label: "Whisper Large v3 Turbo", note: "Fast. The default.", perHour: 0.04 },
+  { id: "openai/whisper-large-v3", label: "Whisper Large v3", note: "A little more accurate.", perHour: 0.0288 },
+  { id: "openai/gpt-4o-mini-transcribe", label: "GPT-4o mini Transcribe", note: "Better with accents and noise.", perHour: 0.18 },
+  { id: "openai/gpt-4o-transcribe", label: "GPT-4o Transcribe", note: "Most accurate.", perHour: 0.36 },
+] as const
+export const isTranscriptionModel = (id: unknown): boolean => TRANSCRIPTION_MODELS.some((m) => m.id === id)
+export const formatPerHour = (n: number) => `$${n >= 0.1 ? n.toFixed(2) : parseFloat(n.toFixed(4))}/hour`
 
 export const DEFAULT_SETTINGS: Settings = {
   timezone: "Europe/Madrid",
@@ -248,10 +326,17 @@ export const DEFAULT_SETTINGS: Settings = {
   autoAdvanceNoticeSeen: false,
   swipeGestures: true,
   swipeHintSeen: false,
+  sounds: true,
+  motion: "system",
 }
 
 export type HomeSummary = {
+  /** Decisions waiting (questions, offers, approvals). Tasks are counted apart. */
   waiting: number
+  /** Tasks waiting for Miguel, not snoozed. */
+  tasks: number
+  /** Of `blocking`, how many are tasks (they open in the Tasks tab, not Focus). */
+  blockingTasks: number
   quick: number
   blocking: number
   answeredNotPickedUp: number
@@ -311,3 +396,48 @@ export type SearchResults = {
   cards: SearchHit[]
   feedback: SearchHit[]
 }
+
+// ---------- MCP sign-in (OAuth) scopes (#85) ----------
+
+export const MCP_SCOPES = [
+  { id: "read", label: "Read cards", hint: "See your cards, answers, projects and search them." },
+  { id: "write", label: "Ask and act on cards", hint: "Ask you things, acknowledge answers, link work, and change or withdraw its own cards." },
+  { id: "feedback", label: "Feedback threads", hint: "Read your feedback threads, reply, and mark items seen or addressed." },
+] as const
+export type McpScope = (typeof MCP_SCOPES)[number]["id"]
+export const MCP_SCOPE_IDS = MCP_SCOPES.map((s) => s.id) as McpScope[]
+
+/** Which scope each MCP tool needs. A tool missing here refuses to register, so a new tool can't ship unprotected. */
+export const TOOL_SCOPE: Record<string, McpScope> = {
+  check: "read",
+  get_card: "read",
+  list_cards: "read",
+  search: "read",
+  decisions: "read",
+  projects: "read",
+  ask: "write",
+  ack: "write",
+  link: "write",
+  update_card: "write",
+  add_context: "write",
+  withdraw: "write",
+  set_project: "write",
+  feedback_threads: "feedback",
+  feedback_read: "feedback",
+  feedback_reply: "feedback",
+  feedback_status: "feedback",
+}
+
+/** One app connected with OAuth, as Settings shows it. */
+export type Connection = {
+  /** The OAuth client id: pass it to DELETE /api/connections/:id. */
+  id: string
+  name: string
+  uri: string | null
+  scopes: string[]
+  connectedAt: number
+  lastUsedAt: number | null
+}
+
+/** An app names itself, so what we show of it is cut short. */
+export const shortAppName = (name: string, max = 60) => (name.length > max ? `${name.slice(0, max - 1).trimEnd()}…` : name)
