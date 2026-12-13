@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Link, useLocation, useNavigate, useParams } from "react-router"
-import { Add01Icon, ArrowLeft01Icon, ArrowRight01Icon, BubbleChatIcon, InboxIcon, Search01Icon, ViewIcon } from "@hugeicons/core-free-icons"
+import { Add01Icon, ArrowDown01Icon, ArrowLeft01Icon, ArrowRight01Icon, ArrowUp01Icon, BubbleChatIcon, InboxIcon, Search01Icon, ViewIcon } from "@hugeicons/core-free-icons"
 import { FEEDBACK_STATUSES, FEEDBACK_STATUS_LABEL, type FeedbackItem, type FeedbackStatus, type SearchHit } from "@shared/model"
 import { PageHeader } from "@/components/app-shell"
 import { Icon } from "@/components/icons"
@@ -357,12 +357,15 @@ function SeenMark({ author, seenByAgentAt }: { author: "me" | "agent"; seenByAge
   )
 }
 
-/** The item's short title. Tap to change it; a title you type is kept. Hidden when the note is as short as its title. */
+const TITLE_CLASS = "text-base leading-snug font-semibold text-balance"
+
+/** The item's short title, the lead of every item. Tap to change it (open items); a title you type is kept. */
 function ItemHeading({ item }: { item: FeedbackItem }) {
   const actions = useFeedbackActions()
   const [editing, setEditing] = useState(false)
   const [value, setValue] = useState("")
-  if (item.id < 0 || item.title === item.body) return null
+  const title = item.title || item.body
+  if (item.id < 0) return <h3 className={TITLE_CLASS}>{title}</h3>
   const save = () => {
     setEditing(false)
     if (value.trim() && value.trim() !== item.title) actions.updateItem.mutate({ id: item.id, title: value.trim() })
@@ -384,49 +387,94 @@ function ItemHeading({ item }: { item: FeedbackItem }) {
       />
     )
   return (
-    <button
-      type="button"
-      onClick={() => {
-        setValue(item.title)
-        setEditing(true)
-      }}
-      className="-mx-1 rounded-md px-1 text-left text-base leading-snug font-semibold text-balance outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
-      aria-label={`Title: ${item.title}. Tap to edit`}
-    >
-      {item.title}
-    </button>
+    <h3 className="min-w-0 flex-1">
+      <button
+        type="button"
+        onClick={() => {
+          setValue(title)
+          setEditing(true)
+        }}
+        className={cn(TITLE_CLASS, "-mx-1 rounded-md px-1 text-left outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring")}
+        aria-label={`Title: ${title}. Tap to edit`}
+      >
+        {title}
+      </button>
+    </h3>
   )
+}
+
+const DAY = 86_400_000
+
+/** Closed items, and seen ones older than 3 days, fold to a title and a line of details. */
+function isOld(item: FeedbackItem) {
+  if (item.status === "addressed" || item.status === "wont_do") return true
+  return item.status === "seen" && Date.now() - item.createdAt > 3 * DAY
 }
 
 function FeedbackItemView({ item, inbox, isNew }: { item: FeedbackItem; inbox: boolean; isNew: (key: string) => boolean }) {
   const actions = useFeedbackActions()
   const [replying, setReplying] = useState(false)
+  // Old items start folded. Anything new for me, or not yet read by agents, stays open, as does anything you tap open.
+  const [opened, setOpened] = useState<boolean | null>(null)
   const done = item.status === "addressed" || item.status === "wont_do"
   const statusItems = FEEDBACK_STATUSES.map((s) => ({
     value: s,
     label: FEEDBACK_STATUS_LABEL[s],
   }))
   const highlight = isNew(`i${item.id}`) || (item.author === "me" && !item.seenByAgentAt)
+  const fresh = isNew(`i${item.id}`) || item.comments.some((c) => isNew(`c${c.id}`))
+  const { hash } = useLocation()
+  const folded = !(opened ?? (fresh || item.id < 0 || hash === `#i${item.id}` || item.comments.some((c) => hash === `#c${c.id}`) || !isOld(item)))
+  const hasBody = item.body.trim() !== item.title.trim()
+  const n = item.comments.length
+
+  const details = (
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs text-muted-foreground">
+      <StatusBadge status={item.status} />
+      <span className="font-medium text-foreground">{item.author === "me" ? "You" : (item.authorName ?? "An agent")}</span>
+      <span>{ago(item.createdAt)}</span>
+      {isNew(`i${item.id}`) && <Badge>New reply</Badge>}
+      {item.filing && (
+        <Badge variant="outline" className="animate-pulse border-brand/40 text-brand">
+          Filing…
+        </Badge>
+      )}
+      {!folded && <SeenMark author={item.author} seenByAgentAt={item.seenByAgentAt} />}
+      {n > 0 && (
+        <span className="inline-flex items-center gap-1">
+          <Icon icon={BubbleChatIcon} size={12} />
+          {n}
+        </span>
+      )}
+      <LinkChips links={item.links} className="contents" />
+    </div>
+  )
+
+  if (folded)
+    return (
+      <article id={`i${item.id}`} className={cn("scroll-mt-16 rounded-2xl border bg-card", done && "opacity-80")}>
+        <button type="button" onClick={() => setOpened(true)} aria-expanded={false} className="flex w-full items-start gap-2 rounded-2xl p-4 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <span className="flex min-w-0 flex-1 flex-col gap-2">
+            <span className={cn(TITLE_CLASS, "line-clamp-1", done && "text-muted-foreground")}>{item.title || item.body}</span>
+            {details}
+          </span>
+          <Icon icon={ArrowDown01Icon} size={16} className="mt-0.5 shrink-0 text-muted-foreground" />
+        </button>
+      </article>
+    )
 
   return (
     <article id={`i${item.id}`} className={cn("flex scroll-mt-16 flex-col gap-3 rounded-2xl border bg-card p-4", highlight && "border-brand/50 bg-brand-soft/40", done && "opacity-80")}>
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-        <span className="font-medium text-foreground">{item.author === "me" ? "You" : (item.authorName ?? "An agent")}</span>
-        <span>{ago(item.createdAt)}</span>
-        {isNew(`i${item.id}`) && <Badge>New reply</Badge>}
-        {item.filing && (
-          <Badge variant="outline" className="animate-pulse border-brand/40 text-brand">
-            Filing…
-          </Badge>
+      <div className="flex items-start gap-2">
+        <ItemHeading item={item} />
+        {isOld(item) && (
+          <Button variant="ghost" size="icon-sm" className="-mt-1 -mr-2 shrink-0" aria-label="Fold" onClick={() => setOpened(false)}>
+            <Icon icon={ArrowUp01Icon} size={16} />
+          </Button>
         )}
-        <SeenMark author={item.author} seenByAgentAt={item.seenByAgentAt} />
       </div>
-      <ItemHeading item={item} />
-      <p className={cn("text-[15px] leading-relaxed whitespace-pre-wrap", done && "text-muted-foreground")}>{item.body}</p>
-      <div className="flex flex-wrap items-center gap-1.5">
-        <StatusBadge status={item.status} className="h-7 px-2.5" />
-        <LinkChips links={item.links} className="contents" />
-      </div>
+      {details}
+      {hasBody && <p className={cn("text-[15px] leading-relaxed whitespace-pre-wrap", done && "text-muted-foreground")}>{item.body}</p>}
       {item.comments.length > 0 && (
         <ol className="flex flex-col gap-2 border-l-2 pl-3">
           {item.comments.map((c) => {
