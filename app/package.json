@@ -13,7 +13,8 @@
     "seed": "curl -s -X POST http://localhost:5173/api/dev/seed",
     "tick": "curl -s -X POST http://localhost:5173/api/dev/tick",
     "vapid": "node scripts/vapid.mjs",
-    "deploy": "npm run build && cf deploy"
+    "deploy": "npm run build && cf deploy",
+    "test": "vitest run"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
@@ -54,6 +55,7 @@
     "typescript": "~6.0.2",
     "typescript-eslint": "^8",
     "vite": "^8",
+    "vitest": "^5.1.2",
     "wrangler": "^4.173.1"
   }
 }

@@ -8,10 +8,10 @@ import type {
   Followup,
   HomeSummary,
   Kind,
-  Link,
   Project,
   ReplyTo,
 } from "@shared/model"
+import { linkLabel, mergeLinks, normalizeLinks, type Link, type LinkInput } from "@shared/links"
 import { PERSON, type Env } from "./env"
 import { getSettings } from "./settings"
 import { now, parseJson, similarity, slugify } from "./util"
@@ -36,7 +36,7 @@ export function rowToCard(r: Row): Card {
     defaultAction: r.default_action as string,
     defaultAt: r.default_at as number,
     replyTo: parseJson<ReplyTo>(r.reply_to, {}),
-    links: parseJson<Link[]>(r.links, []),
+    links: normalizeLinks(parseJson<unknown>(r.links, [])),
     kind: r.kind as Kind,
     effort: r.effort as Effort,
     blocking: !!r.blocking,
@@ -186,7 +186,7 @@ export type AskInput = {
   defaultAction: string
   defaultInDays?: number
   replyTo?: ReplyTo
-  links?: Link[]
+  links?: LinkInput[]
   kind: Kind
   effort: Effort
   blocking?: boolean
@@ -253,7 +253,7 @@ export async function askCard(env: Env, input: AskInput): Promise<AskOutcome> {
       input.defaultAction.trim(),
       t + Math.max(0.01, days) * DAY,
       JSON.stringify(input.replyTo ?? {}),
-      JSON.stringify(input.links ?? []),
+      JSON.stringify(normalizeLinks(input.links)),
       input.kind,
       input.effort,
       input.blocking ? 1 : 0,
@@ -271,7 +271,7 @@ export async function askCard(env: Env, input: AskInput): Promise<AskOutcome> {
 export async function updateCardByAgent(
   env: Env,
   id: number,
-  patch: { why?: string; details?: string; links?: Link[]; defaultAction?: string; defaultInDays?: number; note?: string; blocking?: boolean },
+  patch: { why?: string; details?: string; links?: LinkInput[]; defaultAction?: string; defaultInDays?: number; note?: string; blocking?: boolean },
   agent: string,
 ) {
   const card = await getCard(env, id)
@@ -282,7 +282,7 @@ export async function updateCardByAgent(
     .bind(
       patch.why ?? card.why,
       patch.details ?? card.details,
-      JSON.stringify(patch.links ? [...card.links, ...patch.links] : card.links),
+      JSON.stringify(patch.links ? mergeLinks(card.links, normalizeLinks(patch.links)) : card.links),
       patch.defaultAction ?? card.defaultAction,
       patch.defaultInDays !== undefined ? now() + patch.defaultInDays * DAY : card.defaultAt,
       (patch.blocking ?? card.blocking) ? 1 : 0,
@@ -291,6 +291,16 @@ export async function updateCardByAgent(
     )
     .run()
   await addEvent(env, id, "agent", patch.note ? "note" : "updated", patch.note ?? "Updated the card", agent)
+  return getCard(env, id)
+}
+
+/** Add one link to a card in any status (e.g. the PR a decision led to) without rewriting the card. */
+export async function addCardLink(env: Env, id: number, link: Link, agent: string) {
+  const card = await getCard(env, id)
+  if (!card) return null
+  const links = mergeLinks(card.links, [link])
+  await env.DB.prepare(`UPDATE cards SET links = ?, updated_at = ? WHERE id = ?`).bind(JSON.stringify(links), now(), id).run()
+  await addEvent(env, id, "agent", "linked", `Linked ${linkLabel(link)}${link.state ? ` (${link.state})` : ""}`, agent)
   return getCard(env, id)
 }
 

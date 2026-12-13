@@ -50,7 +50,8 @@ export const STATUS_LABEL: Record<CardStatus, string> = {
   withdrawn: "Withdrawn",
 }
 
-export type Link = { label: string; url: string }
+export * from "./links"
+import type { Link } from "./links"
 export type ReplyTo = { branch?: string; thread?: string; session?: string; plan?: string }
 export type AskedBy = { host?: string; machine?: string; agent?: string }
 export type Answer = { choice?: string; text?: string; via: "tap" | "text" | "voice" }
@@ -146,6 +147,7 @@ export type FeedbackItem = {
   createdAt: number
   updatedAt: number
   comments: FeedbackComment[]
+  links: Link[]
 }
 
 export type FeedbackThread = {
