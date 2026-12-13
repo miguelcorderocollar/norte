@@ -1,5 +1,5 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
-import { actorWarning } from "./choices"
+import { actorWarning, taskChoicesWarning } from "./choices"
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js"
 import { CfWorkerJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/cfworker"
 import { z } from "zod"
@@ -201,7 +201,7 @@ If Miguel already declined or answered something similar, you get that back inst
       annotations: { readOnlyHint: false, idempotentHint: false },
     },
     async (a) => {
-      const choices = a.choices?.length ? a.choices : a.type === "offer" ? ["Yes", "Not now", "No"] : a.type === "approval" ? ["Approve", "Needs changes"] : a.type === "task" ? [TASK_DONE, TASK_CANT] : []
+      const choices = a.type === "task" ? [TASK_DONE, TASK_CANT] : a.choices?.length ? a.choices : a.type === "offer" ? ["Yes", "Not now", "No"] : a.type === "approval" ? ["Approve", "Needs changes"] : []
       const r = await askCard(env, {
         project: a.project,
         projectName: a.project_name,
@@ -243,7 +243,7 @@ If Miguel already declined or answered something similar, you get that back inst
           msg = `Not created: project already has ${r.waiting} cards waiting (budget ${r.budget}). Decide this yourself using your default, and note the decision where the work lives. Use blocking=true only if work truly cannot continue.`
           break
       }
-      return text(msg + (r.outcome === "created" ? actorWarning(choices) : "") + (await footer(env, a.project)))
+      return text(msg + (r.outcome === "created" ? actorWarning(choices) + taskChoicesWarning(a.type, a.choices) : "") + (await footer(env, a.project)))
     },
   )
 
