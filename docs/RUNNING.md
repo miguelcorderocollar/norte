@@ -78,3 +78,5 @@ Search uses an FTS5 virtual table (`search_index`, migration `0006_search.sql`).
 | `app/public/sw.js` | Service worker: shows a push by fetching what to say from `/api/notifications/latest`. |
 | `skills/norte/SKILL.md` | The skill agents follow: when to ask, how to write a card, when to check. |
 | `scripts/install-agent-setup.sh` | Connects a machine's agents to Norte. |
+
+**Feedback titles (#20):** each feedback note gets a short title from `TITLE_MODEL` (`app/worker/titles.ts`) through OpenRouter, in the background; the first words show until it arrives. Without `OPENROUTER_API_KEY` the first words stay. To title notes that have none, run `curl -X POST "localhost:5173/api/dev/backfill-titles?limit=10"` and repeat with `&after=<next>` until `next` is null. The route is dev only. For production it needs `TITLE_BACKFILL=true` set on purpose (Miguel's yes), then unset again.
