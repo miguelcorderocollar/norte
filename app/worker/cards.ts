@@ -755,6 +755,10 @@ export type CardFilter = {
   projectId?: string
   kind?: string[]
   effort?: string[]
+  /** Only these card types. */
+  type?: string[]
+  /** Leave these card types out (Focus, pushes and digests leave tasks out). */
+  excludeType?: string[]
   blocking?: boolean
   priority?: string[]
   q?: string
@@ -790,6 +794,14 @@ export async function listCards(env: Env, f: CardFilter) {
     where.push(`c.effort IN (${f.effort.map(() => "?").join(",")})`)
     binds.push(...f.effort)
   }
+  if (f.type?.length) {
+    where.push(`c.type IN (${f.type.map(() => "?").join(",")})`)
+    binds.push(...f.type)
+  }
+  if (f.excludeType?.length) {
+    where.push(`c.type NOT IN (${f.excludeType.map(() => "?").join(",")})`)
+    binds.push(...f.excludeType)
+  }
   if (f.blocking) where.push(`c.blocking = 1`)
   if (f.priority?.length) {
     where.push(`c.priority IN (${f.priority.map(() => "?").join(",")})`)
@@ -819,11 +831,11 @@ export async function listCards(env: Env, f: CardFilter) {
 export async function homeSummary(env: Env): Promise<HomeSummary> {
   const t = now()
   // Independent reads run together: one round trip of waiting instead of five.
-  const [waitingRows, answeredRow, projects, fb, recent] = await Promise.all([
+  const [waitingRows, answeredRow, projects, fb, recent, projectRows, taskRow] = await Promise.all([
     // Counts only: no need to load and map up to 500 whole cards.
     env.DB.prepare(
       `SELECT c.kind AS kind, COUNT(*) AS n, SUM(c.effort = 'tap') AS quick, SUM(c.blocking = 1) AS blocking
-       FROM cards c WHERE c.person = ? AND c.status = 'waiting' AND (c.deferred_until IS NULL OR c.deferred_until <= ?)
+       FROM cards c WHERE c.person = ? AND c.status = 'waiting' AND c.type != 'task' AND (c.deferred_until IS NULL OR c.deferred_until <= ?)
        GROUP BY c.kind`,
     )
       .bind(PERSON, t)
@@ -840,7 +852,18 @@ export async function homeSummary(env: Env): Promise<HomeSummary> {
     env.DB.prepare(`${CARD_SELECT} WHERE c.person = ? AND c.status = 'picked_up' AND c.picked_up_at > ? ORDER BY c.picked_up_at DESC LIMIT 5`)
       .bind(PERSON, t - 3 * DAY)
       .all(),
+    // Tasks wait on their own list, so the project doors count decisions only.
+    env.DB.prepare(`SELECT c.project_id AS id, COUNT(*) AS n FROM cards c WHERE c.person = ? AND c.status = 'waiting' AND c.type != 'task' GROUP BY c.project_id`)
+      .bind(PERSON)
+      .all<{ id: string; n: number }>(),
+    env.DB.prepare(
+      `SELECT COUNT(*) AS n FROM cards c JOIN projects p ON p.id = c.project_id
+       WHERE c.person = ? AND c.status = 'waiting' AND c.type = 'task' AND p.archived_at IS NULL AND (c.deferred_until IS NULL OR c.deferred_until <= ?)`,
+    )
+      .bind(PERSON, t)
+      .first<{ n: number }>(),
   ])
+  const decisionsByProject = new Map(projectRows.results.map((r) => [r.id, r.n]))
   const kinds = new Map<Kind, number>()
   let waiting = 0
   let quick = 0
@@ -856,9 +879,11 @@ export async function homeSummary(env: Env): Promise<HomeSummary> {
     quick,
     blocking,
     answeredNotPickedUp: answeredRow?.n ?? 0,
+    tasks: taskRow?.n ?? 0,
     projects: projects
+      .map((p) => ({ id: p.id, name: p.name, waiting: decisionsByProject.get(p.id) ?? 0, lastActivityAt: p.lastActivityAt, muted: p.muted }))
       .filter((p) => p.waiting > 0 && !p.muted)
-      .map((p) => ({ id: p.id, name: p.name, waiting: p.waiting, lastActivityAt: p.lastActivityAt })),
+      .map(({ muted: _muted, ...p }) => p),
     kinds: [...kinds.entries()].map(([kind, n]) => ({ kind, waiting: n })).sort((a, b) => b.waiting - a.waiting),
     feedbackUnseenByMe: fb?.n ?? 0,
     recentlyPickedUp: recent.results.map((r) => ({

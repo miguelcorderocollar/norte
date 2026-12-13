@@ -1,0 +1,74 @@
+import { useState } from "react"
+import { Link } from "react-router"
+import { Cancel01Icon, CheckmarkCircle02Icon, Clock01Icon } from "@hugeicons/core-free-icons"
+import { TASK_CANT, TASK_DONE, type Card } from "@shared/model"
+import { Button } from "@/components/ui/button"
+import { toast } from "@/components/ui/toast"
+import { useCardActions } from "@/lib/api"
+import { ago } from "@/lib/time"
+import { Icon } from "./icons"
+import { ProjectMark } from "./project-icon"
+import { SnoozeMenu, snoozeDefault, useSnooze } from "./snooze-menu"
+
+/** A task with its answer in reach: Done and Can't do in one tap each, and Snooze (hold the clock for more). */
+export function TaskRow({ card, hideProject = false }: { card: Card; hideProject?: boolean }) {
+  const { answer } = useCardActions()
+  const snooze = useSnooze(card)
+  const [menu, setMenu] = useState(false)
+  // Reading the clock in render only decides whether to show "Later".
+  // eslint-disable-next-line react-hooks/purity
+  const later = !!card.deferredUntil && card.deferredUntil > Date.now()
+  const open = card.status === "waiting" || card.status === "needs_info"
+
+  const finish = (choice: string) => {
+    answer.mutate({ id: card.id, answer: { choice, via: "tap" } })
+    toast.add({ title: choice === TASK_DONE ? "Marked done" : "Marked can't do" })
+  }
+
+  return (
+    <div className="flex flex-col gap-2 rounded-xl border bg-card px-3.5 py-3">
+      <Link to={`/cards/${card.id}`} className="flex min-w-0 items-center gap-3">
+        {!hideProject && (
+          <span title={card.projectName}>
+            <span className="sr-only">{card.projectName}</span>
+            <ProjectMark name={card.projectName} icon={card.projectIcon} accent={card.projectAccent} />
+          </span>
+        )}
+        <span className="flex min-w-0 flex-col gap-0.5">
+          <span className="line-clamp-2 text-sm font-medium">{card.ask}</span>
+          <span className="truncate text-xs text-muted-foreground">{[later && "Later", ago(card.updatedAt)].filter(Boolean).join(" · ")}</span>
+        </span>
+      </Link>
+      {open && (
+        <div className="flex items-center gap-2">
+          <Button size="sm" className="flex-1" onClick={() => finish(TASK_DONE)}>
+            <Icon icon={CheckmarkCircle02Icon} data-icon="inline-start" />
+            Done
+          </Button>
+          <Button size="sm" variant="outline" className="flex-1" onClick={() => finish(TASK_CANT)}>
+            <Icon icon={Cancel01Icon} data-icon="inline-start" />
+            Can't do
+          </Button>
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            className="shrink-0 text-muted-foreground"
+            aria-label="Snooze for a day"
+            title="Snooze for a day (right-click for more)"
+            onClick={() => {
+              const d = snoozeDefault()
+              snooze(d.until, d.label)
+            }}
+            onContextMenu={(e) => {
+              e.preventDefault()
+              setMenu(true)
+            }}
+          >
+            <Icon icon={Clock01Icon} />
+          </Button>
+          <SnoozeMenu card={card} open={menu} onOpenChange={setMenu} />
+        </div>
+      )}
+    </div>
+  )
+}

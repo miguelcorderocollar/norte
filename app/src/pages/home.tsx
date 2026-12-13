@@ -107,6 +107,12 @@ export function HomePage() {
         </>
       )}
 
+      {data.tasks > 0 && (
+        <Doors>
+          <Door to="/cards?tab=tasks" title={`Tasks · ${data.tasks}`} />
+        </Doors>
+      )}
+
       {data.feedbackUnseenByMe > 0 && (
         <Doors>
           <Door to="/notes" title="Agents replied to your notes" />

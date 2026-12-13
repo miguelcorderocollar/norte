@@ -131,6 +131,8 @@ api.get("/cards", async (c) => {
     projectId: q.project || undefined,
     kind: list(q.kind)?.map(normalizeKind),
     effort: list(q.effort),
+    type: list(q.type),
+    excludeType: list(q.excludeType),
     blocking: q.blocking === "1",
     priority: list(q.priority),
     q: q.q || undefined,
