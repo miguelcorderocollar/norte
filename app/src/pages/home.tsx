@@ -62,13 +62,13 @@ export function HomePage() {
       ) : (
         <>
           {data.blocking > 0 && (
-            <section className="flex flex-col gap-3 rounded-xl border bg-card p-4">
-              <span className="flex items-center gap-2 font-bold text-destructive">
+            <section className="flex items-center justify-between gap-3 rounded-xl border bg-card py-2.5 pr-2.5 pl-4">
+              <span className="flex items-center gap-2 font-bold">
                 <span className="size-2 rounded-full bg-destructive" />
-                {data.blocking === 1 ? "One is" : "A few are"} holding work up
+                {data.blocking} blocking
               </span>
-              <Button size="lg" className="w-full" nativeButton={false} render={<Link to="/focus?blocking=1" />}>
-                Unblock {data.blocking === 1 ? "it" : "them"}
+              <Button nativeButton={false} render={<Link to="/focus?blocking=1" />}>
+                Unblock
               </Button>
             </section>
           )}

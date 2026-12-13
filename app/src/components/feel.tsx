@@ -18,7 +18,7 @@ export function Feel() {
       <span
         key={tick.n}
         className={cn(
-          "flex items-center gap-1.5 rounded-full bg-foreground px-3.5 py-1.5 text-sm font-medium text-background shadow-lg animate-in fade-in duration-150",
+          "flex items-center gap-1.5 rounded-lg bg-foreground px-3.5 py-1.5 text-sm font-semibold text-background shadow-md animate-in fade-in duration-150",
           !reducedMotion() && "slide-in-from-bottom-2",
         )}
       >

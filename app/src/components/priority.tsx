@@ -1,6 +1,5 @@
 import { ArrowDown01Icon, ArrowUp01Icon } from "@hugeicons/core-free-icons"
 import { DEFAULT_PRIORITY, PRIORITIES, priorityLabel, type Card, type Priority } from "@shared/model"
-import { Badge } from "@/components/ui/badge"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { useCardActions } from "@/lib/api"
 import { cn } from "@/lib/utils"
@@ -8,19 +7,14 @@ import { Icon } from "./icons"
 
 const MARK_ICON: Partial<Record<Priority, typeof ArrowUp01Icon>> = { high: ArrowUp01Icon, low: ArrowDown01Icon }
 
-/** A small marker: High stands out, Low is quiet, Normal shows nothing. */
+/** A small marker, icon only: an up arrow for High, a quiet down arrow for Low, nothing for Normal. */
 export function PriorityMark({ priority, className }: { priority: Priority; className?: string }) {
   if (priority === DEFAULT_PRIORITY) return null
-  const high = priority === "high"
+  const label = `${priorityLabel(priority)} priority`
   return (
-    <Badge
-      variant={high ? "default" : "ghost"}
-      className={cn(high ? "bg-accent text-accent-foreground" : "text-muted-foreground", className)}
-      aria-label={`${priorityLabel(priority)} priority`}
-    >
-      <Icon icon={MARK_ICON[priority]!} size={12} />
-      {priorityLabel(priority)}
-    </Badge>
+    <span role="img" aria-label={label} title={label} className={cn("inline-flex shrink-0", priority === "high" ? "text-brand" : "text-muted-foreground", className)}>
+      <Icon icon={MARK_ICON[priority]!} size={16} strokeWidth={2.2} />
+    </span>
   )
 }
 

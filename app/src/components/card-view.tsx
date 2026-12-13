@@ -21,27 +21,27 @@ import { RelationChips } from "./relation-chips"
 import { VoiceInput } from "./voice-input"
 import type { VoiceNote } from "@/lib/voice-note"
 
+/** One quiet line above the question: where it's from, and only the signals that change what you do. Kind and effort sit with the other facts at the bottom. */
 export function CardMeta({ card, className }: { card: Card; className?: string }) {
   return (
     <div className={cn("flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted-foreground", className)}>
-      <Link to={`/projects/${card.projectId}`} className="inline-flex items-center gap-1.5 font-bold text-foreground hover:underline">
+      <Link to={`/projects/${card.projectId}`} className="inline-flex items-center gap-1.5 font-semibold hover:underline">
         <ProjectMark name={card.projectName} icon={card.projectIcon} accent={card.projectAccent} className="size-5 rounded-md text-[10px]" />
         {card.projectName}
       </Link>
-      <span aria-hidden>·</span>
-      <span>{TYPE_LABEL[card.type]}</span>
-      <span aria-hidden>·</span>
-      <span>{kindLabel(card.kind)}</span>
-      <span aria-hidden>·</span>
-      <span>{effortLabel(card.effort)}</span>
-      {/* Open cards change priority behind the three dots; any card shows its mark. */}
-      <PriorityMark priority={card.priority} />
-      {card.blocking && card.status === "waiting" && (
-        <span className="inline-flex w-full items-center gap-2 font-bold text-destructive">
-          <span className="size-2 rounded-full bg-destructive" />
-          Holding work up
-        </span>
+      {card.type !== "question" && (
+        <>
+          <span aria-hidden>·</span>
+          <span>{TYPE_LABEL[card.type]}</span>
+        </>
       )}
+      {card.blocking && card.status === "waiting" && (
+        <>
+          <span aria-hidden>·</span>
+          <span className="font-semibold text-destructive">Blocking</span>
+        </>
+      )}
+      <PriorityMark priority={card.priority} />
     </div>
   )
 }
@@ -511,6 +511,10 @@ function Context({ card }: { card: Card }) {
       <RelationChips relations={card.relations} />
       <LinkChips links={card.links} />
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-muted-foreground">
+        <dt>Kind</dt>
+        <dd className="text-foreground">
+          {kindLabel(card.kind)} · {effortLabel(card.effort)}
+        </dd>
         {asked && (
           <>
             <dt>Asked by</dt>

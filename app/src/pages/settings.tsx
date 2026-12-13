@@ -88,7 +88,7 @@ function NotificationsCard({ s, set }: CardProps) {
                   <div key={i} className="flex items-center gap-1">
                     <Input
                       type="time"
-                      className="w-28"
+                      className="w-36"
                       value={t}
                       onChange={(e) => set({ digestTimes: s.digestTimes.map((x, j) => (j === i ? e.target.value : x)) })}
                     />
@@ -114,10 +114,10 @@ function NotificationsCard({ s, set }: CardProps) {
               {s.windows.map((w, i) => (
                 <div key={i} className="flex flex-col gap-2 rounded-xl border p-3">
                   <div className="flex items-center gap-2">
-                    <Input type="time" className="w-32" value={w.start} onChange={(e) => updateWindow(i, { start: e.target.value })} />
+                    <Input type="time" className="min-w-0 flex-1" value={w.start} onChange={(e) => updateWindow(i, { start: e.target.value })} />
                     <span className="text-sm text-muted-foreground">to</span>
-                    <Input type="time" className="w-32" value={w.end} onChange={(e) => updateWindow(i, { end: e.target.value })} />
-                    <Button variant="ghost" size="icon-sm" className="ml-auto" aria-label="Remove window" onClick={() => set({ windows: s.windows.filter((_, j) => j !== i) })}>
+                    <Input type="time" className="min-w-0 flex-1" value={w.end} onChange={(e) => updateWindow(i, { end: e.target.value })} />
+                    <Button variant="ghost" size="icon-sm" className="shrink-0" aria-label="Remove window" onClick={() => set({ windows: s.windows.filter((_, j) => j !== i) })}>
                       <Icon icon={Delete02Icon} />
                     </Button>
                   </div>
@@ -148,9 +148,9 @@ function NotificationsCard({ s, set }: CardProps) {
           </Field>
           {s.quietHours && (
             <div className="-mt-3 flex items-center gap-2">
-              <Input type="time" className="w-32" value={s.quietHours.start} onChange={(e) => set({ quietHours: { ...s.quietHours!, start: e.target.value } })} />
+              <Input type="time" className="w-36" value={s.quietHours.start} onChange={(e) => set({ quietHours: { ...s.quietHours!, start: e.target.value } })} />
               <span className="text-sm text-muted-foreground">to</span>
-              <Input type="time" className="w-32" value={s.quietHours.end} onChange={(e) => set({ quietHours: { ...s.quietHours!, end: e.target.value } })} />
+              <Input type="time" className="w-36" value={s.quietHours.end} onChange={(e) => set({ quietHours: { ...s.quietHours!, end: e.target.value } })} />
             </div>
           )}
 
