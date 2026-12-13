@@ -118,7 +118,7 @@ function ProjectSettings({ p }: { p: Project }) {
             </Field>
             <Field>
               <FieldLabel>Icon</FieldLabel>
-              <FieldDescription>Shown on cards and in Browse. Until you pick one, it's the first letter of the name.</FieldDescription>
+              <FieldDescription>Shown on cards and in Cards. Until you pick one, it's the first letter of the name.</FieldDescription>
               <ToggleGroup
                 spacing={1}
                 className="flex-wrap"
@@ -343,7 +343,7 @@ export function ProjectPage() {
         <TabsList className="w-full">
           <TabsTrigger value="waiting">Waiting</TabsTrigger>
           <TabsTrigger value="decided">Decisions</TabsTrigger>
-          <TabsTrigger value="feedback">Feedback</TabsTrigger>
+          <TabsTrigger value="feedback">Notes</TabsTrigger>
           <TabsTrigger value="settings">Settings</TabsTrigger>
         </TabsList>
         <TabsContent value="waiting" className="flex flex-col gap-2 pt-3">
@@ -356,7 +356,7 @@ export function ProjectPage() {
         <TabsContent value="feedback" className="flex flex-col gap-2 pt-3">
           {threads.data?.length ? (
             threads.data.map((t) => (
-              <Item key={t.id} variant="outline" className="rounded-2xl bg-card" render={<Link to={`/feedback/${t.id}`} />}>
+              <Item key={t.id} variant="outline" className="rounded-2xl bg-card" render={<Link to={`/notes/${t.id}`} />}>
                 <ItemMedia variant="icon">
                   <Icon icon={BubbleChatIcon} />
                 </ItemMedia>
@@ -367,7 +367,7 @@ export function ProjectPage() {
               </Item>
             ))
           ) : (
-            <p className="py-6 text-center text-sm text-muted-foreground">No feedback threads for this project.</p>
+            <p className="py-6 text-center text-sm text-muted-foreground">No notes threads for this project.</p>
           )}
         </TabsContent>
         <TabsContent value="settings" className="pt-3">

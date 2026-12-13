@@ -259,7 +259,7 @@ function CardsCard({ s, set }: CardProps) {
           <Field orientation="horizontal">
             <FieldContent>
               <FieldLabel htmlFor="sounds">Sounds</FieldLabel>
-              <FieldDescription>A soft sound when you answer, snooze, send a note or feedback, and on calls.</FieldDescription>
+              <FieldDescription>A soft sound when you answer, snooze, send a note, and on calls.</FieldDescription>
             </FieldContent>
             <Switch id="sounds" checked={s.sounds} onCheckedChange={(v) => set({ sounds: v })} />
           </Field>
