@@ -35,11 +35,16 @@ export function parseRoute(raw: string, projects: RouteProject[]): RouteChoice |
   return { projectId: project.id, threadId: thread?.id ?? null, confidence: Number.isFinite(c) ? Math.min(Math.max(c, 0), 1) : 0 }
 }
 
+/** Long descriptions and titles would blow up the prompt (30 projects x 8 threads), so they are cut. */
+export const MAX_DESCRIPTION = 200
+export const MAX_THREAD_TITLE = 80
+const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s)
+
 export function routePrompt(body: string, projects: RouteProject[]) {
   const list = projects
     .map(
       (p) =>
-        `- id: ${p.id} · ${p.name}${p.description ? ` — ${p.description}` : ""}\n  open threads: ${p.threads.length ? p.threads.map((t) => `#${t.id} "${t.title}"`).join(", ") : "none"}`,
+        `- id: ${p.id} · ${clip(p.name, 60)}${p.description ? ` — ${clip(p.description, MAX_DESCRIPTION)}` : ""}\n  open threads: ${p.threads.length ? p.threads.map((t) => `#${t.id} "${clip(t.title, MAX_THREAD_TITLE)}"`).join(", ") : "none"}`,
     )
     .join("\n")
   return `Projects:\n${list}\n\nNote:\n${body.slice(0, 4000)}`
@@ -76,23 +81,39 @@ export async function chooseRoute(env: Env, body: string, projects: RouteProject
 
 /** The "Inbox" thread, made the first time it's needed. A place for notes that aren't filed yet or couldn't be. */
 export async function inboxThreadId(env: Env) {
-  const row = await env.DB.prepare(`SELECT id FROM feedback_threads WHERE person = ? AND is_inbox = 1 ORDER BY id LIMIT 1`).bind(PERSON).first<{ id: number }>()
+  const find = () => env.DB.prepare(`SELECT id FROM feedback_threads WHERE person = ? AND is_inbox = 1 ORDER BY id LIMIT 1`).bind(PERSON).first<{ id: number }>()
+  const row = await find()
   if (row) return row.id
   const t = now()
-  const res = await env.DB.prepare(
-    `INSERT INTO feedback_threads (person, project_id, title, title_source, description, is_inbox, created_at, updated_at) VALUES (?, NULL, 'Inbox', 'manual', ?, 1, ?, ?)`,
+  // A unique index allows one Inbox per person: if two notes race, one insert is ignored and both use the other's thread.
+  await env.DB.prepare(
+    `INSERT OR IGNORE INTO feedback_threads (person, project_id, title, title_source, description, is_inbox, created_at, updated_at) VALUES (?, NULL, 'Inbox', 'manual', ?, 1, ?, ?)`,
   )
     .bind(PERSON, "Quick notes that aren't filed yet, or that Norte couldn't place. Move them to a project.", t, t)
     .run()
-  return res.meta.last_row_id as number
+  return (await find())!.id
 }
 
-/** Quick note: into the Inbox at once, marked pending until routed. Returns ids so the screen can follow it. */
-export async function addQuickItem(env: Env, body: string) {
+/**
+ * Quick note: into the Inbox at once, marked pending until routed. Returns ids so the screen can follow it.
+ * With a clientId a repeat (a retry after a lost response) returns the note already filed: `created` is false.
+ */
+export async function addQuickItem(env: Env, body: string, clientId?: string) {
+  const cid = clientId?.trim().slice(0, 64) || null
+  const existing = cid ? await env.DB.prepare(`SELECT id, thread_id FROM feedback_items WHERE client_id = ?`).bind(cid).first<{ id: number; thread_id: number }>() : null
+  if (existing) return { itemId: existing.id, threadId: existing.thread_id, created: false }
   const threadId = await inboxThreadId(env)
   const itemId = await addItem(env, threadId, body, "me")
-  await env.DB.prepare(`UPDATE feedback_items SET routing = 'pending' WHERE id = ?`).bind(itemId).run()
-  return { itemId, threadId }
+  try {
+    await env.DB.prepare(`UPDATE feedback_items SET routing = 'pending', client_id = ? WHERE id = ?`).bind(cid, itemId).run()
+  } catch (e) {
+    // Two copies of the same request raced past the check: keep the first.
+    const first = cid ? await env.DB.prepare(`SELECT id, thread_id FROM feedback_items WHERE client_id = ?`).bind(cid).first<{ id: number; thread_id: number }>() : null
+    if (!first) throw e
+    await env.DB.prepare(`DELETE FROM feedback_items WHERE id = ?`).bind(itemId).run()
+    return { itemId: first.id, threadId: first.thread_id, created: false }
+  }
+  return { itemId, threadId, created: true }
 }
 
 async function loadProjects(env: Env): Promise<RouteProject[]> {
@@ -115,9 +136,12 @@ export async function moveItem(
   doFetch: typeof fetch = fetch,
   opts: { onlyIfPending?: boolean } = {},
 ) {
-  const item = await env.DB.prepare(`SELECT body, thread_id FROM feedback_items WHERE id = ?`).bind(itemId).first<{ body: string; thread_id: number }>()
+  const item = await env.DB.prepare(`SELECT body, thread_id, routing FROM feedback_items WHERE id = ?`).bind(itemId).first<{ body: string; thread_id: number; routing: string | null }>()
   if (!item) return null
+  // The router only moves a note that's still waiting for it: a manual Move in the meantime wins. Check before making any thread.
+  if (opts.onlyIfPending && item.routing !== "pending") return null
   let threadId: number
+  let created = false
   if ("threadId" in to) {
     const th = await env.DB.prepare(`SELECT id FROM feedback_threads WHERE id = ? AND person = ?`).bind(to.threadId, PERSON).first<{ id: number }>()
     if (!th) return null
@@ -135,22 +159,32 @@ export async function moveItem(
       // The project has no thread yet: start one, titled from the note.
       const title = (await generateTitle(env, { body: item.body }, doFetch)) ?? fallbackTitle(item.body)
       const t = now()
+      // Only if the project still has no open thread: two moves racing don't make two (insert-or-select).
       const res = await env.DB.prepare(
-        `INSERT INTO feedback_threads (person, project_id, title, title_source, created_at, updated_at) VALUES (?, ?, ?, 'auto', ?, ?)`,
+        `INSERT INTO feedback_threads (person, project_id, title, title_source, created_at, updated_at)
+         SELECT ?1, ?2, ?3, 'auto', ?4, ?4 WHERE NOT EXISTS (SELECT 1 FROM feedback_threads WHERE person = ?1 AND project_id = ?2 AND status = 'open' AND is_inbox = 0)`,
       )
-        .bind(PERSON, proj.id, title, t, t)
+        .bind(PERSON, proj.id, title, t)
         .run()
-      threadId = res.meta.last_row_id as number
+      if (res.meta.changes) {
+        threadId = res.meta.last_row_id as number
+        created = true
+      } else {
+        threadId = (await env.DB.prepare(`SELECT id FROM feedback_threads WHERE person = ? AND project_id = ? AND status = 'open' AND is_inbox = 0 ORDER BY updated_at DESC, id DESC LIMIT 1`).bind(PERSON, proj.id).first<{ id: number }>())!.id
+      }
     }
   }
   const t = now()
-  // The router only moves a note that's still waiting for it: a manual Move in the meantime wins.
   const moved = await env.DB.prepare(
     `UPDATE feedback_items SET thread_id = ?, routing = NULL, updated_at = ? WHERE id = ?${opts.onlyIfPending ? ` AND routing = 'pending'` : ""}`,
   )
     .bind(threadId, t, itemId)
     .run()
-  if (!moved.meta.changes) return null
+  if (!moved.meta.changes) {
+    // Lost a race with a manual Move: don't leave the empty thread we just made.
+    if (created) await env.DB.prepare(`DELETE FROM feedback_threads WHERE id = ?`).bind(threadId).run()
+    return null
+  }
   await env.DB.prepare(`UPDATE feedback_threads SET updated_at = ? WHERE id IN (?, ?)`).bind(t, threadId, item.thread_id).run()
   return threadId
 }

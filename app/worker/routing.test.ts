@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest"
 import { upsertProject } from "./cards"
 import type { Env } from "./env"
 import { addItem, createThread, getThread, listThreads } from "./feedback"
-import { addQuickItem, itemPlacement, moveItem, parseRoute, ROUTE_MODEL, routeQuickItem } from "./routing"
+import { addQuickItem, inboxThreadId, itemPlacement, moveItem, parseRoute, ROUTE_MODEL, routePrompt, routeQuickItem } from "./routing"
 import { search } from "./search"
 import { fakeD1 } from "./test/fake-d1"
 
@@ -158,5 +158,60 @@ describe("quick feedback routing (#32)", () => {
     expect(sync).toBeLessThanOrEqual(6)
     expect(counter.queries - sync).toBeLessThanOrEqual(15)
     await addItem(env, (await where(env, itemId)).threadId, "x", "me")
+  })
+
+  describe("follow-ups from review (#63)", () => {
+    it("comments follow a moved note in search", async () => {
+      const { env, db } = setup()
+      const w = await world(env)
+      const { itemId } = await addQuickItem(env, "Needs a zebra")
+      await db.prepare(`INSERT INTO feedback_comments (item_id, author, body, created_at) VALUES (?, 'agent', 'giraffe reply', 1)`).run(itemId)
+      expect((await moveItem(env, itemId, { threadId: w.latest }))).toBe(w.latest)
+      const hit = db.prepare(`SELECT parent FROM search_index WHERE kind = 'comment' AND search_index MATCH 'giraffe'`).get() as { parent: string }
+      expect(hit.parent).toBe(String(w.latest))
+    })
+
+    it("two first notes make one Inbox, and the database allows only one", async () => {
+      const { env, db } = setup()
+      const [a, b] = await Promise.all([inboxThreadId(env), inboxThreadId(env)])
+      expect(a).toBe(b)
+      expect(() => db.prepare(`INSERT INTO feedback_threads (person, title, is_inbox, created_at, updated_at) VALUES ('me', 'Inbox', 1, 1, 1)`).run()).toThrow()
+    })
+
+    it("moving to an empty project twice makes one thread", async () => {
+      const { env } = setup()
+      await upsertProject(env, { project: "cancha", name: "Cancha" })
+      const x = await addQuickItem(env, "one")
+      const y = await addQuickItem(env, "two")
+      const [t1, t2] = await Promise.all([moveItem(env, x.itemId, { projectId: "cancha" }), moveItem(env, y.itemId, { projectId: "cancha" })])
+      expect(t1).toBe(t2)
+      expect((await listThreads(env, { projectId: "cancha" })).length).toBe(1)
+    })
+
+    it("cuts long descriptions and thread titles in the routing prompt", () => {
+      const p = routePrompt("note", [{ id: "n", name: "Norte", description: "d".repeat(5000), threads: [{ id: 1, title: "t".repeat(5000) }] }])
+      expect(p.length).toBeLessThan(600)
+    })
+
+    it("a retry with the same client id files the note once and doesn't route it again", async () => {
+      const { env } = setup()
+      const first = await addQuickItem(env, "Retry me", "req-1")
+      const again = await addQuickItem(env, "Retry me", "req-1")
+      expect(first.created).toBe(true)
+      expect(again).toEqual({ itemId: first.itemId, threadId: first.threadId, created: false })
+      expect((await getThread(env, first.threadId))!.items.length).toBe(1)
+      expect((await addQuickItem(env, "Retry me", "req-2")).created).toBe(true)
+    })
+
+    it("a router move refused by the manual-move guard leaves no empty thread", async () => {
+      const { env } = setup()
+      await upsertProject(env, { project: "cancha", name: "Cancha" })
+      const { itemId } = await addQuickItem(env, "Brackets need seeds")
+      const manual = await moveItem(env, itemId, { projectId: "cancha" }) // Miguel moves it first
+      expect(manual).toBeTruthy()
+      await upsertProject(env, { project: "norte", name: "Norte" })
+      expect(await moveItem(env, itemId, { projectId: "norte" }, fetch, { onlyIfPending: true })).toBeNull()
+      expect((await listThreads(env, { projectId: "norte" })).length).toBe(0)
+    })
   })
 })

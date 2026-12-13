@@ -221,10 +221,11 @@ api.post("/feedback", async (c) => {
 })
 // One-tap feedback (#32): file the note in the Inbox at once, route it with a cheap model in the background.
 api.post("/feedback/quick", async (c) => {
-  const { body } = await c.req.json<{ body?: string }>()
+  const { body, clientId } = await c.req.json<{ body?: string; clientId?: string }>()
   if (!body?.trim()) return c.json({ error: "Nothing to file" }, 400)
-  const { itemId, threadId } = await addQuickItem(c.env, body)
-  c.executionCtx.waitUntil(routeQuickItem(c.env, itemId))
+  const { itemId, threadId, created } = await addQuickItem(c.env, body, clientId)
+  // A repeat of a request that already worked (a Retry after a lost answer) is not filed or routed twice.
+  if (created) c.executionCtx.waitUntil(routeQuickItem(c.env, itemId))
   return c.json({ itemId, threadId })
 })
 api.get("/feedback/items/:id/placement", async (c) => {
