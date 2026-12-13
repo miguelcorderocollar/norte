@@ -122,6 +122,7 @@ After:
 - **Use a table** to compare options: one row per choice, columns for cost, time, risk.
 - **Use a diagram** when the decision is about flow or structure. Put it in a fenced block: ` ```mermaid ` then `flowchart LR` and the nodes. Keep it small, about 10 nodes.
 - **Use a screenshot** for UI or design asks. It must be a public `https` URL (no upload yet), with alt text that says what to look at.
+- **Images load from their host when Miguel opens the card**, so use trusted hosts (GitHub, the repo), not unknown sites.
 - **The text still has to answer on its own.** The `why` and the choices must work if the image never loads. Visuals help him decide faster; they never carry the question.
 
 ## Priority

@@ -17,20 +17,25 @@ function Img({ src, alt, open }: { src?: string; alt?: string; open: Open }) {
 }
 
 let seq = 0
+let ready = false
 
 /** Mermaid loads only when a block exists. Always the light theme, on a white card, so it reads in dark mode too. Strict security level; the SVG shows as an image, never injected as HTML. */
 function Mermaid({ code, open }: { code: string; open: Open }) {
   const [state, setState] = useState<{ src: string } | { error: string } | null>(null)
   useEffect(() => {
     let live = true
+    const id = `mmd-${++seq}`
     import("mermaid")
       .then(async ({ default: mermaid }) => {
-        mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme: "default", flowchart: { htmlLabels: false }, htmlLabels: false })
-        const { svg } = await mermaid.render(`mmd-${++seq}`, code)
+        if (!ready) {
+          mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme: "default", flowchart: { htmlLabels: false }, htmlLabels: false })
+          ready = true
+        }
+        const { svg } = await mermaid.render(id, code)
         if (live) setState({ src: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}` })
       })
       .catch((e) => {
-        document.getElementById(`dmmd-${seq}`)?.remove()
+        document.getElementById(`d${id}`)?.remove()
         if (live) setState({ error: e instanceof Error ? e.message : "Could not draw it" })
       })
     return () => {
@@ -55,11 +60,14 @@ function Mermaid({ code, open }: { code: string; open: Open }) {
 function build(open: Open): Components {
   return {
     img: ({ src, alt }) => <Img src={typeof src === "string" ? src : undefined} alt={alt} open={open} />,
-    a: ({ href, children }) => (
-      <a href={href} target="_blank" rel="noopener noreferrer nofollow" className="text-primary underline underline-offset-2">
-        {children}
-      </a>
-    ),
+    a: ({ href, children }) => {
+      const external = !!href && /^(https?:|mailto:)/i.test(href)
+      return (
+        <a href={href} {...(external ? { target: "_blank", rel: "noopener noreferrer nofollow" } : {})} className="text-primary underline underline-offset-2">
+          {children}
+        </a>
+      )
+    },
     pre: ({ children }) => <>{children}</>,
     code: ({ className, children }) => {
       const text = String(children).replace(/\n$/, "")
@@ -96,7 +104,7 @@ function MarkdownRender({ children, className }: { children: string; className?:
       <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
         {children}
       </ReactMarkdown>
-      <Viewer item={item} onClose={() => setItem(null)} />
+      {item && <Viewer item={item} onClose={() => setItem(null)} />}
     </div>
   )
 }
