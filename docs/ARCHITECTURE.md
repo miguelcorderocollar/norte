@@ -9,7 +9,7 @@ Updated 2026-12-13 to match v0 as built (in `app/`). How to run it: [RUNNING.md]
 | Runtime | One Cloudflare Worker serves the app, the API and MCP. Configured in `app/cloudflare.config.ts` (the new `cf` CLI). |
 | Data | D1 (SQLite). Migrations are bundled and applied on first request. Times in epoch ms; a `person` column on every row. |
 | API | Hono. `/api/*` for the app, `/mcp` for agents. |
-| MCP | Official TypeScript SDK, stateless Streamable HTTP (JSON responses). 16 tools. |
+| MCP | Official TypeScript SDK, stateless Streamable HTTP (JSON responses). 17 tools. |
 | App | React 19 + Vite, React Router, TanStack Query, Tailwind 4, shadcn/ui on Base UI, Hugeicons. Installable PWA. |
 | Push | Web Push with VAPID, signed with WebCrypto. Pushes carry no payload; the service worker asks the API what to show. |
 | Voice | Browser records; the Worker sends the audio to OpenRouter (`openai/whisper-large-v3-turbo` by default) and returns text. Audio is never stored. |
@@ -55,14 +55,15 @@ Agents put **cards** into an always-on **store** over MCP. Miguel answers them o
 | `ask` | Put a card in front of Miguel: question, offer or approval. Refuses near-duplicates, things he declined, and anything over the project's budget. |
 | `check` | Answers to act on, declined/defaulted outcomes, cards where Miguel wants more context, new feedback. |
 | `ack` | "I acted on this answer", with one line on what was done. |
-| `add_context` | Answer Miguel's "Ask for more" on a card. The card goes back to him. |
+| `add_context` | Answer Miguel's "Ask for more" on a card. Can also replace `details`, `recommended` (the agent's pick) and `choices`; a changed pick is noted in the card's history. The card goes back to him. |
 | `get_card`, `list_cards` | Read one card with its history; list cards by project, status or text. |
 | `decisions` | What Miguel already answered or declined in a project. Read before asking. |
 | `update_card` | Add context, links, details or a note; change the default. |
+| `link` | Attach one issue, PR or page link to a card or feedback item, in any status. Same URL updates state. |
 | `withdraw` | Take back a card that's no longer needed. |
 | `projects`, `set_project` | List projects; create one or set its name, description and repo. Projects are also created by `ask`. |
 | `feedback_threads`, `feedback_read` | List threads; read one. New items are marked, and reading marks them seen. |
-| `feedback_reply`, `feedback_status`, `feedback_add` | Comment on an item, set its status, or add an item or thread. |
+| `feedback_reply`, `feedback_status` | Comment on an item or set its status. Agents don't add items or threads: threads are Miguel's space (he adds items in the app); agents use `ask`. |
 
 Every reply ends with a 📬 line when something is waiting for agents in that project. That's the "piggyback" from [OPTIONS §2](OPTIONS.md#2-how-answers-reach-the-agent).
 
@@ -127,3 +128,7 @@ Nothing is deleted. "I can come back to anything" (VISION.md) means every card i
 ## Deliberately not here
 
 No agent runner. No chat threads. No board. No counts or streaks. No AI theming in v0. See [OPTIONS §8](OPTIONS.md#8-what-v0-is-and-what-it-deliberately-isnt).
+
+## Links to issues and PRs
+
+A card or feedback item has `links: Link[]`. `Link = { provider: "github" | "linear" | "url", kind: "issue" | "pr" | "commit" | "other", url, key?, title?, state? }` (`app/shared/links.ts`). One small parser per provider turns a URL into a Link; unknown URLs become `provider: "url"`. Adding Linear-style providers later means one parser and one icon. State (open, merged, closed) is whatever the agent sends; Norte doesn't look it up yet (no GitHub token in the Worker). Old cards stored `{ label, url }`; they are upgraded when read.

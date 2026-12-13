@@ -200,6 +200,8 @@ export class CallTools {
     }
     const proposedAt = this.pending.get(key)
     if (proposedAt === undefined) return { status: "error", error: "Read it back first: call with confirmed=false, with exactly the arguments you mean." }
+    // The transcript of "yes" can land a moment after the model has already reacted to it.
+    for (let i = 0; i < 12 && this.ctx.userTurns() <= proposedAt; i++) await new Promise((r) => setTimeout(r, 250))
     if (this.ctx.userTurns() <= proposedAt) return { status: "error", error: "Miguel hasn't answered yet. Say the read-back and wait for his yes." }
 
     this.pending.delete(key)

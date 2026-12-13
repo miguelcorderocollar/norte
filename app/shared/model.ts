@@ -50,7 +50,8 @@ export const STATUS_LABEL: Record<CardStatus, string> = {
   withdrawn: "Withdrawn",
 }
 
-export type Link = { label: string; url: string }
+export * from "./links"
+import type { Link } from "./links"
 export type ReplyTo = { branch?: string; thread?: string; session?: string; plan?: string }
 export type AskedBy = { host?: string; machine?: string; agent?: string }
 export type Answer = { choice?: string; text?: string; via: "tap" | "text" | "voice" | "call" }
@@ -146,6 +147,7 @@ export type FeedbackItem = {
   createdAt: number
   updatedAt: number
   comments: FeedbackComment[]
+  links: Link[]
 }
 
 export type FeedbackThread = {
@@ -179,6 +181,10 @@ export type Settings = {
   voiceEnabled: boolean
   voiceName: string
   voiceDailyMinutes: number
+  /** After you handle a card, go straight to the next waiting one. */
+  autoAdvance: boolean
+  /** The one-time "we moved you on" explanation has been shown. */
+  autoAdvanceNoticeSeen: boolean
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -195,6 +201,8 @@ export const DEFAULT_SETTINGS: Settings = {
   voiceEnabled: true,
   voiceName: "marin",
   voiceDailyMinutes: 30,
+  autoAdvance: true,
+  autoAdvanceNoticeSeen: false,
 }
 
 export type HomeSummary = {

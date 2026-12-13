@@ -241,6 +241,13 @@ function CardsCard({ s, set }: CardProps) {
         <FieldGroup>
           <Field orientation="horizontal">
             <FieldContent>
+              <FieldLabel htmlFor="advance">Go to the next card after you answer</FieldLabel>
+              <FieldDescription>After you answer, snooze or ask for more, Norte opens the next waiting card. Off means you stay on the card and choose when to move on.</FieldDescription>
+            </FieldContent>
+            <Switch id="advance" checked={s.autoAdvance} onCheckedChange={(v) => set({ autoAdvance: v })} />
+          </Field>
+          <Field orientation="horizontal">
+            <FieldContent>
               <FieldLabel>Default wait</FieldLabel>
               <FieldDescription>If an agent doesn't set a date, how long a card waits before its default applies.</FieldDescription>
             </FieldContent>

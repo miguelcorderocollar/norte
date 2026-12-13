@@ -11,12 +11,12 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { LinkChips } from "@/components/link-chips"
 import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@/components/ui/item"
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
-import { toast } from "@/components/ui/toast"
 import { useFeedbackActions, useProjects, useThread, useThreads } from "@/lib/api"
 import { ago } from "@/lib/time"
 import { cn } from "@/lib/utils"
@@ -50,7 +50,12 @@ export function FeedbackPage() {
                   {t.unseenByMe > 0 && <Badge>New replies</Badge>}
                 </ItemTitle>
                 <ItemDescription>
-                  {[t.projectName, `${t.itemCount} ${t.itemCount === 1 ? "item" : "items"}`, t.unseenByAgent > 0 ? "agents haven't read your latest" : "agents are up to date", ago(t.updatedAt)]
+                  {[
+                    t.projectName,
+                    `${t.itemCount} ${t.itemCount === 1 ? "item" : "items"}`,
+                    t.unseenByAgent > 0 ? "agents haven't read your latest" : "agents are up to date",
+                    ago(t.updatedAt),
+                  ]
                     .filter(Boolean)
                     .join(" · ")}
                 </ItemDescription>
@@ -128,13 +133,22 @@ function NewThread() {
         </FieldGroup>
         <DialogFooter>
           <Button
-            disabled={!title.trim() || createThread.isPending}
-            onClick={async () => {
-              const res = await createThread.mutateAsync({ title, description: description || undefined, project: project || undefined })
+            disabled={!title.trim()}
+            onClick={() => {
+              // The thread shows up in the list at once; we open it as soon as the server has given it its id.
+              createThread.mutate(
+                {
+                  title,
+                  description: description || undefined,
+                  project: project || undefined,
+                },
+                {
+                  onSuccess: (res) => location.pathname === "/feedback" && navigate(`/feedback/${res.thread.id}`),
+                }
+              )
               setOpen(false)
               setTitle("")
               setDescription("")
-              navigate(`/feedback/${res.thread.id}`)
             }}
           >
             Start thread
@@ -155,6 +169,8 @@ export function ThreadPage() {
 
   // What was new for me when I opened the thread stays highlighted for this visit,
   // even though we mark it seen straight away.
+  // The ref is read and written during render on purpose: it is set once, on the first load.
+  /* eslint-disable react-hooks/refs */
   const newForMe = useRef<Set<string> | null>(null)
   if (data && !newForMe.current) {
     const s = new Set<string>()
@@ -166,6 +182,7 @@ export function ThreadPage() {
   }
   const seen = actions.seen.mutate
   const hasNew = (newForMe.current?.size ?? 0) > 0
+  /* eslint-enable react-hooks/refs */
   useEffect(() => {
     if (hasNew) seen(id)
   }, [hasNew, id, seen])
@@ -196,7 +213,16 @@ export function ThreadPage() {
         title={thread.title}
         description={[thread.projectName, thread.description].filter(Boolean).join(" · ") || undefined}
         action={
-          <Button variant="outline" size="sm" onClick={() => actions.updateThread.mutate({ id, status: thread.status === "open" ? "closed" : "open" })}>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() =>
+              actions.updateThread.mutate({
+                id,
+                status: thread.status === "open" ? "closed" : "open",
+              })
+            }
+          >
             {thread.status === "open" ? "Close" : "Reopen"}
           </Button>
         }
@@ -211,8 +237,7 @@ export function ThreadPage() {
         <VoiceInput
           placeholder="Add a note: something you noticed, liked, or want changed"
           submitLabel="Add"
-          busy={actions.addItem.isPending}
-          onSubmit={(body) => actions.addItem.mutateAsync({ threadId: id, body }).then(() => toast.add({ title: "Added", description: "Agents will see it next time they check." }))}
+          onSubmit={(body) => actions.addItem.mutateAsync({ threadId: id, body })}
         />
       )}
 
@@ -252,7 +277,10 @@ function FeedbackItemView({ item, isNew }: { item: FeedbackItem; isNew: (key: st
   const actions = useFeedbackActions()
   const [replying, setReplying] = useState(false)
   const done = item.status === "addressed" || item.status === "wont_do"
-  const statusItems = FEEDBACK_STATUSES.map((s) => ({ value: s, label: FEEDBACK_STATUS_LABEL[s] }))
+  const statusItems = FEEDBACK_STATUSES.map((s) => ({
+    value: s,
+    label: FEEDBACK_STATUS_LABEL[s],
+  }))
   const highlight = isNew(`i${item.id}`) || (item.author === "me" && !item.seenByAgentAt)
 
   return (
@@ -264,6 +292,7 @@ function FeedbackItemView({ item, isNew }: { item: FeedbackItem; isNew: (key: st
         <SeenMark author={item.author} seenByAgentAt={item.seenByAgentAt} />
       </div>
       <p className={cn("text-[15px] leading-relaxed whitespace-pre-wrap", done && "text-muted-foreground")}>{item.body}</p>
+      <LinkChips links={item.links} />
       {item.comments.length > 0 && (
         <ol className="flex flex-col gap-2 border-l-2 pl-3">
           {item.comments.map((c) => {
@@ -290,12 +319,23 @@ function FeedbackItemView({ item, isNew }: { item: FeedbackItem; isNew: (key: st
           submitLabel="Comment"
           rows={1}
           autoFocus
-          busy={actions.comment.isPending}
-          onSubmit={(body) => actions.comment.mutateAsync({ itemId: item.id, body }).then(() => setReplying(false))}
+          onSubmit={(body) => {
+            setReplying(false)
+            return actions.comment.mutateAsync({ itemId: item.id, body })
+          }}
         />
       ) : (
         <div className="flex items-center justify-between gap-2">
-          <Select items={statusItems} value={item.status} onValueChange={(v) => actions.updateItem.mutate({ id: item.id, status: v as FeedbackStatus })}>
+          <Select
+            items={statusItems}
+            value={item.status}
+            onValueChange={(v) =>
+              actions.updateItem.mutate({
+                id: item.id,
+                status: v as FeedbackStatus,
+              })
+            }
+          >
             <SelectTrigger size="sm" className="w-40" aria-label="Status">
               {item.status === "addressed" && <Icon icon={CheckmarkCircle02Icon} className="text-brand" />}
               <SelectValue />

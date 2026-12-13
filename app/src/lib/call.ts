@@ -7,7 +7,9 @@ import { CallTools } from "./call-tools"
 export type CallState = "idle" | "connecting" | "listening" | "thinking" | "speaking" | "doing" | "ended"
 export type CallLine = { id: string; role: "user" | "assistant"; text: string; final: boolean }
 
-type Ev = Record<string, any> // OpenAI Realtime server events: loosely typed on purpose
+// OpenAI Realtime server events: loosely typed on purpose.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Ev = Record<string, any>
 
 /** Whether this browser can do a call at all. */
 export const callSupported = () => typeof RTCPeerConnection !== "undefined" && !!navigator.mediaDevices?.getUserMedia
@@ -94,12 +96,40 @@ export function useVoiceCall() {
     [qc],
   )
 
+  const runTool = async (callId: string, name: string, rawArgs: string) => {
+    const r = run.current
+    if (r.handled.has(callId)) return
+    r.handled.add(callId)
+    let args: Record<string, unknown> = {}
+    try {
+      args = JSON.parse(rawArgs || "{}")
+    } catch {
+      /* the tool will say what's missing */
+    }
+    if (name === "end_call") {
+      // Let the goodbye finish playing, then hang up.
+      r.endSummary = String(args.summary ?? "")
+      send({ type: "conversation.item.create", item: { type: "function_call_output", call_id: callId, output: JSON.stringify({ status: "ok" }) } })
+      if (!r.speaking) window.setTimeout(() => finish(r.endSummary), 1200)
+      window.setTimeout(() => finish(r.endSummary), 12_000)
+      return
+    }
+    r.busyTools++
+    setDoing(name.replace(/_/g, " "))
+    settle()
+    const out = await r.tools!.run(name, args)
+    r.busyTools--
+    setDoing(null)
+    send({ type: "conversation.item.create", item: { type: "function_call_output", call_id: callId, output: JSON.stringify(out) } })
+    send({ type: "response.create" })
+    settle()
+  }
+
   const onEvent = useCallback(
     (ev: Ev) => {
       const r = run.current
       switch (ev.type) {
         case "input_audio_buffer.speech_started":
-          r.userTurns++
           settle()
           break
         case "input_audio_buffer.speech_stopped":
@@ -111,6 +141,8 @@ export function useVoiceCall() {
           break
         }
         case "conversation.item.input_audio_transcription.completed":
+          // A turn counts only when words were heard: a cough isn't a "yes".
+          if (String(ev.transcript ?? "").trim()) r.userTurns++
           upsert(ev.item_id, "user", { text: String(ev.transcript ?? "").trim(), final: true })
           break
         case "response.output_audio_transcript.delta":
@@ -160,34 +192,12 @@ export function useVoiceCall() {
     [finish],
   )
 
-  const runTool = async (callId: string, name: string, rawArgs: string) => {
-    const r = run.current
-    if (r.handled.has(callId)) return
-    r.handled.add(callId)
-    let args: Record<string, unknown> = {}
-    try {
-      args = JSON.parse(rawArgs || "{}")
-    } catch {
-      /* the tool will say what's missing */
-    }
-    if (name === "end_call") {
-      // Let the goodbye finish playing, then hang up.
-      r.endSummary = String(args.summary ?? "")
-      send({ type: "conversation.item.create", item: { type: "function_call_output", call_id: callId, output: JSON.stringify({ status: "ok" }) } })
-      if (!r.speaking) window.setTimeout(() => finish(r.endSummary), 1200)
-      window.setTimeout(() => finish(r.endSummary), 12_000)
-      return
-    }
-    r.busyTools++
-    setDoing(name.replace(/_/g, " "))
-    settle()
-    const out = await r.tools!.run(name, args)
-    r.busyTools--
-    setDoing(null)
-    send({ type: "conversation.item.create", item: { type: "function_call_output", call_id: callId, output: JSON.stringify(out) } })
-    send({ type: "response.create" })
-    settle()
-  }
+  const toggleMute = useCallback(() => {
+    const tracks = run.current.stream?.getAudioTracks() ?? []
+    const next = !(tracks[0]?.enabled === false)
+    tracks.forEach((t) => (t.enabled = !next))
+    setMuted(next)
+  }, [])
 
   const start = useCallback(async () => {
     const r = run.current
@@ -330,13 +340,6 @@ export function useVoiceCall() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state, onEvent, finish, qc])
-
-  const toggleMute = useCallback(() => {
-    const tracks = run.current.stream?.getAudioTracks() ?? []
-    const next = !(tracks[0]?.enabled === false)
-    tracks.forEach((t) => (t.enabled = !next))
-    setMuted(next)
-  }, [])
 
   const end = useCallback(() => finish(null), [finish])
   useEffect(

@@ -138,7 +138,11 @@ export async function endVoiceCall(
   id: number,
   input: { seconds: number; summary?: string; actions?: VoiceAction[]; usage?: Partial<VoiceUsage> },
 ) {
-  const seconds = Math.max(0, Math.min(MAX_CALL_SECONDS, Math.round(Number(input.seconds) || 0)))
+  const started = await env.DB.prepare(`SELECT started_at FROM voice_calls WHERE id = ? AND person = ? AND ended_at IS NULL`).bind(id, PERSON).first<{ started_at: number }>()
+  if (!started) return null
+  // The phone reports its own length; never believe more than the wall clock allows.
+  const wall = Math.ceil((now() - started.started_at) / 1000)
+  const seconds = Math.max(0, Math.min(MAX_CALL_SECONDS, wall, Math.round(Number(input.seconds) || 0)))
   const usage = { ...emptyUsage(), ...input.usage }
   const actions = (input.actions ?? []).slice(0, 100).map((a) => ({ tool: String(a.tool).slice(0, 40), cardId: a.cardId, text: String(a.text).slice(0, 400), at: a.at }))
   const row = await env.DB.prepare(

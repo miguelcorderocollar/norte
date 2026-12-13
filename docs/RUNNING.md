@@ -18,7 +18,7 @@ npm run seed             # in another terminal: round-2 questions, examples, a f
 
 **Voice notes:** put an OpenRouter key in `.dev.vars` as `OPENROUTER_API_KEY=…` and restart. Until then the mic button explains that it's missing, and typing works.
 
-**Voice calls (#15):** put an OpenAI key in `.dev.vars` as `OPENAI_API_KEY=…` and restart; in production `cf workers secrets` it as `OPENAI_API_KEY`. The Worker only uses it to mint 60-second client secrets (`POST /api/voice/session`); the phone then talks to OpenAI over WebRTC with model `gpt-realtime-2.1-mini`. Open `/call`. Settings has the on/off switch, voice and the daily minute cap (enforced when a call starts, and the phone hangs up at the limit). The call's migration is `0006_voice_calls.sql`; renumber it if another migration lands first.
+**Voice calls (#15):** put an OpenAI key in `.dev.vars` as `OPENAI_API_KEY=…` and restart; in production `cf workers secrets` it as `OPENAI_API_KEY`. The Worker only uses it to mint 60-second client secrets (`POST /api/voice/session`); the phone then talks to OpenAI over WebRTC with model `gpt-realtime-2.1-mini`. Open `/call`. Settings has the on/off switch, voice and the daily minute cap (enforced when a call starts, and the phone hangs up at the limit). The call's migration is `0007_voice_calls.sql`.
 
 **Calls with the screen locked (Android):** the call holds a screen wake lock and a Media Session (title, hang-up and mute actions), and the remote audio plays through an `<audio>` element. Chrome's docs say the wake lock is released when the page is hidden and that it doesn't survive the power button; they don't say whether mic capture continues with the screen off. So this is untested: try a call, lock the phone, talk for a minute. If the model goes quiet, the fallback is a real phone number (Twilio, about $1 a month).
 
@@ -58,6 +58,10 @@ Open that URL on the Android phone in Chrome, then **Add to Home screen**, then 
 **After signing in:** Settings → Agents → **Create key** for each machine, then `scripts/install-agent-setup.sh https://norte.mcc-apps.workers.dev <key> --apply`.
 
 The `cf` CLI and `cloudflare.config.ts` are new (late 2026) and replace `wrangler.jsonc`. If a step above has drifted, `npx cf --help` is the source of truth.
+
+## CI
+
+`.github/workflows/ci.yml` runs on every pull request and on pushes to `main`. In `app/` it runs `npm ci`, `npm run typecheck`, the Worker `tsc`, `npm run lint`, `npm test` and `npm run build`. It needs no secrets. To get the same result locally, run those commands in that order.
 
 ## What's where
 
