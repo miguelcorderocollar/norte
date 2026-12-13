@@ -26,6 +26,17 @@ export const EFFORTS = [
 export type Effort = (typeof EFFORTS)[number]["id"]
 export const EFFORT_IDS = EFFORTS.map((e) => e.id) as [Effort, ...Effort[]]
 
+/** How much a card matters, most first. Order here is the sort order; "drop everything" is `blocking`, not a level. */
+export const PRIORITIES = [
+  { id: "high", label: "High", hint: "Matters most; look at it soon" },
+  { id: "normal", label: "Normal", hint: "The usual" },
+  { id: "low", label: "Low", hint: "Whenever there's a quiet moment" },
+] as const
+export type Priority = (typeof PRIORITIES)[number]["id"]
+export const PRIORITY_IDS = PRIORITIES.map((p) => p.id) as [Priority, ...Priority[]]
+export const DEFAULT_PRIORITY: Priority = "normal"
+export const priorityLabel = (id: string) => PRIORITIES.find((p) => p.id === id)?.label ?? id
+
 export const CARD_TYPES = ["question", "offer", "approval", "task"] as const
 export type CardType = (typeof CARD_TYPES)[number]
 export const TYPE_LABEL: Record<CardType, string> = { question: "Question", offer: "Offer", approval: "Approval", task: "Task" }
@@ -81,6 +92,7 @@ export type Card = {
   kind: Kind
   effort: Effort
   blocking: boolean
+  priority: Priority
   askedBy: AskedBy
   status: CardStatus
   deferredUntil: number | null

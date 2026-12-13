@@ -63,8 +63,8 @@ export async function voiceUsage(env: Env): Promise<VoiceUsageToday> {
 async function snapshot(env: Env) {
   const waiting = await listCards(env, { status: ["waiting"], order: "focus", limit: 500 })
   const top = waiting.slice(0, 8)
-  const lines = top.map((c) => `- #${c.id} [${c.projectName}, ${c.kind}${c.blocking ? ", blocking" : ""}, ${c.effort}] ${c.ask}`)
-  return `Waiting now: ${waiting.length} card${waiting.length === 1 ? "" : "s"}.${lines.length ? `\nMost pressing first:\n${lines.join("\n")}` : ""}`
+  const lines = top.map((c) => `- #${c.id} [${c.projectName}, ${c.kind}${c.blocking ? ", blocking" : ""}${c.priority !== "normal" ? `, ${c.priority} priority` : ""}, ${c.effort}] ${c.ask}`)
+  return `Waiting now: ${waiting.length} card${waiting.length === 1 ? "" : "s"}.${lines.length ? `\nMost pressing first (blocking, then priority):\n${lines.join("\n")}` : ""}`
 }
 
 export function instructions(snap: string, remainingSeconds: number) {

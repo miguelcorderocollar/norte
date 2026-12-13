@@ -178,6 +178,7 @@ export async function seed(env: Env, reset = false) {
       kind: "architecture",
       effort: "minute",
       blocking: true,
+      priority: "high",
       replyTo: { branch: "feat/sync", plan: "Write the storage layer with the chosen database." },
     },
     {
@@ -188,6 +189,7 @@ export async function seed(env: Env, reset = false) {
       defaultAction: "Leave it open.",
       kind: "review",
       effort: "tap",
+      priority: "high",
       links: [
         { url: "https://github.com/miguelcorderocollar/norte/pull/12", title: "Add the export button", state: "open" },
         "https://github.com/miguelcorderocollar/norte/issues/9",
@@ -203,6 +205,7 @@ export async function seed(env: Env, reset = false) {
       defaultAction: "Use 'Nothing needs you right now.'",
       kind: "design",
       effort: "think",
+      priority: "low",
     },
   ]
   for (const c of examples) {

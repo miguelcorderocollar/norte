@@ -1,6 +1,6 @@
 import { useSearchParams } from "react-router"
 import { Search01Icon } from "@hugeicons/core-free-icons"
-import { EFFORTS, KINDS } from "@shared/model"
+import { EFFORTS, KINDS, PRIORITIES } from "@shared/model"
 import { PageHeader } from "@/components/app-shell"
 import { CardRow } from "@/components/card-row"
 import { Icon, KIND_ICON } from "@/components/icons"
@@ -27,6 +27,7 @@ export function BrowsePage() {
   const project = params.get("project") ?? ""
   const kinds = params.get("kind")?.split(",").filter(Boolean) ?? []
   const efforts = params.get("effort")?.split(",").filter(Boolean) ?? []
+  const priorities = params.get("priority")?.split(",").filter(Boolean) ?? []
   const q = params.get("q") ?? ""
 
   const set = (key: string, value: string | string[] | null) => {
@@ -43,6 +44,7 @@ export function BrowsePage() {
     project: project || undefined,
     kind: kinds,
     effort: efforts,
+    priority: priorities,
     q: q || undefined,
     deferred: true,
     order: tab === "waiting" ? "focus" : "recent",
@@ -98,6 +100,13 @@ export function BrowsePage() {
             ))}
           </ToggleGroup>
         </div>
+        <ToggleGroup multiple variant="outline" size="sm" value={priorities} onValueChange={(v) => set("priority", v as string[])}>
+          {PRIORITIES.map((p) => (
+            <ToggleGroupItem key={p.id} value={p.id} className="rounded-full">
+              {p.label} priority
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
         <ToggleGroup multiple variant="outline" size="sm" value={efforts} onValueChange={(v) => set("effort", v as string[])}>
           {EFFORTS.map((e) => (
             <ToggleGroupItem key={e.id} value={e.id} className="rounded-full">

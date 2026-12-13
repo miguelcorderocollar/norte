@@ -27,6 +27,7 @@ import { clearDraft, useDraft, type StoredDraft } from "@/lib/drafts"
 import { ago, snoozeQuick, toLocalInput, when } from "@/lib/time"
 import { cn } from "@/lib/utils"
 import { Icon, KIND_ICON, TYPE_ICON } from "./icons"
+import { PriorityMark, PriorityPicker } from "./priority"
 import { LinkChips } from "./link-chips"
 import { VoiceInput } from "./voice-input"
 import type { VoiceNote } from "@/lib/voice-note"
@@ -49,6 +50,8 @@ export function CardMeta({ card, className }: { card: Card; className?: string }
       </span>
       <span aria-hidden>·</span>
       <span>{effortLabel(card.effort)}</span>
+      {/* Open cards get the picker below; a closed card just shows its mark. */}
+      {card.status !== "waiting" && card.status !== "needs_info" && <PriorityMark priority={card.priority} />}
       {card.blocking && card.status === "waiting" && (
         <Badge variant="outline" className="border-brand/40 text-brand">
           Holding work up
@@ -185,6 +188,7 @@ function CardForm({ card, onDone, draft }: Props & { draft?: StoredDraft }) {
     <article className="flex flex-col gap-5">
       <div className="flex flex-col gap-3">
         <CardMeta card={card} />
+        {(card.status === "waiting" || card.status === "needs_info") && <PriorityPicker card={card} />}
         <h2 className="text-xl leading-snug font-semibold tracking-tight text-balance md:text-2xl">{card.ask}</h2>
         <p className="text-[15px] leading-relaxed text-muted-foreground">{card.why}</p>
         {card.details && <MoreContext details={card.details} />}

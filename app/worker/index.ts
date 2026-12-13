@@ -1,6 +1,6 @@
 import { Hono, type Context, type Next } from "hono"
 import { getAuth } from "./auth"
-import { SEARCH_TYPES, normalizeKind, type Answer, type FeedbackStatus, type SearchType, type Settings } from "@shared/model"
+import { PRIORITY_IDS, SEARCH_TYPES, normalizeKind, type Answer, type Priority, type FeedbackStatus, type SearchType, type Settings } from "@shared/model"
 import {
   addMyNote,
   removeMyNote,
@@ -8,6 +8,7 @@ import {
   answerCard,
   declineCard,
   deferCard,
+  setPriority,
   undoAnswer,
   getCard,
   getEvents,
@@ -122,6 +123,7 @@ api.get("/cards", async (c) => {
     kind: list(q.kind)?.map(normalizeKind),
     effort: list(q.effort),
     blocking: q.blocking === "1",
+    priority: list(q.priority),
     q: q.q || undefined,
     includeDeferred: q.deferred === "1",
     order: (q.order as "focus" | "recent" | "random") || "recent",
@@ -162,6 +164,12 @@ api.post("/cards/:id/undo-answer", async (c) => {
 api.post("/cards/:id/defer", async (c) => {
   const { until } = await c.req.json<{ until: number | null }>()
   return c.json(await deferCard(c.env, id(c), until))
+})
+api.post("/cards/:id/priority", async (c) => {
+  const { priority } = await c.req.json<{ priority: string }>()
+  if (!(PRIORITY_IDS as string[]).includes(priority)) return c.json({ error: `Priority must be one of: ${PRIORITY_IDS.join(", ")}.` }, 400)
+  const card = await setPriority(c.env, id(c), priority as Priority)
+  return card ? c.json(card) : c.json({ error: "Not found" }, 404)
 })
 api.post("/cards/:id/more-info", async (c) => {
   const { question, via } = await c.req.json<{ question: string; via?: "text" | "voice" }>()

@@ -4,6 +4,7 @@ import { STATUS_LABEL, TYPE_LABEL, effortLabel, kindLabel, type Card } from "@sh
 import { Badge } from "@/components/ui/badge"
 import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@/components/ui/item"
 import { ago } from "@/lib/time"
+import { PriorityMark } from "./priority"
 import { MoreContext } from "./card-view"
 import { Icon, KIND_ICON, TYPE_ICON } from "./icons"
 
@@ -39,6 +40,7 @@ export function CardRow({ card }: { card: Card }) {
           </ItemDescription>
         </ItemContent>
         <ItemActions className="flex-col items-end gap-1">
+          {card.status === "waiting" && <PriorityMark priority={card.priority} />}
           {card.status === "needs_info" ? (
             <Badge variant="outline">Asked for more</Badge>
           ) : card.status !== "waiting" ? (
