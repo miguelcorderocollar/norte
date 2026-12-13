@@ -248,6 +248,13 @@ function CardsCard({ s, set }: CardProps) {
           </Field>
           <Field orientation="horizontal">
             <FieldContent>
+              <FieldLabel htmlFor="swipes">Swipe gestures</FieldLabel>
+              <FieldDescription>In Focus on a phone, swipe a card left to skip it or right to snooze it until tomorrow. The Skip button always works.</FieldDescription>
+            </FieldContent>
+            <Switch id="swipes" checked={s.swipeGestures} onCheckedChange={(v) => set({ swipeGestures: v })} />
+          </Field>
+          <Field orientation="horizontal">
+            <FieldContent>
               <FieldLabel>Default wait</FieldLabel>
               <FieldDescription>If an agent doesn't set a date, how long a card waits before its default applies.</FieldDescription>
             </FieldContent>

@@ -77,6 +77,8 @@ export type Card = {
   id: number
   projectId: string
   projectName: string
+  projectIcon: ProjectIcon | null
+  projectAccent: ProjectAccent | null
   type: CardType
   ask: string
   why: string
@@ -119,6 +121,12 @@ export type CardEvent = {
 export const PROJECT_STAGES = ["building", "live"] as const
 export type ProjectStage = (typeof PROJECT_STAGES)[number]
 
+/** Icons a project can pick (keys into the front end's icon map) and the accents (semantic colour tokens). */
+export const PROJECT_ICONS = ["folder", "rocket", "home", "code", "globe", "database", "shopping", "book", "music", "camera", "heart", "star", "briefcase", "game", "brush", "calendar"] as const
+export type ProjectIcon = (typeof PROJECT_ICONS)[number]
+export const PROJECT_ACCENTS = ["brand", "chart-2", "chart-3", "chart-4", "foreground"] as const
+export type ProjectAccent = (typeof PROJECT_ACCENTS)[number]
+
 export type Project = {
   id: string
   name: string
@@ -126,6 +134,9 @@ export type Project = {
   repoUrl: string | null
   interrupt: boolean
   stage: ProjectStage
+  /** null: show the first letter of the name. */
+  icon: ProjectIcon | null
+  accent: ProjectAccent | null
   /** Markdown, optional: how autonomous agents can be here, what is a card and what is not. */
   guidelines: string | null
   createdAt: number
@@ -214,6 +225,10 @@ export type Settings = {
   autoAdvance: boolean
   /** The one-time "we moved you on" explanation has been shown. */
   autoAdvanceNoticeSeen: boolean
+  /** In Focus on touch: swipe left to skip, right to snooze. */
+  swipeGestures: boolean
+  /** The one-time swipe hint has been shown. */
+  swipeHintSeen: boolean
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -231,6 +246,8 @@ export const DEFAULT_SETTINGS: Settings = {
   voiceDailyMinutes: 30,
   autoAdvance: true,
   autoAdvanceNoticeSeen: false,
+  swipeGestures: true,
+  swipeHintSeen: false,
 }
 
 export type HomeSummary = {

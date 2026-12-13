@@ -49,3 +49,13 @@ export function toLocalInput(ms: number) {
   const p = (n: number) => String(n).padStart(2, "0")
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`
 }
+
+/** What the one-tap snooze on Browse does for now: a day. Later this can be a per-project setting. */
+export const DEFAULT_SNOOZE_MS = 24 * 60 * 60 * 1000
+
+/** Snooze choices for the long-press menu: Later today (+3h, only if that is still today), Tomorrow, Next week. */
+export function snoozeOptions(now = new Date()) {
+  const later = new Date(now.getTime() + 3 * 60 * 60 * 1000)
+  const today = later.getDate() === now.getDate() ? [{ label: "Later today", until: later.getTime() }] : []
+  return [...today, ...snoozeQuick(now)]
+}

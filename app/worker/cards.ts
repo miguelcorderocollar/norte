@@ -10,10 +10,12 @@ import type {
   Kind,
   Priority,
   Project,
+  ProjectAccent,
+  ProjectIcon,
   ProjectStage,
   ReplyTo,
 } from "@shared/model"
-import { DEFAULT_PRIORITY, PRIORITIES, PRIORITY_IDS } from "@shared/model"
+import { DEFAULT_PRIORITY, PRIORITIES, PRIORITY_IDS, PROJECT_ACCENTS, PROJECT_ICONS } from "@shared/model"
 import { linkLabel, mergeLinks, normalizeLinks, readLinks, type Link, type LinkInput } from "@shared/links"
 import { PERSON, type Env } from "./env"
 import { getSettings } from "./settings"
@@ -26,11 +28,16 @@ const SIMILAR = 0.55
 const DAY = 86_400_000
 const HOUR = 3_600_000
 
+const asIcon = (v: unknown) => ((PROJECT_ICONS as readonly string[]).includes(v as string) ? (v as ProjectIcon) : null)
+const asAccent = (v: unknown) => ((PROJECT_ACCENTS as readonly string[]).includes(v as string) ? (v as ProjectAccent) : null)
+
 export function rowToCard(r: Row): Card {
   return {
     id: r.id as number,
     projectId: r.project_id as string,
     projectName: (r.project_name as string) ?? (r.project_id as string),
+    projectIcon: asIcon(r.project_icon),
+    projectAccent: asAccent(r.project_accent),
     type: r.type as CardType,
     ask: r.ask as string,
     why: r.why as string,
@@ -63,7 +70,7 @@ export function rowToCard(r: Row): Card {
 /** Sort key from PRIORITIES (first = most important); anything unknown sorts with Normal. */
 const PRIORITY_ORDER = `CASE c.priority ${PRIORITIES.map((p, i) => `WHEN '${p.id}' THEN ${i}`).join(" ")} ELSE ${PRIORITIES.findIndex((p) => p.id === DEFAULT_PRIORITY)} END`
 
-const CARD_SELECT = `SELECT c.*, p.name AS project_name FROM cards c JOIN projects p ON p.id = c.project_id`
+const CARD_SELECT = `SELECT c.*, p.name AS project_name, p.icon AS project_icon, p.accent AS project_accent FROM cards c JOIN projects p ON p.id = c.project_id`
 
 export async function getCard(env: Env, id: number) {
   const r = await env.DB.prepare(`${CARD_SELECT} WHERE c.id = ? AND c.person = ?`).bind(id, PERSON).first()
@@ -107,6 +114,8 @@ function rowToProject(r: Row): Project {
     repoUrl: (r.repo_url as string) ?? null,
     interrupt: !!r.interrupt,
     stage: r.stage === "live" ? "live" : "building",
+    icon: asIcon(r.icon),
+    accent: asAccent(r.accent),
     guidelines: (r.guidelines as string) ?? null,
     createdAt: r.created_at as number,
     lastActivityAt: r.last_activity_at as number,
@@ -161,11 +170,11 @@ export async function upsertProject(
 export async function updateProjectSettings(
   env: Env,
   id: string,
-  patch: { name?: string; description?: string | null; repoUrl?: string | null; interrupt?: boolean; stage?: ProjectStage; guidelines?: string | null },
+  patch: { name?: string; description?: string | null; repoUrl?: string | null; interrupt?: boolean; stage?: ProjectStage; guidelines?: string | null; icon?: string | null; accent?: string | null },
 ) {
   const p = await getProject(env, id)
   if (!p) return null
-  await env.DB.prepare(`UPDATE projects SET name = ?, description = ?, repo_url = ?, interrupt = ?, stage = ?, guidelines = ? WHERE id = ?`)
+  await env.DB.prepare(`UPDATE projects SET name = ?, description = ?, repo_url = ?, interrupt = ?, stage = ?, guidelines = ?, icon = ?, accent = ? WHERE id = ?`)
     .bind(
       patch.name ?? p.name,
       patch.description !== undefined ? patch.description : p.description,
@@ -173,6 +182,8 @@ export async function updateProjectSettings(
       (patch.interrupt ?? p.interrupt) ? 1 : 0,
       patch.stage === "live" || patch.stage === "building" ? patch.stage : p.stage,
       patch.guidelines !== undefined ? patch.guidelines?.trim() || null : p.guidelines,
+      patch.icon !== undefined ? asIcon(patch.icon) : p.icon,
+      patch.accent !== undefined ? asAccent(patch.accent) : p.accent,
       id,
     )
     .run()

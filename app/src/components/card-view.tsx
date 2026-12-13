@@ -28,6 +28,7 @@ import { ago, snoozeQuick, toLocalInput, when } from "@/lib/time"
 import { cn } from "@/lib/utils"
 import { Icon, KIND_ICON, TYPE_ICON } from "./icons"
 import { PriorityMark, PriorityPicker } from "./priority"
+import { ProjectMark } from "./project-icon"
 import { LinkChips } from "./link-chips"
 import { VoiceInput } from "./voice-input"
 import type { VoiceNote } from "@/lib/voice-note"
@@ -35,7 +36,8 @@ import type { VoiceNote } from "@/lib/voice-note"
 export function CardMeta({ card, className }: { card: Card; className?: string }) {
   return (
     <div className={cn("flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground", className)}>
-      <Link to={`/projects/${card.projectId}`} className="font-medium text-foreground hover:underline">
+      <Link to={`/projects/${card.projectId}`} className="inline-flex items-center gap-1.5 font-medium text-foreground hover:underline">
+        <ProjectMark name={card.projectName} icon={card.projectIcon} accent={card.projectAccent} className="size-5 rounded-md text-[10px]" />
         {card.projectName}
       </Link>
       <span aria-hidden>·</span>
