@@ -55,7 +55,7 @@ export function QuickFeedback({ aboveTabBar }: { aboveTabBar: boolean }) {
             >
               <Icon icon={KeyboardIcon} size={20} />
             </Button>
-            <Button className="" onClick={voice.stopAndSend} aria-label="Send feedback: stop recording and file it">
+            <Button onClick={voice.stopAndSend} aria-label="Send feedback: stop recording and file it">
               <Icon icon={SentIcon} data-icon="inline-start" />
               Send
             </Button>

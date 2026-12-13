@@ -24,7 +24,7 @@ export function RelationChips({ relations, className }: { relations: Relation[];
             key={r.id}
             to={to}
             title={o.label}
-            className="inline-flex h-7 max-w-full items-center gap-1.5 rounded-full border bg-card px-2.5 text-xs text-foreground transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+            className="inline-flex h-7 max-w-full items-center gap-1.5 rounded-md border bg-card px-2.5 text-xs text-foreground transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
           >
             <Icon icon={relationIcon(r)} size={13} className="shrink-0 text-muted-foreground" />
             <span className="shrink-0 text-muted-foreground">{relationLabel(r)}</span>
