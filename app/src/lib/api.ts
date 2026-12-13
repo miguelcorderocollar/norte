@@ -1,6 +1,6 @@
 import { useRef } from "react"
 import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient, type QueryKey, type UseMutationResult } from "@tanstack/react-query"
-import type { Answer, Card, CardEvent, FeedbackItem, FeedbackStatus, FeedbackThread, HomeSummary, Project, SearchResults, SearchType, Settings } from "@shared/model"
+import type { Answer, Card, CardEvent, FeedbackItem, FeedbackStatus, FeedbackThread, HomeSummary, Project, ProjectStage, SearchResults, SearchType, Settings } from "@shared/model"
 import { useNavigate } from "react-router"
 import { toast } from "@/components/ui/toast"
 import { clearDraft, setDraft, type Draft } from "./drafts"
@@ -629,7 +629,8 @@ export function useSaveProject() {
     {
       id: string
       interrupt?: boolean
-      budget?: number | null
+      stage?: ProjectStage
+      guidelines?: string | null
       name?: string
       description?: string | null
       repoUrl?: string | null
