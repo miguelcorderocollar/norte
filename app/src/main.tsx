@@ -23,6 +23,7 @@ import {
   ProjectRoute,
   ProjectsRoute,
   SettingsRoute,
+  StatsRoute,
   ThreadRoute,
 } from "@/lib/lazy-routes"
 import { ApiError, useMe } from "@/lib/api"
@@ -70,6 +71,7 @@ createRoot(document.getElementById("root")!).render(
                       <Route path="feedback" element={<FeedbackRoute />} />
                       <Route path="feedback/:id" element={<ThreadRoute />} />
                       <Route path="settings" element={<SettingsRoute />} />
+                      <Route path="settings/stats" element={<StatsRoute />} />
                       <Route path="*" element={<HomePage />} />
                     </Route>
                   </Routes>

@@ -32,6 +32,7 @@ import {
   updateThread,
 } from "./feedback"
 import { handleMcp } from "./mcp"
+import { getStats } from "./stats"
 import { ensureMigrated } from "./migrate"
 import {
   countSubscriptions,
@@ -280,6 +281,8 @@ api.post("/voice/calls/:id/end", async (c) => {
   const call = await endVoiceCall(c.env, id(c), await c.req.json())
   return call ? c.json(call) : c.json({ error: "Not found or already ended." }, 404)
 })
+
+api.get("/stats", async (c) => c.json(await getStats(c.env, Number(c.req.query("weeks")) || 12)))
 
 api.get("/settings", async (c) => c.json(await getSettings(c.env)))
 api.patch("/settings", async (c) => c.json(await saveSettings(c.env, await c.req.json<Partial<Settings>>())))
