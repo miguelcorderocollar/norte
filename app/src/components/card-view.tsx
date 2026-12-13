@@ -137,7 +137,7 @@ function CardForm({ card, onDone, draft }: Props & { draft?: StoredDraft }) {
 
   const defer = (until: number, label: string) => {
     clearDraft(card.id)
-    actions.defer.mutate({ id: card.id, until })
+    actions.defer.mutate({ id: card.id, until, from: "card" })
     setPickOpen(false)
     toast.add({
       title: `Snoozed until ${label}`,

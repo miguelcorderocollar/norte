@@ -2,6 +2,7 @@ import { useCallback, useSyncExternalStore } from "react"
 import { useQueryClient, type QueryClient } from "@tanstack/react-query"
 import type { FeedbackItem, FeedbackThread } from "@shared/model"
 import { toast } from "@/components/ui/toast"
+import { track } from "./analytics"
 import { api } from "./api"
 import { sent } from "./sounds"
 import { transcribeNote, type VoiceNote } from "./voice-note"
@@ -121,5 +122,11 @@ function quickSend(qc: QueryClient, input: { text: string } | { voice: VoiceNote
 
 export function useQuickFeedback() {
   const qc = useQueryClient()
-  return useCallback((input: { text: string } | { voice: VoiceNote }) => quickSend(qc, input), [qc])
+  return useCallback(
+    (input: { text: string } | { voice: VoiceNote }) => {
+      track("quick_note", { via: "voice" in input ? "voice" : "text" })
+      quickSend(qc, input)
+    },
+    [qc],
+  )
 }

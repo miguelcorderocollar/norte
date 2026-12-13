@@ -3,6 +3,7 @@ import { keepPreviousData, onlineManager, useMutation, useQuery, useQueryClient,
 import type { Answer, Card, CardEvent, FeedbackItem, FeedbackStatus, FeedbackThread, HomeSummary, NoteTag, Priority, Project, ProjectAccent, ProjectIcon, ProjectStage, SearchResults, SearchType, Settings } from "@shared/model"
 import { useNavigate } from "react-router"
 import { toast } from "@/components/ui/toast"
+import { track, type EventName, type Props } from "./analytics"
 import { clearDraft, setDraft, type Draft } from "./drafts"
 import { transcribeNote, VoiceFailed, type VoiceNote } from "./voice-note"
 import type { VoiceCall, VoiceUsageToday } from "@shared/voice"
@@ -359,6 +360,8 @@ function patchCard(qc: QueryClient, id: number, fn: (c: Card) => Card, event?: {
   }
 }
 
+const CARD_EVENTS: Record<string, EventName> = { answer: "card_answer", decline: "card_decline", defer: "card_snooze", "more-info": "card_more_info", priority: "card_priority", note: "card_note" }
+
 /** A replayed action says so: the server answers 409 if the card was decided in the meantime. */
 export const withReplay = (body: unknown, replay: boolean) => (replay && body && typeof body === "object" ? { ...body, replay: true } : body)
 
@@ -383,7 +386,8 @@ function useCardMutation<V extends { id: number }>(
   patch: (c: Card, v: V) => Card,
   event?: (v: V) => { type: string; body: string | null },
   draft?: (v: V) => Draft | undefined,
-  fill?: (v: V, text: string) => V
+  fill?: (v: V, text: string) => V,
+  props?: (v: V) => Props
 ) {
   const navigate = useNavigate()
   return useOptimistic<V, Card>({
@@ -394,6 +398,7 @@ function useCardMutation<V extends { id: number }>(
     mutationFn: (v) => api<Card>(`/cards/${v.id}/${path}`, { method: "POST", json: withReplay(body(v), queuedOffline.has(v)) }),
     apply: (qc, v) => {
       startedAt.set(v, Date.now())
+      track(CARD_EVENTS[path], { cardId: v.id, ...props?.(v) })
       return patchCard(qc, v.id, (c) => patch(c, v), event?.(v))
     },
     // A success clears the card's draft, wherever it was sent from, so a stale one never refills the box.
@@ -429,7 +434,8 @@ export function useCardActions() {
         body: [v.answer.choice && `Chose: ${v.answer.choice}`, v.answer.text].filter(Boolean).join("\n"),
       }),
       (v) => ({ mode: "reply", picked: v.answer.choice ?? null, text: v.answer.via === "tap" ? undefined : v.answer.text }),
-      (v, text) => ({ ...v, answer: { ...v.answer, text } })
+      (v, text) => ({ ...v, answer: { ...v.answer, text } }),
+      (v) => ({ via: v.answer.via })
     ),
     decline: useCardMutation<{ id: number; reason?: string }>(
       "Couldn't decline it",
@@ -442,13 +448,20 @@ export function useCardActions() {
         answeredAt: Date.now(),
         deferredUntil: null,
       }),
-      (v) => ({ type: "declined", body: v.reason?.trim() || null })
+      (v) => ({ type: "declined", body: v.reason?.trim() || null }),
+      undefined,
+      undefined,
+      (v) => ({ hasReason: !!v.reason?.trim() })
     ),
-    defer: useCardMutation<{ id: number; until: number | null }>(
+    defer: useCardMutation<{ id: number; until: number | null; from?: "card" | "swipe" | "list" }>(
       "Couldn't snooze it",
       "defer",
       CARD_BODIES["defer"],
-      (c, v) => ({ ...c, deferredUntil: v.until })
+      (c, v) => ({ ...c, deferredUntil: v.until }),
+      undefined,
+      undefined,
+      undefined,
+      (v) => ({ from: v.from, cleared: v.until === null })
     ),
     moreInfo: useCardMutation<{
       id: number
@@ -467,7 +480,8 @@ export function useCardActions() {
       }),
       (v) => ({ type: "more_info_requested", body: v.question.trim() }),
       (v) => ({ mode: "ask", text: v.question }),
-      (v, text) => ({ ...v, question: text })
+      (v, text) => ({ ...v, question: text }),
+      (v) => ({ via: v.via })
     ),
     priority: useCardMutation<{ id: number; priority: Priority }>(
       "Couldn't change the priority",
@@ -552,6 +566,7 @@ export function useFeedbackActions() {
           json: { body: v.body },
         }),
       apply: (qc, v) => {
+        track("feedback_added", { threadId: v.threadId, via: v.voice ? "voice" : "text" })
         const t = Date.now()
         const item: FeedbackItem = {
           id: nextTempId(),
@@ -679,6 +694,7 @@ export function useSaveSettings() {
     touches: [["settings"]],
     mutationFn: (patch) => api<Settings>("/settings", { method: "PATCH", json: patch }),
     apply: (qc, patch) => {
+      track("settings_changed", { keys: Object.keys(patch).join(",") })
       const old = qc.getQueryData<Settings>(["settings"])
       qc.setQueryData<Settings>(["settings"], (s) => s && { ...s, ...patch })
       // Undo only the keys this change touched.
