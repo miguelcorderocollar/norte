@@ -17,7 +17,11 @@ npm run typecheck    # front end; worker: npx tsc -p tsconfig.worker.json --noEm
 npm run build        # the gate before any PR
 ```
 
-UI is shadcn on Base UI (`render`, not `asChild`), hugeicons, Tailwind 4 tokens. Use semantic tokens, never raw colours. Check pages at phone width (390px) in light and dark before calling UI work done.
+## Fast, always
+
+Norte must feel instant. Every action (answer, add, comment, status change) updates the screen at once with an optimistic update and syncs in the background; on failure, roll back and say what happened. No spinners for actions under normal conditions. A one- or two-second wait after a tap is a bug.
+
+UI is shadcn on Base UI (`render`, not `asChild`), hugeicons, Tailwind 4 tokens. Use semantic tokens, never raw colours. Check pages at phone width (390px) in light and dark before calling UI work done. Aim for the polish of apps like Linear or Things, not a plain component demo.
 
 ## Dogfooding: we use Norte to build Norte
 
