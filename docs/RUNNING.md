@@ -63,6 +63,20 @@ The `cf` CLI and `cloudflare.config.ts` are new (late 2026) and replace `wrangle
 
 Search uses an FTS5 virtual table (`search_index`, migration `0006_search.sql`). D1 can't export a database that has virtual tables (https://developers.cloudflare.com/d1/best-practices/import-export-data/). To export: drop the index and its triggers first, export, then recreate them by re-running the SQL in `0006_search.sql` (it also refills the index from the data). The index holds nothing that isn't in the other tables. Migrations that rebuild a table with search triggers on it must recreate those triggers.
 
+## Health check
+
+`scripts/health.sh` reads the last 24 hours of Worker and D1 use with the `cf` CLI and its existing login (read only, no tokens). Run it at session start and after each deploy.
+
+It prints requests, errors, CPU p50 and p99 against the free plan's 10 ms limit, exceeded-CPU counts, and D1 rows read and written against the free daily limits. It exits 2 and prints "Needs attention" when:
+
+- the error rate is above 1%,
+- any request exceeded CPU or resources,
+- CPU p99 is above 10 ms,
+- D1 rows read are above 4.5M a day (free limit 5M),
+- D1 rows written are above 90k a day (free limit 100k).
+
+When it exits 2, the coordinator makes a Norte card for Miguel (`only_you`) with the numbers and the options (slim the hot path, or Workers Paid at $5/month). Thresholds live at the top of the script. Numbers come from `cf sql query` (`events.workersInvocations`) and `cf d1 insights`.
+
 ## CI
 
 `.github/workflows/ci.yml` runs on every pull request and on pushes to `main`. In `app/` it runs `npm ci`, `npm run typecheck`, the Worker `tsc`, `npm run lint`, `npm test` and `npm run build`. It needs no secrets. To get the same result locally, run those commands in that order.
