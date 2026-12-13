@@ -37,7 +37,11 @@ cloudflared tunnel --url http://localhost:5173    # prints https://<random>.tryc
 
 Open that URL on the Android phone in Chrome, then **Add to Home screen**, then Settings → **Notify this device**. The tunnel URL changes every time, and anyone with it can open the app while it runs, because dev mode has no login. Use it for short tests only.
 
-## Deploying to Cloudflare (when we decide to)
+## Deploying to Cloudflare
+
+**Current deployment (2026-12-13):** https://norte.mcc-apps.workers.dev. The database is empty, and it's locked: every API route returns 401 until Cloudflare Access is set up, and `/mcp` only accepts keys created in the deployed app. The account's workers.dev subdomain is `mcc-apps` (changeable in the dashboard).
+
+Redeploy: `cd app && npx cf deploy --provision --secrets-file <file>`. Secrets persist between deploys, so the file is only needed when a secret changes. The first deploy has to run in a terminal, because `cf` registers the workers.dev subdomain through an interactive prompt.
 
 What's needed from Miguel:
 1. A Cloudflare account (free plan).
