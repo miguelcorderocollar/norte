@@ -18,6 +18,7 @@ import type {
 import { DEFAULT_PRIORITY, PRIORITIES, PRIORITY_IDS, PROJECT_ACCENTS, PROJECT_ICONS } from "@shared/model"
 import { linkLabel, mergeLinks, normalizeLinks, readLinks, type Link, type LinkInput } from "@shared/links"
 import { PERSON, type Env } from "./env"
+import { addRelation, loadRelations, type RelateResult } from "./relations"
 import { getSettings } from "./settings"
 import { guidelinesNotice } from "./stage"
 import { now, parseJson, similarity, slugify } from "./util"
@@ -49,6 +50,7 @@ export function rowToCard(r: Row): Card {
     defaultAt: r.default_at as number,
     replyTo: parseJson<ReplyTo>(r.reply_to, {}),
     links: readLinks(parseJson<unknown>(r.links, [])),
+    relations: [],
     kind: r.kind as Kind,
     effort: r.effort as Effort,
     blocking: !!r.blocking,
@@ -74,7 +76,10 @@ const CARD_SELECT = `SELECT c.*, p.name AS project_name, p.icon AS project_icon,
 
 export async function getCard(env: Env, id: number) {
   const r = await env.DB.prepare(`${CARD_SELECT} WHERE c.id = ? AND c.person = ?`).bind(id, PERSON).first()
-  return r ? rowToCard(r) : null
+  if (!r) return null
+  const card = rowToCard(r)
+  card.relations = (await loadRelations(env, "card", [id])).get(id) ?? []
+  return card
 }
 
 export async function getEvents(env: Env, cardId: number): Promise<CardEvent[]> {
@@ -237,6 +242,10 @@ export type AskInput = {
   defaultInDays?: number
   replyTo?: ReplyTo
   links?: LinkInput[]
+  /** This card is a second round of an earlier card. */
+  follows?: number
+  /** This card came from these feedback items. */
+  fromFeedback?: number[]
   kind: Kind
   effort: Effort
   blocking?: boolean
@@ -246,7 +255,7 @@ export type AskInput = {
 }
 
 export type AskOutcome =
-  | { outcome: "created"; card: Card }
+  | { outcome: "created"; card: Card; relationErrors?: string[] }
   | { outcome: "merged"; card: Card }
   | { outcome: "declined_before"; card: Card }
   | { outcome: "answered_before"; card: Card }
@@ -256,7 +265,8 @@ export async function askCard(env: Env, input: AskInput): Promise<AskOutcome> {
   const project = await upsertProject(env, { project: input.project, name: input.projectName, repoUrl: input.repoUrl })
   const who = [input.askedBy?.agent, input.askedBy?.host, input.askedBy?.machine].filter(Boolean).join(" · ") || "agent"
 
-  if (!input.force) {
+  // A second round is meant to look like the first one: don't fold it into the old card.
+  if (!input.force && !input.follows) {
     const { results } = await env.DB.prepare(
       `${CARD_SELECT} WHERE c.project_id = ? AND c.status IN ('waiting','needs_info','declined','answered','picked_up') AND c.created_at > ? ORDER BY c.created_at DESC LIMIT 300`,
     )
@@ -316,7 +326,22 @@ export async function askCard(env: Env, input: AskInput): Promise<AskOutcome> {
   const id = res.meta.last_row_id as number
   await addEvent(env, id, "agent", "asked", null, who)
   await touchProject(env, project.id)
-  return { outcome: "created", card: (await getCard(env, id))! }
+  const relationErrors: string[] = []
+  const tie = async (res: Promise<RelateResult>) => {
+    const r = await res
+    if (!r.ok) relationErrors.push(r.error)
+    return r
+  }
+  const self = { type: "card" as const, id }
+  if (input.follows !== undefined) {
+    const r = await tie(addRelation(env, self, { type: "card", id: input.follows }, "follows"))
+    if (r.ok) await addEvent(env, id, "agent", "linked", `Follows card #${input.follows}`, who)
+  }
+  for (const f of [...new Set(input.fromFeedback ?? [])]) {
+    const r = await tie(addRelation(env, self, { type: "feedback", id: f }, "from_feedback"))
+    if (r.ok) await addEvent(env, id, "agent", "linked", `From feedback item ${f}`, who)
+  }
+  return { outcome: "created", card: (await getCard(env, id))!, relationErrors: relationErrors.length ? relationErrors : undefined }
 }
 
 export async function updateCardByAgent(
