@@ -250,7 +250,7 @@ export function ThreadPage() {
   }, [data, hash])
 
   const items = useMemo(() => {
-    const all = (data?.items ?? []).filter((i) => !text.trim() || matchesAll(`${i.body} ${i.comments.map((c) => c.body).join(" ")}`, text))
+    const all = (data?.items ?? []).filter((i) => !text.trim() || matchesAll(`${i.title} ${i.body} ${i.comments.map((c) => c.body).join(" ")}`, text))
     return filter === "all" ? all : all.filter((i) => i.status === filter)
   }, [data, filter, text])
 
@@ -362,6 +362,47 @@ function SeenMark({ author, seenByAgentAt }: { author: "me" | "agent"; seenByAge
   )
 }
 
+/** The item's short title. Tap to change it; a title you type is kept. Hidden when the note is as short as its title. */
+function ItemHeading({ item }: { item: FeedbackItem }) {
+  const actions = useFeedbackActions()
+  const [editing, setEditing] = useState(false)
+  const [value, setValue] = useState("")
+  if (item.id < 0 || item.title === item.body) return null
+  const save = () => {
+    setEditing(false)
+    if (value.trim() && value.trim() !== item.title) actions.updateItem.mutate({ id: item.id, title: value.trim() })
+  }
+  if (editing)
+    return (
+      <Input
+        autoFocus
+        aria-label="Title"
+        value={value}
+        maxLength={120}
+        onChange={(e) => setValue(e.target.value)}
+        onBlur={save}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") save()
+          if (e.key === "Escape") setEditing(false)
+        }}
+        className="h-9 text-base font-medium"
+      />
+    )
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        setValue(item.title)
+        setEditing(true)
+      }}
+      className="-mx-1 rounded-md px-1 text-left text-base leading-snug font-semibold text-balance outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+      aria-label={`Title: ${item.title}. Tap to edit`}
+    >
+      {item.title}
+    </button>
+  )
+}
+
 function FeedbackItemView({ item, isNew }: { item: FeedbackItem; isNew: (key: string) => boolean }) {
   const actions = useFeedbackActions()
   const [replying, setReplying] = useState(false)
@@ -380,6 +421,7 @@ function FeedbackItemView({ item, isNew }: { item: FeedbackItem; isNew: (key: st
         {isNew(`i${item.id}`) && <Badge>New reply</Badge>}
         <SeenMark author={item.author} seenByAgentAt={item.seenByAgentAt} />
       </div>
+      <ItemHeading item={item} />
       <p className={cn("text-[15px] leading-relaxed whitespace-pre-wrap", done && "text-muted-foreground")}>{item.body}</p>
       <div className="flex flex-wrap items-center gap-1.5">
         <StatusBadge status={item.status} className="h-7 px-2.5" />

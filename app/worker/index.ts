@@ -27,6 +27,7 @@ import {
   listThreads,
   markSeenByMe,
   setItemStatus,
+  setItemTitle,
   updateThread,
 } from "./feedback"
 import { handleMcp } from "./mcp"
@@ -44,6 +45,7 @@ import { search } from "./search"
 import { seed, seedCalls } from "./seed"
 import { createToken, getSettings, listTokens, revokeToken, saveSettings, verifyToken } from "./settings"
 import { transcribe } from "./transcribe"
+import { autoTitleItem, autoTitleThread, backfillTitles } from "./titles"
 import { createVoiceSession, endVoiceCall, listVoiceCalls, recordVoiceAction, removeVoiceAction, voiceUsage } from "./voice"
 
 /** What the voice agent can say when a card isn't open any more. */
@@ -197,8 +199,10 @@ api.patch("/projects/:pid", async (c) => {
 
 api.get("/feedback", async (c) => c.json(await listThreads(c.env, { projectId: c.req.query("project") || undefined })))
 api.post("/feedback", async (c) => {
-  const body = await c.req.json<{ title: string; description?: string; project?: string }>()
-  return c.json(await createThread(c.env, body))
+  const body = await c.req.json<{ title?: string; description?: string; project?: string }>()
+  const thread = await createThread(c.env, body)
+  if (!body.title?.trim()) c.executionCtx.waitUntil(autoTitleThread(c.env, thread.thread.id))
+  return c.json(thread)
 })
 api.get("/feedback/:id", async (c) => {
   const t = await getThread(c.env, id(c))
@@ -210,6 +214,7 @@ api.patch("/feedback/:id", async (c) =>
 api.post("/feedback/:id/items", async (c) => {
   const { body } = await c.req.json<{ body: string }>()
   const itemId = await addItem(c.env, id(c), body, "me")
+  c.executionCtx.waitUntil(autoTitleItem(c.env, itemId))
   return c.json({ ...(await getThread(c.env, id(c))), itemId })
 })
 api.delete("/feedback/items/:id", async (c) => c.json({ ok: await deleteMyItem(c.env, id(c)) }))
@@ -218,8 +223,12 @@ api.post("/feedback/:id/seen", async (c) => {
   return c.json({ ok: true })
 })
 api.patch("/feedback/items/:id", async (c) => {
-  const body = await c.req.json<{ body?: string; status?: FeedbackStatus; note?: string }>()
-  if (body.body) await editItem(c.env, id(c), body.body)
+  const body = await c.req.json<{ body?: string; title?: string; status?: FeedbackStatus; note?: string }>()
+  if (body.body) {
+    await editItem(c.env, id(c), body.body)
+    c.executionCtx.waitUntil(autoTitleItem(c.env, id(c)))
+  }
+  if (body.title !== undefined && (await setItemTitle(c.env, id(c), body.title))) c.executionCtx.waitUntil(autoTitleItem(c.env, id(c)))
   if (body.status) await setItemStatus(c.env, id(c), body.status, "me", body.note)
   return c.json({ ok: true })
 })
@@ -284,6 +293,12 @@ api.post("/transcribe", async (c) => {
 api.post("/dev/tick", async (c) => (isDev(c.env) ? c.json(await runScheduler(c.env)) : c.json({ error: "dev only" }, 403)))
 api.post("/dev/seed", async (c) => (isDev(c.env) ? c.json(await seed(c.env, c.req.query("reset") === "1")) : c.json({ error: "dev only" }, 403)))
 
+// Backfill item titles, a few per call: POST until `next` is null, passing it back as ?after=.
+// Dev only. Production needs TITLE_BACKFILL=true set on purpose (Miguel's yes).
+api.post("/dev/backfill-titles", async (c) => {
+  if (!isDev(c.env) && c.env.TITLE_BACKFILL !== "true") return c.json({ error: "dev only" }, 403)
+  return c.json(await backfillTitles(c.env, { limit: Number(c.req.query("limit")) || undefined, after: Number(c.req.query("after")) || undefined }))
+})
 api.post("/dev/seed-calls", async (c) => (isDev(c.env) ? c.json(await seedCalls(c.env)) : c.json({ error: "dev only" }, 403)))
 
 app.route("/api", api)

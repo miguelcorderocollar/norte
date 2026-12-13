@@ -105,6 +105,11 @@ export const useThread = (id: number) =>
   useQuery({
     queryKey: ["thread", id],
     queryFn: () => api<{ thread: FeedbackThread; items: FeedbackItem[] }>(`/feedback/${id}`),
+    // A model title fills in a few seconds after a note is added: look again until none is waiting (or it's been a while).
+    refetchInterval: (q) => {
+      const waiting = q.state.data?.items.some((i) => i.titleSource === "fallback" && Date.now() - i.createdAt < 120_000 && i.id > 0)
+      return waiting ? 3000 : false
+    },
   })
 /** Search as you type. The caller debounces; results are cached per query and the last ones stay up while the next load. */
 export const useSearch = (q: string, opts?: { type?: SearchType[]; limit?: number }) => {
@@ -497,6 +502,8 @@ export function useFeedbackActions() {
           author: "me",
           authorName: null,
           body: v.body.trim(),
+          title: v.body.trim().split(/\s+/).slice(0, 8).join(" "),
+          titleSource: "fallback",
           links: [],
           status: "new",
           seenByAgentAt: null,
@@ -518,16 +525,18 @@ export function useFeedbackActions() {
     updateItem: useOptimistic<{
       id: number
       body?: string
+      title?: string
       status?: FeedbackStatus
       note?: string
     }>({
-      failTitle: "Couldn't change the status",
+      failTitle: "Couldn't save that change",
       touches: FB,
       mutationFn: (v) => api(`/feedback/items/${v.id}`, { method: "PATCH", json: v }),
       apply: (qc, v) => {
         patchItem(qc, v.id, (i) => ({
           ...i,
           ...(v.body && { body: v.body }),
+          ...(v.title?.trim() && { title: v.title.trim(), titleSource: "manual" as const }),
           ...(v.status && { status: v.status }),
         }))
       },

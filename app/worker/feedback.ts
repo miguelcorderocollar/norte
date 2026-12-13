@@ -2,6 +2,7 @@ import type { FeedbackComment, FeedbackItem, FeedbackStatus, FeedbackThread } fr
 import { linkIdentity, mergeLinks, readLinks, type Link } from "@shared/links"
 import { upsertProject } from "./cards"
 import { PERSON, type Env } from "./env"
+import { fallbackTitle } from "./titles"
 import { now, parseJson } from "./util"
 
 type Row = Record<string, unknown>
@@ -83,6 +84,8 @@ export async function getThread(env: Env, id: number) {
     author: i.author as "me" | "agent",
     authorName: (i.author_name as string) ?? null,
     body: i.body as string,
+    title: (i.title as string) || fallbackTitle(i.body as string),
+    titleSource: ((i.title_source as string) ?? "fallback") as FeedbackItem["titleSource"],
     status: i.status as FeedbackStatus,
     seenByAgentAt: (i.seen_by_agent_at as number) ?? null,
     seenByMeAt: (i.seen_by_me_at as number) ?? null,
@@ -96,14 +99,16 @@ export async function getThread(env: Env, id: number) {
 
 export async function createThread(
   env: Env,
-  input: { title: string; description?: string; project?: string },
+  input: { title?: string; description?: string; project?: string },
 ) {
   const t = now()
   const projectId = input.project ? (await upsertProject(env, { project: input.project })).id : null
+  const typed = input.title?.trim() ?? ""
+  const description = input.description?.trim() || null
   const res = await env.DB.prepare(
-    `INSERT INTO feedback_threads (person, project_id, title, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO feedback_threads (person, project_id, title, title_source, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
   )
-    .bind(PERSON, projectId, input.title.trim(), input.description?.trim() || null, t, t)
+    .bind(PERSON, projectId, typed || fallbackTitle(description ?? ""), typed ? "manual" : "fallback", description, t, t)
     .run()
   return (await getThread(env, res.meta.last_row_id as number))!
 }
@@ -111,8 +116,11 @@ export async function createThread(
 export async function updateThread(env: Env, id: number, patch: { title?: string; description?: string; status?: "open" | "closed" }) {
   const cur = await getThread(env, id)
   if (!cur) return null
-  await env.DB.prepare(`UPDATE feedback_threads SET title = ?, description = ?, status = ?, updated_at = ? WHERE id = ?`)
-    .bind(patch.title ?? cur.thread.title, patch.description ?? cur.thread.description, patch.status ?? cur.thread.status, now(), id)
+  const renamed = patch.title !== undefined && patch.title.trim() !== "" && patch.title !== cur.thread.title
+  await env.DB.prepare(
+    `UPDATE feedback_threads SET title = ?, title_source = CASE WHEN ? THEN 'manual' ELSE title_source END, description = ?, status = ?, updated_at = ? WHERE id = ?`,
+  )
+    .bind(renamed ? patch.title!.trim() : cur.thread.title, renamed ? 1 : 0, patch.description ?? cur.thread.description, patch.status ?? cur.thread.status, now(), id)
     .run()
   return getThread(env, id)
 }
@@ -124,10 +132,10 @@ async function touchThread(env: Env, id: number) {
 export async function addItem(env: Env, threadId: number, body: string, author: "me" | "agent", authorName?: string) {
   const t = now()
   const res = await env.DB.prepare(
-    `INSERT INTO feedback_items (thread_id, author, author_name, body, status, seen_by_agent_at, seen_by_me_at, created_at, updated_at)
-     VALUES (?, ?, ?, ?, 'new', ?, ?, ?, ?)`,
+    `INSERT INTO feedback_items (thread_id, author, author_name, body, title, title_source, status, seen_by_agent_at, seen_by_me_at, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, 'fallback', 'new', ?, ?, ?, ?)`,
   )
-    .bind(threadId, author, authorName ?? null, body.trim(), author === "agent" ? t : null, author === "me" ? t : null, t, t)
+    .bind(threadId, author, authorName ?? null, body.trim(), fallbackTitle(body), author === "agent" ? t : null, author === "me" ? t : null, t, t)
     .run()
   await touchThread(env, threadId)
   return res.meta.last_row_id as number
@@ -143,10 +151,29 @@ export async function addItemLink(env: Env, itemId: number, link: Link) {
   return links.find((x) => linkIdentity(x) === linkIdentity(link)) ?? link
 }
 
+/** New text: a title Miguel typed stays; any other title goes back to the fallback until the model retitles it. */
 export async function editItem(env: Env, itemId: number, body: string) {
-  await env.DB.prepare(`UPDATE feedback_items SET body = ?, seen_by_agent_at = NULL, updated_at = ? WHERE id = ? AND author = 'me'`)
-    .bind(body.trim(), now(), itemId)
+  await env.DB.prepare(
+    `UPDATE feedback_items SET body = ?, seen_by_agent_at = NULL, updated_at = ?,
+       title = CASE WHEN title_source = 'manual' THEN title ELSE ? END,
+       title_source = coalesce(CASE WHEN title_source = 'manual' THEN 'manual' END, 'fallback')
+     WHERE id = ? AND author = 'me'`,
+  )
+    .bind(body.trim(), now(), fallbackTitle(body), itemId)
     .run()
+}
+
+/** Miguel sets a title by hand and it sticks. An empty title hands it back to the model. Returns true if the model should retitle. */
+export async function setItemTitle(env: Env, itemId: number, title: string) {
+  const t = title.trim()
+  if (t) {
+    await env.DB.prepare(`UPDATE feedback_items SET title = ?, title_source = 'manual' WHERE id = ?`).bind(t.slice(0, 120), itemId).run()
+    return false
+  }
+  const row = await env.DB.prepare(`SELECT body FROM feedback_items WHERE id = ?`).bind(itemId).first<{ body: string }>()
+  if (!row) return false
+  await env.DB.prepare(`UPDATE feedback_items SET title = ?, title_source = 'fallback' WHERE id = ?`).bind(fallbackTitle(row.body), itemId).run()
+  return true
 }
 
 export async function addComment(env: Env, itemId: number, body: string, author: "me" | "agent", authorName?: string) {

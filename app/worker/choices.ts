@@ -1,0 +1,13 @@
+/** Choices that start with "I", "I'll", "You" etc. don't say who acts. Miguel reads them out of context. */
+const FIRST_PERSON = /^\s*(i|i'll|i’ll|i'd|i’d|i'm|i’m|i've|i’ve|you|you'll|you’ll|you'd|you’d|you're|you’re|we|we'll|we’ll)(\s|$)/i
+
+export function ambiguousChoices(choices: string[] | undefined): string[] {
+  return (choices ?? []).filter((c) => FIRST_PERSON.test(c))
+}
+
+/** A light warning for the `ask` reply. Never a rejection. */
+export function actorWarning(choices: string[] | undefined): string {
+  const bad = ambiguousChoices(choices)
+  if (!bad.length) return ""
+  return `\n\nHeads up: ${bad.map((c) => `"${c}"`).join(", ")} doesn't say who acts. Miguel reads choices out of context, so "I" and "you" are unclear. Name the actor ("Miguel merges" / "Agent merges"). The card was created as is. If it matters, withdraw it and ask again. See skills/norte/writing-cards.md.`
+}
