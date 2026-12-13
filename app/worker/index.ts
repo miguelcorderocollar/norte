@@ -129,6 +129,7 @@ api.get("/cards", async (c) => {
     priority: list(q.priority),
     q: q.q || undefined,
     includeDeferred: q.deferred === "1",
+    callsOnly: q.calls === "1",
     order: (q.order as "focus" | "recent" | "random") || "recent",
     limit: q.limit ? Number(q.limit) : undefined,
   })
@@ -204,7 +205,7 @@ api.get("/search", async (c) => {
   )
 })
 
-api.get("/projects", async (c) => c.json(await listProjects(c.env)))
+api.get("/projects", async (c) => c.json(await listProjects(c.env, { includeArchived: c.req.query("archived") === "1" })))
 api.get("/projects/:pid", async (c) => {
   const p = await getProject(c.env, c.req.param("pid"))
   return p ? c.json(p) : c.json({ error: "Not found" }, 404)

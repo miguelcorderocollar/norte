@@ -117,6 +117,15 @@ function rowToProject(r: Row): Project {
     icon: asIcon(r.icon),
     accent: asAccent(r.accent),
     guidelines: (r.guidelines as string) ?? null,
+    allowMerge: !!r.allow_merge,
+    allowDeploy: !!r.allow_deploy,
+    allowProdData: !!r.allow_prod_data,
+    allowSpend: !!r.allow_spend,
+    spendCapUsd: (r.spend_cap_usd as number) ?? null,
+    muted: !!r.muted,
+    inCalls: r.in_calls == null ? true : !!r.in_calls,
+    defaultWaitDays: (r.default_wait_days as number) ?? null,
+    archivedAt: (r.archived_at as number) ?? null,
     createdAt: r.created_at as number,
     lastActivityAt: r.last_activity_at as number,
     waiting: (r.waiting as number) ?? 0,
@@ -131,8 +140,9 @@ const PROJECT_SELECT = `SELECT p.*,
   (SELECT COUNT(*) FROM cards c WHERE c.project_id = p.id) AS total
   FROM projects p`
 
-export async function listProjects(env: Env) {
-  const { results } = await env.DB.prepare(`${PROJECT_SELECT} WHERE p.person = ? ORDER BY p.last_activity_at DESC`)
+/** Archived projects are hidden unless asked for (the project list in the app shows them to restore). */
+export async function listProjects(env: Env, opts: { includeArchived?: boolean } = {}) {
+  const { results } = await env.DB.prepare(`${PROJECT_SELECT} WHERE p.person = ? ${opts.includeArchived ? "" : "AND p.archived_at IS NULL"} ORDER BY p.last_activity_at DESC`)
     .bind(PERSON)
     .all()
   return results.map(rowToProject)
@@ -153,7 +163,7 @@ export async function upsertProject(
   const t = now()
   if (!existing) {
     await env.DB.prepare(
-      `INSERT INTO projects (id, person, name, description, repo_url, created_at, last_activity_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO projects (id, person, name, description, repo_url, allow_merge, allow_deploy, created_at, last_activity_at) VALUES (?, ?, ?, ?, ?, 1, 1, ?, ?)`,
     )
       .bind(id, PERSON, input.name ?? input.project, input.description ?? null, input.repoUrl ?? null, t, t)
       .run()
@@ -167,14 +177,34 @@ export async function upsertProject(
   return (await getProject(env, id))!
 }
 
-export async function updateProjectSettings(
-  env: Env,
-  id: string,
-  patch: { name?: string; description?: string | null; repoUrl?: string | null; interrupt?: boolean; stage?: ProjectStage; guidelines?: string | null; icon?: string | null; accent?: string | null },
-) {
+export type ProjectPatch = {
+  name?: string
+  description?: string | null
+  repoUrl?: string | null
+  interrupt?: boolean
+  stage?: ProjectStage
+  guidelines?: string | null
+  icon?: string | null
+  accent?: string | null
+  allowMerge?: boolean
+  allowDeploy?: boolean
+  allowProdData?: boolean
+  allowSpend?: boolean
+  spendCapUsd?: number | null
+  muted?: boolean
+  inCalls?: boolean
+  defaultWaitDays?: number | null
+  archived?: boolean
+}
+
+export async function updateProjectSettings(env: Env, id: string, patch: ProjectPatch) {
   const p = await getProject(env, id)
   if (!p) return null
-  await env.DB.prepare(`UPDATE projects SET name = ?, description = ?, repo_url = ?, interrupt = ?, stage = ?, guidelines = ?, icon = ?, accent = ? WHERE id = ?`)
+  const bit = (v: boolean | undefined, cur: boolean) => ((v ?? cur) ? 1 : 0)
+  await env.DB.prepare(
+    `UPDATE projects SET name = ?, description = ?, repo_url = ?, interrupt = ?, stage = ?, guidelines = ?, icon = ?, accent = ?,
+       allow_merge = ?, allow_deploy = ?, allow_prod_data = ?, allow_spend = ?, spend_cap_usd = ?, muted = ?, in_calls = ?, default_wait_days = ?, archived_at = ? WHERE id = ?`,
+  )
     .bind(
       patch.name ?? p.name,
       patch.description !== undefined ? patch.description : p.description,
@@ -184,6 +214,15 @@ export async function updateProjectSettings(
       patch.guidelines !== undefined ? patch.guidelines?.trim() || null : p.guidelines,
       patch.icon !== undefined ? asIcon(patch.icon) : p.icon,
       patch.accent !== undefined ? asAccent(patch.accent) : p.accent,
+      bit(patch.allowMerge, p.allowMerge),
+      bit(patch.allowDeploy, p.allowDeploy),
+      bit(patch.allowProdData, p.allowProdData),
+      bit(patch.allowSpend, p.allowSpend),
+      patch.spendCapUsd !== undefined ? patch.spendCapUsd : p.spendCapUsd,
+      bit(patch.muted, p.muted),
+      bit(patch.inCalls, p.inCalls),
+      patch.defaultWaitDays !== undefined ? patch.defaultWaitDays : p.defaultWaitDays,
+      patch.archived === undefined ? p.archivedAt : patch.archived ? (p.archivedAt ?? now()) : null,
       id,
     )
     .run()
@@ -213,6 +252,18 @@ export function parseProjectPatch(body: unknown): { ok: true; patch: Parameters<
   if (b.stage !== undefined) {
     if (b.stage !== "building" && b.stage !== "live") return { ok: false, error: "stage must be building or live." }
     patch.stage = b.stage
+  }
+  for (const k of ["allowMerge", "allowDeploy", "allowProdData", "allowSpend", "muted", "inCalls", "archived"] as const) if (b[k] !== undefined) {
+    if (typeof b[k] !== "boolean") return { ok: false, error: `${k} must be true or false.` }
+    patch[k] = b[k]
+  }
+  if (b.spendCapUsd !== undefined) {
+    if (b.spendCapUsd !== null && (typeof b.spendCapUsd !== "number" || !(b.spendCapUsd >= 0) || b.spendCapUsd > 1_000_000)) return { ok: false, error: "spendCapUsd must be a number of dollars, or null." }
+    patch.spendCapUsd = b.spendCapUsd
+  }
+  if (b.defaultWaitDays !== undefined) {
+    if (b.defaultWaitDays !== null && (typeof b.defaultWaitDays !== "number" || !(b.defaultWaitDays >= 0.01) || b.defaultWaitDays > 60)) return { ok: false, error: "defaultWaitDays must be between 0.01 and 60, or null." }
+    patch.defaultWaitDays = b.defaultWaitDays
   }
   return { ok: true, patch }
 }
@@ -250,11 +301,13 @@ export type AskOutcome =
   | { outcome: "merged"; card: Card }
   | { outcome: "declined_before"; card: Card }
   | { outcome: "answered_before"; card: Card }
+  | { outcome: "archived"; project: Project }
 
 export async function askCard(env: Env, input: AskInput): Promise<AskOutcome> {
   const settings = await getSettings(env)
   const project = await upsertProject(env, { project: input.project, name: input.projectName, repoUrl: input.repoUrl })
   const who = [input.askedBy?.agent, input.askedBy?.host, input.askedBy?.machine].filter(Boolean).join(" · ") || "agent"
+  if (project.archivedAt) return { outcome: "archived", project }
 
   if (!input.force) {
     const { results } = await env.DB.prepare(
@@ -285,7 +338,7 @@ export async function askCard(env: Env, input: AskInput): Promise<AskOutcome> {
   }
 
   const t = now()
-  const days = input.defaultInDays ?? settings.defaultExpiryDays
+  const days = input.defaultInDays ?? project.defaultWaitDays ?? settings.defaultExpiryDays
   const choices = (input.choices ?? []).map((c) => c.trim()).filter(Boolean).slice(0, 6)
   const res = await env.DB.prepare(
     `INSERT INTO cards (person, project_id, type, ask, why, details, choices, recommended, default_action, default_at, reply_to, links, kind, effort, blocking, priority, asked_by, status, created_at, updated_at)
@@ -608,6 +661,10 @@ export type CardFilter = {
   includeDeferred?: boolean
   limit?: number
   order?: "focus" | "recent" | "random"
+  /** Leave out cards of muted projects (pushes and digests). */
+  excludeMuted?: boolean
+  /** Only projects that take part in voice calls. */
+  callsOnly?: boolean
 }
 
 export async function listCards(env: Env, f: CardFilter) {
@@ -620,7 +677,11 @@ export async function listCards(env: Env, f: CardFilter) {
   if (f.projectId) {
     where.push(`c.project_id = ?`)
     binds.push(f.projectId)
+  } else {
+    where.push(`p.archived_at IS NULL`)
   }
+  if (f.excludeMuted) where.push(`p.muted = 0`)
+  if (f.callsOnly) where.push(`p.in_calls = 1`)
   if (f.kind?.length) {
     where.push(`c.kind IN (${f.kind.map(() => "?").join(",")})`)
     binds.push(...f.kind)
@@ -682,7 +743,7 @@ export async function homeSummary(env: Env): Promise<HomeSummary> {
     blocking: waiting.filter((c) => c.blocking).length,
     answeredNotPickedUp: answeredRow?.n ?? 0,
     projects: projects
-      .filter((p) => p.waiting > 0)
+      .filter((p) => p.waiting > 0 && !p.muted)
       .map((p) => ({ id: p.id, name: p.name, waiting: p.waiting, lastActivityAt: p.lastActivityAt })),
     kinds: [...kinds.entries()].map(([kind, n]) => ({ kind, waiting: n })).sort((a, b) => b.waiting - a.waiting),
     feedbackUnseenByMe: fb?.n ?? 0,

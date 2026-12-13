@@ -139,6 +139,21 @@ export type Project = {
   accent: ProjectAccent | null
   /** Markdown, optional: how autonomous agents can be here, what is a card and what is not. */
   guidelines: string | null
+  /** What agents may do without asking first. Off means: ask with a card. */
+  allowMerge: boolean
+  allowDeploy: boolean
+  allowProdData: boolean
+  allowSpend: boolean
+  /** Monthly cap in dollars when spending is allowed. null: none stated. */
+  spendCapUsd: number | null
+  /** Cards still arrive and count, but no pushes and the project is hidden from Home. */
+  muted: boolean
+  /** Whether voice calls include this project's cards. */
+  inCalls: boolean
+  /** Days before a card's default applies. null: the global default. */
+  defaultWaitDays: number | null
+  /** When it was archived. null: active. Archived projects are hidden and refuse new cards. */
+  archivedAt: number | null
   createdAt: number
   lastActivityAt: number
   waiting: number

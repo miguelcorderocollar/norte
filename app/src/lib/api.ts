@@ -94,6 +94,12 @@ export const useProjects = () =>
     queryKey: ["projects"],
     queryFn: () => api<Project[]>("/projects"),
   })
+/** Active and archived projects, for the Projects page. */
+export const useAllProjects = () =>
+  useQuery({
+    queryKey: ["projects", "all"],
+    queryFn: () => api<Project[]>("/projects?archived=1"),
+  })
 export const useProject = (id: string) =>
   useQuery({
     queryKey: ["project", id],
@@ -646,6 +652,15 @@ export function useSaveProject() {
       icon?: ProjectIcon | null
       accent?: ProjectAccent | null
       guidelines?: string | null
+      allowMerge?: boolean
+      allowDeploy?: boolean
+      allowProdData?: boolean
+      allowSpend?: boolean
+      spendCapUsd?: number | null
+      muted?: boolean
+      inCalls?: boolean
+      defaultWaitDays?: number | null
+      archived?: boolean
       name?: string
       description?: string | null
       repoUrl?: string | null
@@ -656,14 +671,16 @@ export function useSaveProject() {
     touches: [["project"], ["projects"]],
     mutationFn: (v) => api<Project>(`/projects/${v.id}`, { method: "PATCH", json: v }),
     apply: (qc, v) => {
-      const { id, ...patch } = v
+      const { id, archived, ...patch } = v
       const merge = (p: Project) =>
         ({
           ...p,
           ...Object.fromEntries(Object.entries(patch).filter(([, x]) => x !== undefined)),
+          ...(archived === undefined ? {} : { archivedAt: archived ? Date.now() : null }),
         }) as Project
       qc.setQueryData<Project>(["project", id], (p) => p && merge(p))
-      qc.setQueryData<Project[]>(["projects"], (l) => l?.map((p) => (p.id === id ? merge(p) : p)))
+      qc.setQueryData<Project[]>(["projects"], (l) => l?.map((p) => (p.id === id ? merge(p) : p)).filter((p) => !p.archivedAt))
+      qc.setQueryData<Project[]>(["projects", "all"], (l) => l?.map((p) => (p.id === id ? merge(p) : p)))
     },
     refresh: [["project"], ["projects"]],
   })

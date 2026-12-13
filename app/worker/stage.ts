@@ -1,4 +1,4 @@
-import type { ProjectStage } from "@shared/model"
+import type { Project, ProjectStage } from "@shared/model"
 
 /** Plain words for each stage. Shown in the app and to agents. */
 export const STAGE_TEXT: Record<ProjectStage, string> = {
@@ -7,22 +7,32 @@ export const STAGE_TEXT: Record<ProjectStage, string> = {
 }
 
 /** Small stable fingerprint of what an agent would see. Changes when the stage or guidelines change. */
-export function guidelinesStamp(stage: ProjectStage, guidelines: string | null): string {
-  const s = `${stage}\n${guidelines ?? ""}`
+export function guidelinesStamp(stage: ProjectStage, guidelines: string | null, extra = ""): string {
+  const s = `${stage}\n${guidelines ?? ""}${extra ? `\n${extra}` : ""}`
   let h = 5381
   for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0
   return h.toString(36)
 }
 
+type Autonomy = Pick<Project, "allowMerge" | "allowDeploy" | "allowProdData" | "allowSpend" | "spendCapUsd">
+
+/** What agents may do without asking. An off toggle means: ask with a card first. */
+export function autonomyText(p: Autonomy): string {
+  const yn = (on: boolean, what: string) => `${what}: ${on ? "yes" : "no, ask with a card first"}`
+  const spend = p.allowSpend ? `spend money: yes${p.spendCapUsd != null ? `, up to $${p.spendCapUsd} a month` : ""}` : "spend money: no, ask with a card first"
+  return `Agents may here: ${[yn(p.allowMerge, "merge PRs"), yn(p.allowDeploy, "deploy to production"), yn(p.allowProdData, "change production data"), spend].join("; ")}.`
+}
+
 /** The block `check` shows. Empty when this agent already saw this version. */
 export function guidelinesNotice(
-  p: { id: string; stage: ProjectStage; guidelines: string | null },
+  p: { id: string; stage: ProjectStage; guidelines: string | null } & Partial<Autonomy>,
   seenStamp: string | null,
 ): { text: string; stamp: string } {
-  const stamp = guidelinesStamp(p.stage, p.guidelines)
+  const a = p.allowMerge === undefined ? null : autonomyText(p as Autonomy)
+  const stamp = guidelinesStamp(p.stage, p.guidelines, a ?? "")
   if (seenStamp === stamp) return { text: "", stamp }
   const g = p.guidelines?.trim()
-  const text = `## ${p.id} is ${p.stage === "live" ? "Live" : "Building"}\n${STAGE_TEXT[p.stage]}${g ? `\n\nProject guidelines:\n${g}` : ""}\n\n(Shown once, and again when it changes.)`
+  const text = `## ${p.id} is ${p.stage === "live" ? "Live" : "Building"}\n${STAGE_TEXT[p.stage]}${a ? `\n${a}` : ""}${g ? `\n\nProject guidelines:\n${g}` : ""}\n\n(Shown once, and again when it changes.)`
   return { text, stamp }
 }
 

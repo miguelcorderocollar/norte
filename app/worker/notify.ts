@@ -152,9 +152,9 @@ export async function runScheduler(env: Env, t = now()) {
   const s = await getSettings(env)
   if (s.notifyMode === "off") return { defaulted, sent: null }
   const { date, hhmm, weekday } = localParts(t, s.timezone)
-  const waiting = await listCards(env, { status: ["waiting"], limit: 500 })
+  const waiting = await listCards(env, { status: ["waiting"], limit: 500, excludeMuted: true })
   // Only cards that no notification has mentioned yet trigger a new one.
-  const unnotified = await env.DB.prepare(`SELECT id FROM cards WHERE person = ? AND status = 'waiting' AND notified_at IS NULL`)
+  const unnotified = await env.DB.prepare(`SELECT id FROM cards WHERE person = ? AND status = 'waiting' AND notified_at IS NULL AND project_id NOT IN (SELECT id FROM projects WHERE muted = 1)`)
     .bind(PERSON)
     .all()
   const freshIds = new Set(unnotified.results.map((r) => r.id as number))
