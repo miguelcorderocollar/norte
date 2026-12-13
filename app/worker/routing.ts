@@ -108,7 +108,13 @@ async function loadProjects(env: Env): Promise<RouteProject[]> {
 }
 
 /** Move a note to a thread; with only a project, the project's latest open thread, or a new one if it has none. */
-export async function moveItem(env: Env, itemId: number, to: { threadId: number } | { projectId: string }, doFetch: typeof fetch = fetch) {
+export async function moveItem(
+  env: Env,
+  itemId: number,
+  to: { threadId: number } | { projectId: string },
+  doFetch: typeof fetch = fetch,
+  opts: { onlyIfPending?: boolean } = {},
+) {
   const item = await env.DB.prepare(`SELECT body, thread_id FROM feedback_items WHERE id = ?`).bind(itemId).first<{ body: string; thread_id: number }>()
   if (!item) return null
   let threadId: number
@@ -138,10 +144,14 @@ export async function moveItem(env: Env, itemId: number, to: { threadId: number 
     }
   }
   const t = now()
-  await env.DB.batch([
-    env.DB.prepare(`UPDATE feedback_items SET thread_id = ?, routing = NULL, updated_at = ? WHERE id = ?`).bind(threadId, t, itemId),
-    env.DB.prepare(`UPDATE feedback_threads SET updated_at = ? WHERE id IN (?, ?)`).bind(t, threadId, item.thread_id),
-  ])
+  // The router only moves a note that's still waiting for it: a manual Move in the meantime wins.
+  const moved = await env.DB.prepare(
+    `UPDATE feedback_items SET thread_id = ?, routing = NULL, updated_at = ? WHERE id = ?${opts.onlyIfPending ? ` AND routing = 'pending'` : ""}`,
+  )
+    .bind(threadId, t, itemId)
+    .run()
+  if (!moved.meta.changes) return null
+  await env.DB.prepare(`UPDATE feedback_threads SET updated_at = ? WHERE id IN (?, ?)`).bind(t, threadId, item.thread_id).run()
   return threadId
 }
 
@@ -157,7 +167,7 @@ export async function routeQuickItem(env: Env, itemId: number, doFetch: typeof f
     const choice = await chooseRoute(env, item.body, projects, doFetch)
     if (choice && choice.confidence >= MIN_CONFIDENCE) {
       const to = choice.threadId ? { threadId: choice.threadId } : { projectId: choice.projectId }
-      if (await moveItem(env, itemId, to, doFetch)) {
+      if (await moveItem(env, itemId, to, doFetch, { onlyIfPending: true })) {
         await autoTitleItem(env, itemId, doFetch)
         return choice
       }

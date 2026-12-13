@@ -144,6 +144,8 @@ describe("quick feedback routing (#32)", () => {
     expect(await moveItem(env, itemId, { projectId: "norte" })).toBe(w.old)
     expect(await moveItem(env, itemId, { threadId: 99999 })).toBeNull()
     expect(await moveItem(env, 99999, { threadId: w.old })).toBeNull()
+    // The router never overrides a manual move: once the note isn't pending, it leaves it alone.
+    expect(await moveItem(env, itemId, { threadId: w.old }, fetch, { onlyIfPending: true })).toBeNull()
   })
 
   it("keeps D1 queries to a fixed handful per request (free plan: 50)", async () => {
