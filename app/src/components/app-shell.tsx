@@ -18,7 +18,7 @@ export function AppShell() {
   const { pathname } = useLocation()
   const home = useHome()
   const feedbackDot = (home.data?.feedbackUnseenByMe ?? 0) > 0
-  const focus = pathname.startsWith("/focus")
+  const focus = pathname.startsWith("/focus") || pathname.startsWith("/call")
   const search = useSearchDialog()
 
   return (

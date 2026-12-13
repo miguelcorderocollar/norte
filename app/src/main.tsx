@@ -11,6 +11,7 @@ import { Toaster } from "@/components/ui/toast"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { registerServiceWorker } from "@/lib/push"
 import { BrowsePage } from "@/pages/browse"
+import { CallPage } from "@/pages/call"
 import { CardPage } from "@/pages/card"
 import { FeedbackPage, ThreadPage } from "@/pages/feedback"
 import { FocusPage } from "@/pages/focus"
@@ -50,6 +51,7 @@ createRoot(document.getElementById("root")!).render(
                     <Route element={<AppShell />}>
                       <Route index element={<HomePage />} />
                       <Route path="focus" element={<FocusPage />} />
+                      <Route path="call" element={<CallPage />} />
                       <Route path="browse" element={<BrowsePage />} />
                       <Route path="cards/:id" element={<CardPage />} />
                       <Route path="projects" element={<ProjectsPage />} />

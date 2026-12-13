@@ -3,6 +3,7 @@ import type { Answer, Card, CardEvent, FeedbackItem, FeedbackStatus, FeedbackThr
 import { useNavigate } from "react-router"
 import { toast } from "@/components/ui/toast"
 import { clearDraft, setDraft, type Draft } from "./drafts"
+import type { VoiceCall, VoiceUsageToday } from "@shared/voice"
 
 /** Searching starts at this many characters: one letter matches too much to help. */
 export const MIN_SEARCH_CHARS = 2
@@ -35,6 +36,7 @@ export type Me = {
   dev: boolean
   push: { configured: boolean; publicKey: string | null; devices: number }
   transcription: boolean
+  voiceCalls: boolean
 }
 
 export type CardQuery = {
@@ -121,6 +123,8 @@ export const useSettings = () =>
     queryKey: ["settings"],
     queryFn: () => api<Settings>("/settings"),
   })
+export const useVoiceUsage = () => useQuery({ queryKey: ["voice", "usage"], queryFn: () => api<VoiceUsageToday>("/voice/usage"), staleTime: 5_000 })
+export const useVoiceCalls = () => useQuery({ queryKey: ["voice", "calls"], queryFn: () => api<VoiceCall[]>("/voice/calls") })
 
 // ---------- optimistic mutations ----------
 //

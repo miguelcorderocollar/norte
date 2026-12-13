@@ -42,6 +42,7 @@ import { search } from "./search"
 import { seed } from "./seed"
 import { createToken, getSettings, listTokens, revokeToken, saveSettings, verifyToken } from "./settings"
 import { transcribe } from "./transcribe"
+import { createVoiceSession, endVoiceCall, listVoiceCalls, voiceUsage } from "./voice"
 
 type App = { Bindings: Env }
 const app = new Hono<App>()
@@ -99,6 +100,7 @@ api.get("/me", async (c) => {
     dev: isDev(c.env),
     push: { configured: pushConfigured(c.env), publicKey: c.env.VAPID_PUBLIC_KEY ?? null, devices: await countSubscriptions(c.env) },
     transcription: !!c.env.OPENROUTER_API_KEY,
+    voiceCalls: !!c.env.OPENAI_API_KEY,
   })
 })
 
@@ -208,6 +210,18 @@ api.post("/feedback/items/:id/comments", async (c) => {
   const { body } = await c.req.json<{ body: string }>()
   await addComment(c.env, id(c), body, "me")
   return c.json({ ok: true })
+})
+
+// Voice calls (#15). The phone gets a short-lived secret; the OpenAI key stays here.
+api.post("/voice/session", async (c) => {
+  const r = await createVoiceSession(c.env)
+  return c.json(r.body, r.status as 200, { "Cache-Control": "no-store" })
+})
+api.get("/voice/usage", async (c) => c.json(await voiceUsage(c.env)))
+api.get("/voice/calls", async (c) => c.json(await listVoiceCalls(c.env)))
+api.post("/voice/calls/:id/end", async (c) => {
+  const call = await endVoiceCall(c.env, id(c), await c.req.json())
+  return call ? c.json(call) : c.json({ error: "Not found or already ended." }, 404)
 })
 
 api.get("/settings", async (c) => c.json(await getSettings(c.env)))
