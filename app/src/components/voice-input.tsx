@@ -43,7 +43,7 @@ export function VoiceInput({ placeholder = "Type, or tap the mic and talk", subm
       const prefix = text.trim()
       setText("")
       setUsedVoice(false)
-      onSubmit(pendingText(prefix), "voice", transcribeNote(blob, prefix))
+      Promise.resolve(onSubmit(pendingText(prefix), "voice", transcribeNote(blob, prefix))).catch(() => {}) // failures are reported by the mutation
     },
     [text, onSubmit]
   )

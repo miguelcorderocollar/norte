@@ -6,13 +6,23 @@ import type { Env } from "./env"
 const files = import.meta.glob("../migrations/*.sql", { query: "?raw", import: "default", eager: true }) as Record<string, string>
 
 function statements(sql: string) {
-  return sql
-    .split("\n")
-    .map((l) => l.replace(/--.*$/, ""))
-    .join("\n")
-    .split(/;\s*(?:\n|$)/)
-    .map((s) => s.trim())
-    .filter(Boolean)
+  const out: string[] = []
+  let cur: string[] = []
+  let trigger = false
+  for (const raw of sql.split("\n")) {
+    const line = raw.replace(/--.*$/, "")
+    if (!trigger && /^\s*CREATE\s+TRIGGER\b/i.test(line)) trigger = true
+    cur.push(line)
+    // A trigger body holds its own `;`, so it ends at a line that is just `END;`.
+    const end = trigger ? /^\s*END\s*;\s*$/i.test(line) : /;\s*$/.test(line)
+    if (end) {
+      out.push(cur.join("\n").trim().replace(/;$/, ""))
+      cur = []
+      trigger = false
+    }
+  }
+  out.push(cur.join("\n").trim())
+  return out.filter(Boolean)
 }
 
 let ready: Promise<void> | null = null

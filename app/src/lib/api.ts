@@ -1,10 +1,14 @@
 import { useRef } from "react"
-import { useMutation, useQuery, useQueryClient, type QueryClient, type QueryKey, type UseMutationResult } from "@tanstack/react-query"
-import type { Answer, Card, CardEvent, FeedbackItem, FeedbackStatus, FeedbackThread, HomeSummary, Project, Settings } from "@shared/model"
+import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient, type QueryKey, type UseMutationResult } from "@tanstack/react-query"
+import type { Answer, Card, CardEvent, FeedbackItem, FeedbackStatus, FeedbackThread, HomeSummary, Project, SearchResults, SearchType, Settings } from "@shared/model"
 import { useNavigate } from "react-router"
 import { toast } from "@/components/ui/toast"
 import { clearDraft, setDraft, type Draft } from "./drafts"
 import { transcribeNote, VoiceFailed, type VoiceNote } from "./voice-note"
+import type { VoiceCall, VoiceUsageToday } from "@shared/voice"
+
+/** Searching starts at this many characters: one letter matches too much to help. */
+export const MIN_SEARCH_CHARS = 2
 
 export class ApiError extends Error {
   status: number
@@ -34,6 +38,7 @@ export type Me = {
   dev: boolean
   push: { configured: boolean; publicKey: string | null; devices: number }
   transcription: boolean
+  voiceCalls: boolean
 }
 
 export type CardQuery = {
@@ -101,11 +106,27 @@ export const useThread = (id: number) =>
     queryKey: ["thread", id],
     queryFn: () => api<{ thread: FeedbackThread; items: FeedbackItem[] }>(`/feedback/${id}`),
   })
+/** Search as you type. The caller debounces; results are cached per query and the last ones stay up while the next load. */
+export const useSearch = (q: string, opts?: { type?: SearchType[]; limit?: number }) => {
+  const query = q.trim()
+  const p = new URLSearchParams({ q: query })
+  if (opts?.type?.length) p.set("type", opts.type.join(","))
+  if (opts?.limit) p.set("limit", String(opts.limit))
+  return useQuery({
+    queryKey: ["search", p.toString()],
+    queryFn: () => api<SearchResults>(`/search?${p}`),
+    enabled: query.length >= MIN_SEARCH_CHARS,
+    staleTime: 30_000,
+    placeholderData: keepPreviousData,
+  })
+}
 export const useSettings = () =>
   useQuery({
     queryKey: ["settings"],
     queryFn: () => api<Settings>("/settings"),
   })
+export const useVoiceUsage = () => useQuery({ queryKey: ["voice", "usage"], queryFn: () => api<VoiceUsageToday>("/voice/usage"), staleTime: 5_000 })
+export const useVoiceCalls = (limit = 20) => useQuery({ queryKey: ["voice", "calls", limit], queryFn: () => api<VoiceCall[]>(`/voice/calls?limit=${limit}`) })
 
 // ---------- optimistic mutations ----------
 //
@@ -129,7 +150,8 @@ type OptimisticOptions<V, R> = {
   failTitle: string
   /** Prefixes to refetch afterwards. Default: what the action touches. */
   refresh?: QueryKey[] | ((v: V) => QueryKey[])
-  onFail?: (e: Error, v: V) => void
+  /** `v` has the transcript filled in; `sent` is what `apply` saw (same object for non-voice sends). */
+  onFail?: (e: Error, v: V, sent: V) => void
   onOk?: (v: V) => void
   /** A button on the failure toast, e.g. "Open". */
   failAction?: (v: V) => { label: string; onClick: () => void } | undefined
@@ -187,14 +209,16 @@ export function useOptimistic<V, R = unknown>(o: OptimisticOptions<V, R>) {
         return
       }
       const v = filled.get(sent as object) ?? sent
-      const action = o.failAction?.(v)
+      // The transcript is in but the write failed: unless the action has its own way back, offer a resend of the text so it isn't lost.
+      const action = o.failAction?.(v) ?? (voice ? { label: "Retry", onClick: () => m.mutate({ ...v, voice: undefined }) } : undefined)
       toast.add({
         title: o.failTitle,
         description: e.message,
         type: "error",
+        ...(voice && !o.failAction && { timeout: 0 }),
         ...(action && { actionProps: { children: action.label, onClick: action.onClick } }),
       })
-      o.onFail?.(e, v)
+      o.onFail?.(e, v, sent)
     },
     onSettled: (_d, _e, v) => Promise.all(keysOf(o.refresh ?? o.touches, v).map((queryKey) => qc.invalidateQueries({ queryKey }))),
   })
@@ -326,8 +350,8 @@ function useCardMutation<V extends { id: number }>(
     },
     // Don't pull you back: keep what you typed for this card, send it to the back of the queue, and offer a way to it.
     // Unless a later send for the same card already went through: then the failed one is moot.
-    onFail: (_e, v) => {
-      if ((succeededAt.get(v.id) ?? 0) < (startedAt.get(v) ?? 0)) setDraft(v.id, draft?.(v) ?? {}, path !== "note")
+    onFail: (_e, v, sent) => {
+      if ((succeededAt.get(v.id) ?? 0) < (startedAt.get(sent) ?? 0)) setDraft(v.id, draft?.(v) ?? {}, path !== "note")
     },
     failAction: (v) => ({ label: "Open", onClick: () => navigate(`/cards/${v.id}`) }),
   })

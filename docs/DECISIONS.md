@@ -23,7 +23,7 @@ Miguel answered by voice note. What was decided:
 
 ## Status: v0 built, running locally (2026-12-13)
 
-Every area works on your laptop: Home (doors), one-card focus, Browse (search, project, kind, effort, status), card detail with history, Projects (per-project interrupt and budget), Feedback threads, Settings (notifications, push, limits, voice, agent keys, theme). The MCP server has 17 tools. The agent skill and an install script are in the repo. How to run it: [RUNNING.md](RUNNING.md).
+Every area works on your laptop: Home (doors), one-card focus, Browse (search, project, kind, effort, status), card detail with history, Projects (per-project interrupt and budget), Feedback threads, Settings (notifications, push, limits, voice, agent keys, theme). The MCP server has 18 tools. Search is in the header on every screen (also `/` or Ctrl/Cmd+K) and each feedback page has a filter box. The agent skill and an install script are in the repo. How to run it: [RUNNING.md](RUNNING.md).
 
 Checked: typecheck and production build pass. All pages render at phone width in light and dark with no console errors. Tested end to end:
 - answering in the app;
