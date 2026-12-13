@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient, type QueryClient, type QueryKey 
 import type { Answer, Card, CardEvent, FeedbackItem, FeedbackStatus, FeedbackThread, HomeSummary, Project, Settings } from "@shared/model"
 import { useNavigate } from "react-router"
 import { toast } from "@/components/ui/toast"
-import { setDraft, type Draft } from "./drafts"
+import { clearDraft, setDraft, type Draft } from "./drafts"
 
 export class ApiError extends Error {
   status: number
@@ -128,6 +128,7 @@ type OptimisticOptions<V, R> = {
   /** Prefixes to refetch afterwards. Default: what the action touches. */
   refresh?: QueryKey[] | ((v: V) => QueryKey[])
   onFail?: (e: Error, v: V) => void
+  onOk?: (v: V) => void
   /** A button on the failure toast, e.g. "Open". */
   failAction?: (v: V) => { label: string; onClick: () => void } | undefined
 }
@@ -152,6 +153,7 @@ export function useOptimistic<V, R = unknown>(o: OptimisticOptions<V, R>) {
           }),
       }
     },
+    onSuccess: (_d, v) => o.onOk?.(v),
     onError: (e, v, ctx) => {
       ctx?.undo(qc)
       const action = o.failAction?.(v)
@@ -263,6 +265,9 @@ function patchCard(qc: QueryClient, id: number, fn: (c: Card) => Card, event?: {
   }
 }
 
+const startedAt = new WeakMap<object, number>()
+const succeededAt = new Map<number, number>()
+
 function useCardMutation<V extends { id: number }>(
   failTitle: string,
   path: string,
@@ -276,9 +281,20 @@ function useCardMutation<V extends { id: number }>(
     failTitle,
     touches: (v) => cardKeys(v.id),
     mutationFn: (v) => api<Card>(`/cards/${v.id}/${path}`, { method: "POST", json: body(v) }),
-    apply: (qc, v) => patchCard(qc, v.id, (c) => patch(c, v), event?.(v)),
+    apply: (qc, v) => {
+      startedAt.set(v, Date.now())
+      return patchCard(qc, v.id, (c) => patch(c, v), event?.(v))
+    },
+    // A success clears the card's draft, wherever it was sent from, so a stale one never refills the box.
+    onOk: (v) => {
+      if (path !== "note") succeededAt.set(v.id, Date.now())
+      clearDraft(v.id)
+    },
     // Don't pull you back: keep what you typed for this card, send it to the back of the queue, and offer a way to it.
-    onFail: (_e, v) => setDraft(v.id, draft?.(v) ?? {}, path !== "note"),
+    // Unless a later send for the same card already went through: then the failed one is moot.
+    onFail: (_e, v) => {
+      if ((succeededAt.get(v.id) ?? 0) < (startedAt.get(v) ?? 0)) setDraft(v.id, draft?.(v) ?? {}, path !== "note")
+    },
     failAction: (v) => ({ label: "Open", onClick: () => navigate(`/cards/${v.id}`) }),
   })
 }
@@ -416,6 +432,7 @@ export function useFeedbackActions() {
           author: "me",
           authorName: null,
           body: v.body.trim(),
+          links: [],
           status: "new",
           seenByAgentAt: null,
           seenByMeAt: t,

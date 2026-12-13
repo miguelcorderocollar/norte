@@ -19,9 +19,11 @@ Miguel answered by voice note. What was decided:
 
 **Also from Miguel (2026-12-13, later message):** **levels of context.** A card carries a short why, plus more context he can open. If that's still not enough, he can **ask for more**, and the card goes back to the agents as *needs more context*, not closed. Later, a **cloud agent with GitHub access** could answer those follow-ups straight away. Built: the first two. The cloud agent is a card in round 2.
 
+**Kinds, six (2026-12-13, from Miguel's answer on card #1):** Code folded into Architecture. Practical is now **Only you** (`only_you`): accounts, keys, money. Old `code` and `practical` values from agents are still accepted and mapped.
+
 ## Status: v0 built, running locally (2026-12-13)
 
-Every area works on your laptop: Home (doors), one-card focus, Browse (search, project, kind, effort, status), card detail with history, Projects (per-project interrupt and budget), Feedback threads, Settings (notifications, push, limits, voice, agent keys, theme). The MCP server has 16 tools. The agent skill and an install script are in the repo. How to run it: [RUNNING.md](RUNNING.md).
+Every area works on your laptop: Home (doors), one-card focus, Browse (search, project, kind, effort, status), card detail with history, Projects (per-project interrupt and budget), Feedback threads, Settings (notifications, push, limits, voice, agent keys, theme). The MCP server has 17 tools. The agent skill and an install script are in the repo. How to run it: [RUNNING.md](RUNNING.md).
 
 Checked: typecheck and production build pass. All pages render at phone width in light and dark with no console errors. Tested end to end:
 - answering in the app;
@@ -160,7 +162,7 @@ Feedback on anything goes in the **"Norte v0: first impressions"** thread in the
 
 ## 8. "Meet me in my mood"
 
-- **A. ✅ A small fixed list that agents fill in:** project (automatic), kind (your five: architecture, design & UI, ideas, code, practical), effort (tap, a minute, real thinking). The app opens with 3–5 doors. See the [mockup](diagrams/phone.svg).
+- **A. ✅ A small fixed list that agents fill in:** project (automatic), kind (six kinds: direction, architecture, design & UI, review, ideas, only you), effort (tap, a minute, real thinking). The app opens with 3–5 doors. See the [mockup](diagrams/phone.svg).
 - **B.** You tag and file things yourself.
 - **C.** AI groups tonight's cards into themes.
 

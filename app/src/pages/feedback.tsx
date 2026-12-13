@@ -11,6 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { LinkChips } from "@/components/link-chips"
 import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@/components/ui/item"
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -288,6 +289,7 @@ function FeedbackItemView({ item, isNew }: { item: FeedbackItem; isNew: (key: st
         <SeenMark author={item.author} seenByAgentAt={item.seenByAgentAt} />
       </div>
       <p className={cn("text-[15px] leading-relaxed whitespace-pre-wrap", done && "text-muted-foreground")}>{item.body}</p>
+      <LinkChips links={item.links} />
       {item.comments.length > 0 && (
         <ol className="flex flex-col gap-2 border-l-2 pl-3">
           {item.comments.map((c) => {

@@ -9,7 +9,7 @@ Things I decided myself because they're cheap to undo, and things I assumed beca
 | Call | Why | To undo |
 |---|---|---|
 | Card has **7 required fields**: ask, why, project, choices + agent's pick, if no answer, reply-to, links | Smallest set that lets a card be answered without opening links and acted on by a different agent. | Drop or add a field in the tool schema. |
-| **Kinds: 7.** direction · architecture · design & UI · code · review · ideas · practical | Miguel asked me to be critical. Added *direction* (what/why/scope: most of what agents should ask) and *review* (check something done). Left out "bug" (agents fix, not ask) and "urgent" (that's the blocking flag). | `KINDS` in `app/shared/model.ts`. Also a card in the app. |
+| **Kinds: 6.** direction · architecture · design & UI · review · ideas · only you | Miguel asked me to be critical. Added *direction* (what/why/scope: most of what agents should ask) and *review* (check something done). Left out "bug" (agents fix, not ask) and "urgent" (that's the blocking flag). On 2026-12-13 he folded *code* into *architecture*, and *practical* became *only you* (#12). | `KINDS` in `app/shared/model.ts`. Also a card in the app. |
 | **Effort** has three levels: tap · a minute · real thinking | Enough for a "something quick" door. | Edit the list. |
 | **Default expiry: 7 days** unless the agent sets a date | Long enough for a weekend; short enough that the pile clears. | One setting. |
 | **Budget: 5 open cards per project** | Start strict; easier to loosen than tighten. | One setting. |

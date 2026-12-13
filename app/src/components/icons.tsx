@@ -1,7 +1,6 @@
 import { HugeiconsIcon, type HugeiconsIconProps } from "@hugeicons/react"
 import {
   CheckListIcon,
-  CodeIcon,
   Idea01Icon,
   Layers01Icon,
   PaintBoardIcon,
@@ -18,10 +17,9 @@ export const KIND_ICON: Record<Kind, HugeiconsIconProps["icon"]> = {
   direction: Target02Icon,
   architecture: Layers01Icon,
   design: PaintBoardIcon,
-  code: CodeIcon,
   review: CheckListIcon,
   ideas: Idea01Icon,
-  practical: Wrench01Icon,
+  only_you: Wrench01Icon,
 }
 
 /** Norte's mark: a compass needle pointing north. */

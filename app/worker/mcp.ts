@@ -8,6 +8,7 @@ import {
   EFFORT_IDS,
   FEEDBACK_STATUSES,
   KIND_IDS,
+  normalizeKind,
   KINDS,
   STATUS_LABEL,
   type CardStatus,
@@ -15,6 +16,7 @@ import {
 } from "@shared/model"
 import {
   ackCard,
+  addCardLink,
   addContext,
   askCard,
   checkForAgent,
@@ -32,6 +34,7 @@ import type { Env } from "./env"
 import {
   addComment,
   addItem,
+  addItemLink,
   createThread,
   feedbackPendingForAgent,
   getThread,
@@ -41,6 +44,7 @@ import {
 } from "./feedback"
 import { notifyOnAsk } from "./notify"
 import { slugify } from "./util"
+import { LINK_KINDS, LINK_PROVIDERS, LINK_STATES, linkLabel, normalizeLink, normalizeLinks, type Link } from "@shared/links"
 
 const INSTRUCTIONS = `Norte is where things that need Miguel wait for him. He answers from his phone, often hours or days later.
 - Never block on Norte. Ask, then carry on with other work or use your default.
@@ -86,7 +90,7 @@ function cardText(c: Card, detail = false) {
     const reply = [r.branch && `branch ${r.branch}`, r.thread && `thread ${r.thread}`, r.session && `session ${r.session}`].filter(Boolean).join(", ")
     if (reply) lines.push(`Reply-to: ${reply}`)
     if (r.plan) lines.push(`Plan with the answer: ${r.plan}`)
-    if (c.links.length) lines.push(`Links: ${c.links.map((l) => `${l.label} ${l.url}`).join(" · ")}`)
+    if (c.links.length) lines.push(`Links:\n${c.links.map((l) => `  ${linkText(l)}`).join("\n")}`)
   }
   if (c.status === "picked_up") lines.push(`Picked up by ${c.pickedUpBy}: ${c.pickupNote}`)
   return lines.join("\n")
@@ -103,6 +107,26 @@ async function footer(env: Env, project?: string) {
   if (!bits.length) return ""
   return `\n\n📬 Norte${project ? ` (${slugify(project)})` : ""}: ${bits.join("; ")}. Call \`check\`${fb.length ? " and `feedback_read`" : ""}.`
 }
+
+/** One line per link: `[pr] norte#17 (merged) Add links: https://…` */
+const linkText = (l: Link) => `[${l.provider === "url" ? l.kind : `${l.provider} ${l.kind}`}] ${linkLabel(l)}${l.state ? ` (${l.state})` : ""}${l.title && l.key ? ` ${l.title}` : ""}: ${l.url}`
+
+const LINKS_HELP =
+  "Each link is a URL string (best) or { url, title?, state? }. Norte recognises GitHub issues, PRs and commits and Linear issues from the URL and shows a chip with the key (norte#12, ENG-42). state is open | merged | closed, only if you know it."
+const linkInput = z
+  .union([
+    z.string().describe("A URL"),
+    z.object({
+      url: z.string(),
+      title: z.string().max(120).optional(),
+      label: z.string().max(120).optional().describe("Old name for title"),
+      key: z.string().max(40).optional().describe("Human id for providers Norte doesn't know, e.g. 'PROJ-7'"),
+      state: z.enum(LINK_STATES).optional(),
+      provider: z.enum(LINK_PROVIDERS).optional(),
+      kind: z.enum(LINK_KINDS).optional(),
+    }),
+  ])
+  .refine((v) => normalizeLink(v) !== null, "Links must be http(s) URLs")
 
 const text = (t: string) => ({ content: [{ type: "text" as const, text: t }] })
 
@@ -154,8 +178,10 @@ If Miguel already declined or answered something similar, you get that back inst
             plan: z.string().optional().describe("What you or the next agent will do with the answer"),
           })
           .optional(),
-        links: z.array(z.object({ label: z.string(), url: z.string() })).max(6).optional(),
-        kind: z.enum(KIND_IDS),
+        links: z.array(linkInput).max(6).optional().describe(`PRs, issues, docs this card is about. ${LINKS_HELP}`),
+        kind: z
+          .preprocess((v) => (typeof v === "string" ? normalizeKind(v) : v), z.enum(KIND_IDS))
+          .describe("Old names `code` and `practical` still work (mapped to architecture and only_you)."),
         effort: z.enum(EFFORT_IDS).describe("tap = seconds; minute = a short answer; think = needs a calm moment"),
         blocking: z.boolean().default(false).describe("True only if work is actually stopped until answered."),
         asked_by: askedBy,
@@ -285,15 +311,20 @@ If Miguel already declined or answered something similar, you get that back inst
       inputSchema: {
         project: z.string().optional(),
         status: z.array(z.enum(CARD_STATUSES)).optional().describe("Default: waiting"),
+        kind: z
+          .array(z.preprocess((v) => (typeof v === "string" ? normalizeKind(v) : v), z.enum(KIND_IDS)))
+          .optional()
+          .describe("Only these kinds. Old names `code` and `practical` still work."),
         query: z.string().optional().describe("Search text in ask/why/answer"),
         limit: z.number().int().min(1).max(100).default(30),
       },
       annotations: { readOnlyHint: true },
     },
-    async ({ project, status, query, limit }) => {
+    async ({ project, status, kind, query, limit }) => {
       const cards = await listCards(env, {
         projectId: project ? slugify(project) : undefined,
         status: status ?? ["waiting"],
+        kind,
         q: query,
         limit,
         includeDeferred: true,
@@ -324,6 +355,33 @@ If Miguel already declined or answered something similar, you get that back inst
   )
 
   server.registerTool(
+    "link",
+    {
+      title: "Link a card or feedback item to an issue or PR",
+      description: `Attach one link to a card or a feedback item, in any status, without rewriting it. Use it when work leads to an issue or PR (\`link card_id=12 url=<PR url> state=open\`), and again to update the state (same URL: nothing is duplicated). Miguel sees a small chip with the key and state; agents later see it in \`check\`, \`get_card\` and \`feedback_read\`. Pass exactly one of card_id or feedback_item_id. ${LINKS_HELP}`,
+      inputSchema: {
+        card_id: z.number().int().optional(),
+        feedback_item_id: z.number().int().optional(),
+        url: z.string(),
+        title: z.string().max(120).optional().describe("Short title, e.g. the PR title"),
+        state: z.enum(LINK_STATES).optional(),
+        agent: z.string().optional(),
+      },
+    },
+    async ({ card_id, feedback_item_id, url, title, state, agent }) => {
+      if ((card_id === undefined) === (feedback_item_id === undefined)) return text("Pass exactly one of card_id or feedback_item_id.")
+      const link = normalizeLink({ url, title, state })
+      if (!link) return text("Not linked: url must be an http(s) URL.")
+      if (card_id !== undefined) {
+        const c = await addCardLink(env, card_id, link, who(agent))
+        return text(c ? `Linked ${linkText(link)} to card #${card_id}.` : `Card #${card_id} not found.`)
+      }
+      const ok = await addItemLink(env, feedback_item_id!, link)
+      return text(ok ? `Linked ${linkText(link)} to feedback item ${feedback_item_id}.` : `Feedback item ${feedback_item_id} not found.`)
+    },
+  )
+
+  server.registerTool(
     "update_card",
     {
       title: "Add to a waiting card",
@@ -332,7 +390,7 @@ If Miguel already declined or answered something similar, you get that back inst
         card_id: z.number().int(),
         why: z.string().max(500).optional(),
         details: z.string().max(6000).optional().describe("Replaces the second-level context"),
-        links: z.array(z.object({ label: z.string(), url: z.string() })).optional().describe("Added to existing links"),
+        links: z.array(linkInput).optional().describe(`Added to existing links. ${LINKS_HELP}`),
         default_action: z.string().optional(),
         default_in_days: z.number().min(0.01).max(60).optional(),
         blocking: z.boolean().optional(),
@@ -457,7 +515,8 @@ If Miguel already declined or answered something similar, you get that back inst
           const comments = i.comments
             .map((m) => `    ${m.author === "me" && !m.seenByAgentAt ? "[NEW] " : ""}${m.author === "me" ? "Miguel" : (m.authorName ?? "agent")}: ${m.body}`)
             .join("\n")
-          return `- ${isNew ? "[NEW] " : ""}item ${i.id} (${i.status}) ${i.author === "me" ? "Miguel" : (i.authorName ?? "agent")}: ${i.body}${comments ? `\n${comments}` : ""}`
+          const links = i.links.map((l) => `    link ${linkText(l)}`).join("\n")
+          return `- ${isNew ? "[NEW] " : ""}item ${i.id} (${i.status}) ${i.author === "me" ? "Miguel" : (i.authorName ?? "agent")}: ${i.body}${links ? `\n${links}` : ""}${comments ? `\n${comments}` : ""}`
         })
         .join("\n")
       if (mark_seen) await markSeenByAgent(env, thread_id)
@@ -508,16 +567,20 @@ If Miguel already declined or answered something similar, you get that back inst
         description: z.string().optional(),
         project: z.string().optional(),
         body: z.string().optional().describe("Item text to add"),
+        links: z.array(linkInput).max(6).optional().describe(`Links on the new item. ${LINKS_HELP}`),
         agent: z.string().optional(),
       },
     },
-    async ({ thread_id, title, description, project, body, agent }) => {
+    async ({ thread_id, title, description, project, body, links, agent }) => {
       let id = thread_id
       if (!id) {
         if (!title) return text("Pass thread_id or a title for a new thread.")
         id = (await createThread(env, { title, description, project })).thread.id
       }
-      if (body) await addItem(env, id, body, "agent", who(agent))
+      if (body) {
+        const itemId = await addItem(env, id, body, "agent", who(agent))
+        for (const l of normalizeLinks(links)) await addItemLink(env, itemId, l)
+      }
       return text(`Thread #${id} updated.`)
     },
   )

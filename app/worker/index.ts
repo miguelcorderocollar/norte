@@ -1,6 +1,6 @@
 import { Hono, type Context, type Next } from "hono"
 import { getAuth } from "./auth"
-import type { Answer, FeedbackStatus, Settings } from "@shared/model"
+import { normalizeKind, type Answer, type FeedbackStatus, type Settings } from "@shared/model"
 import {
   addMyNote,
   requestMoreInfo,
@@ -108,7 +108,7 @@ api.get("/cards", async (c) => {
   const cards = await listCards(c.env, {
     status: list(q.status),
     projectId: q.project || undefined,
-    kind: list(q.kind),
+    kind: list(q.kind)?.map(normalizeKind),
     effort: list(q.effort),
     blocking: q.blocking === "1",
     q: q.q || undefined,

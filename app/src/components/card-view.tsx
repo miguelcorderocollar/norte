@@ -9,7 +9,6 @@ import {
   CheckmarkCircle02Icon,
   Clock01Icon,
   GitBranchIcon,
-  LinkSquare02Icon,
   Edit02Icon,
   Robot01Icon,
   SentIcon,
@@ -24,10 +23,11 @@ import { Textarea } from "@/components/ui/textarea"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { toast } from "@/components/ui/toast"
 import { useCardActions } from "@/lib/api"
-import { clearDraft, useDraft, type Draft } from "@/lib/drafts"
+import { clearDraft, useDraft, type StoredDraft } from "@/lib/drafts"
 import { ago, snoozeOptions, when } from "@/lib/time"
 import { cn } from "@/lib/utils"
 import { Icon, KIND_ICON } from "./icons"
+import { LinkChips } from "./link-chips"
 import { VoiceInput } from "./voice-input"
 
 export function CardMeta({ card, className }: { card: Card; className?: string }) {
@@ -84,15 +84,23 @@ type Mode = keyof typeof MODES
 
 /** One card, answerable in seconds: the agent's pick in one tap, a choice, a few words, or a voice note. */
 export function CardView(props: Props) {
-  // A failed send leaves a draft for this card. A new draft remounts the form with it filled in.
+  // A failed send leaves a draft for this card; the form fills it in (never over something newer you've typed).
   const draft = useDraft(props.card.id)
-  return <CardForm key={draft?.n ?? 0} draft={draft} {...props} />
+  return <CardForm draft={draft} {...props} />
 }
 
-function CardForm({ card, onDone, draft }: Props & { draft?: Draft }) {
+function CardForm({ card, onDone, draft }: Props & { draft?: StoredDraft }) {
   const actions = useCardActions()
   const [picked, setPicked] = useState<string | null>(draft?.picked ?? null)
   const [mode, setMode] = useState<Mode>(draft?.mode ?? "reply")
+  const [typed, setTyped] = useState(false)
+  const [appliedDraft, setAppliedDraft] = useState(draft?.n ?? 0)
+  if (draft && draft.n !== appliedDraft) {
+    // A send for this card failed while the form was open: restore it only if you haven't started something new.
+    setAppliedDraft(draft.n)
+    if (!typed) setMode(draft.mode ?? "reply")
+    if (!typed && !picked) setPicked(draft.picked ?? null)
+  }
   const [declineOpen, setDeclineOpen] = useState(false)
   const [reason, setReason] = useState("")
   const [changing, setChanging] = useState(false)
@@ -246,7 +254,8 @@ function CardForm({ card, onDone, draft }: Props & { draft?: Draft }) {
                 mode === "reply" ? (picked ? `Add a note to "${picked}" (optional)` : card.choices.length ? "Or say it in your own words" : m.placeholder) : m.placeholder
               }
               submitLabel={mode === "reply" && picked ? "Send with note" : m.send}
-              initialText={draft?.text}
+              seed={draft && { n: draft.n, text: draft.text }}
+              onTyped={setTyped}
               onSubmit={send}
             />
             {m.hint && <p className="text-xs text-muted-foreground">{m.hint}</p>}
@@ -395,16 +404,7 @@ function Context({ card }: { card: Card }) {
   if (!card.links.length && !r.branch && !r.thread && !r.plan && !asked) return null
   return (
     <div className="flex flex-col gap-3 border-t pt-4 text-sm">
-      {card.links.length > 0 && (
-        <div className="flex flex-wrap gap-2">
-          {card.links.map((l) => (
-            <Button key={l.url + l.label} variant="outline" size="sm" nativeButton={false} render={<a href={l.url} target="_blank" rel="noreferrer" />}>
-              <Icon icon={LinkSquare02Icon} data-icon="inline-start" />
-              {l.label}
-            </Button>
-          ))}
-        </div>
-      )}
+      <LinkChips links={card.links} />
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-muted-foreground">
         {asked && (
           <>

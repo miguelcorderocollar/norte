@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { Mic01Icon, SentIcon, StopIcon } from "@hugeicons/core-free-icons"
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupText, InputGroupTextarea } from "@/components/ui/input-group"
 import { Spinner } from "@/components/ui/spinner"
@@ -14,13 +14,22 @@ type Props = {
   onSubmit: (text: string, via: "text" | "voice") => void | Promise<unknown>
   autoFocus?: boolean
   rows?: number
-  /** Text to start with, e.g. what you had typed when a send failed. */
-  initialText?: string
+  /** Text to put back, e.g. what you had typed when a send failed. Only fills an empty box; a new `n` is a new draft. */
+  seed?: { n: number; text?: string }
+  /** Tells the parent whether there is anything typed. */
+  onTyped?: (typed: boolean) => void
 }
 
 /** Type or talk. A voice note is transcribed into the box so you can check it before sending. */
-export function VoiceInput({ placeholder = "Type, or tap the mic and talk", submitLabel = "Send", busy, onSubmit, autoFocus, rows = 2, initialText = "" }: Props) {
-  const [text, setText] = useState(initialText)
+export function VoiceInput({ placeholder = "Type, or tap the mic and talk", submitLabel = "Send", busy, onSubmit, autoFocus, rows = 2, seed, onTyped }: Props) {
+  const [text, setText] = useState(seed?.text ?? "")
+  const [appliedSeed, setAppliedSeed] = useState(seed?.n ?? 0)
+  if (seed && seed.n !== appliedSeed) {
+    setAppliedSeed(seed.n)
+    if (!text.trim() && seed.text) setText(seed.text)
+  }
+  const hasText = !!text.trim()
+  useEffect(() => onTyped?.(hasText), [hasText, onTyped])
   const [usedVoice, setUsedVoice] = useState(false)
   const onText = useCallback((t: string) => {
     setText((cur) => (cur.trim() ? `${cur.trim()} ${t}` : t))
