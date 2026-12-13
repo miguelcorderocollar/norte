@@ -27,7 +27,7 @@ Don't ask when:
 - a sensible default exists and is cheap to change later. Decide, and note the decision;
 - it's a status update. Put that where the work lives.
 
-Before asking, call `decisions` for the project once per session, and `list_cards` if you might duplicate something. Norte also refuses near-duplicates and things he already declined; respect that instead of forcing.
+Before asking, call `decisions` for the project once per session, and `list_cards` if you might duplicate something. Use `search` to find anything by words: an old decision, a feedback note, a project. Norte also refuses near-duplicates and things he already declined; respect that instead of forcing.
 
 ## How to write a card
 

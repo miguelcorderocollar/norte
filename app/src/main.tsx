@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 
 import "./index.css"
 import { AppShell } from "@/components/app-shell"
+import { SearchProvider } from "@/components/search"
 import { ThemeProvider } from "@/components/theme-provider"
 import { Toaster } from "@/components/ui/toast"
 import { TooltipProvider } from "@/components/ui/tooltip"
@@ -44,20 +45,22 @@ createRoot(document.getElementById("root")!).render(
           <Toaster>
             <BrowserRouter>
               <Gate>
-                <Routes>
-                  <Route element={<AppShell />}>
-                    <Route index element={<HomePage />} />
-                    <Route path="focus" element={<FocusPage />} />
-                    <Route path="browse" element={<BrowsePage />} />
-                    <Route path="cards/:id" element={<CardPage />} />
-                    <Route path="projects" element={<ProjectsPage />} />
-                    <Route path="projects/:id" element={<ProjectPage />} />
-                    <Route path="feedback" element={<FeedbackPage />} />
-                    <Route path="feedback/:id" element={<ThreadPage />} />
-                    <Route path="settings" element={<SettingsPage />} />
-                    <Route path="*" element={<HomePage />} />
-                  </Route>
-                </Routes>
+                <SearchProvider>
+                  <Routes>
+                    <Route element={<AppShell />}>
+                      <Route index element={<HomePage />} />
+                      <Route path="focus" element={<FocusPage />} />
+                      <Route path="browse" element={<BrowsePage />} />
+                      <Route path="cards/:id" element={<CardPage />} />
+                      <Route path="projects" element={<ProjectsPage />} />
+                      <Route path="projects/:id" element={<ProjectPage />} />
+                      <Route path="feedback" element={<FeedbackPage />} />
+                      <Route path="feedback/:id" element={<ThreadPage />} />
+                      <Route path="settings" element={<SettingsPage />} />
+                      <Route path="*" element={<HomePage />} />
+                    </Route>
+                  </Routes>
+                </SearchProvider>
               </Gate>
             </BrowserRouter>
           </Toaster>

@@ -9,11 +9,12 @@ Updated 2026-12-13 to match v0 as built (in `app/`). How to run it: [RUNNING.md]
 | Runtime | One Cloudflare Worker serves the app, the API and MCP. Configured in `app/cloudflare.config.ts` (the new `cf` CLI). |
 | Data | D1 (SQLite). Migrations are bundled and applied on first request. Times in epoch ms; a `person` column on every row. |
 | API | Hono. `/api/*` for the app, `/mcp` for agents. |
-| MCP | Official TypeScript SDK, stateless Streamable HTTP (JSON responses). 16 tools. |
+| MCP | Official TypeScript SDK, stateless Streamable HTTP (JSON responses). 17 tools. |
 | App | React 19 + Vite, React Router, TanStack Query, Tailwind 4, shadcn/ui on Base UI, Hugeicons. Installable PWA. |
 | Push | Web Push with VAPID, signed with WebCrypto. Pushes carry no payload; the service worker asks the API what to show. |
 | Voice | Browser records; the Worker sends the audio to OpenRouter (`openai/whisper-large-v3-turbo` by default) and returns text. Audio is never stored. |
 | Auth | App: Better Auth in the Worker. You sign in with GitHub (allow-listed login) or a magic link (allow-listed email, sent with Resend). Sessions are stored in D1 and last 90 days. Open in local dev. Agents: one bearer token per machine, stored hashed, revocable in Settings. |
+| Search | One SQLite FTS5 table (`search_index`, migration 0004) over projects, cards (ask, why, details, choices, answer, follow-ups) and feedback (threads, items, comments). Triggers keep it current on every insert and edit. `GET /api/search?q=` and the MCP `search` tool read it: porter stemming, last word as a prefix, bm25 with the title weighted 6x, snippets around the match. |
 | Scheduler | Cron every 15 minutes: apply expired defaults, then send a digest if one is due. |
 
 ## One sentence
@@ -57,6 +58,7 @@ Agents put **cards** into an always-on **store** over MCP. Miguel answers them o
 | `ack` | "I acted on this answer", with one line on what was done. |
 | `add_context` | Answer Miguel's "Ask for more" on a card. The card goes back to him. |
 | `get_card`, `list_cards` | Read one card with its history; list cards by project, status or text. |
+| `search` | Full-text search over cards, feedback (threads, items, comments) and projects, with filters for type, project and status. Same results as the app's search. |
 | `decisions` | What Miguel already answered or declined in a project. Read before asking. |
 | `update_card` | Add context, links, details or a note; change the default. |
 | `withdraw` | Take back a card that's no longer needed. |

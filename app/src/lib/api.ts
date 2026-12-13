@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import type {
   Answer,
   Card,
@@ -8,6 +8,8 @@ import type {
   FeedbackThread,
   HomeSummary,
   Project,
+  SearchResults,
+  SearchType,
   Settings,
 } from "@shared/model"
 
@@ -82,6 +84,20 @@ export const useThreads = (project?: string) =>
   useQuery({ queryKey: ["threads", project ?? null], queryFn: () => api<FeedbackThread[]>(`/feedback${project ? `?project=${project}` : ""}`) })
 export const useThread = (id: number) =>
   useQuery({ queryKey: ["thread", id], queryFn: () => api<{ thread: FeedbackThread; items: FeedbackItem[] }>(`/feedback/${id}`) })
+/** Search as you type. The caller debounces; results are cached per query and the last ones stay up while the next load. */
+export const useSearch = (q: string, opts?: { type?: SearchType[]; limit?: number }) => {
+  const query = q.trim()
+  const p = new URLSearchParams({ q: query })
+  if (opts?.type?.length) p.set("type", opts.type.join(","))
+  if (opts?.limit) p.set("limit", String(opts.limit))
+  return useQuery({
+    queryKey: ["search", p.toString()],
+    queryFn: () => api<SearchResults>(`/search?${p}`),
+    enabled: query.length > 0,
+    staleTime: 30_000,
+    placeholderData: keepPreviousData,
+  })
+}
 export const useSettings = () => useQuery({ queryKey: ["settings"], queryFn: () => api<Settings>("/settings") })
 
 /** After any change, refresh everything that might show it. Cheap at this scale. */
