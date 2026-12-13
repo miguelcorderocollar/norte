@@ -10,6 +10,7 @@ import type {
   Project,
   Settings,
 } from "@shared/model"
+import type { VoiceCall, VoiceUsageToday } from "@shared/voice"
 
 export class ApiError extends Error {
   status: number
@@ -36,6 +37,7 @@ export type Me = {
   dev: boolean
   push: { configured: boolean; publicKey: string | null; devices: number }
   transcription: boolean
+  voiceCalls: boolean
 }
 
 export type CardQuery = {
@@ -82,6 +84,8 @@ export const useThreads = (project?: string) =>
   useQuery({ queryKey: ["threads", project ?? null], queryFn: () => api<FeedbackThread[]>(`/feedback${project ? `?project=${project}` : ""}`) })
 export const useThread = (id: number) =>
   useQuery({ queryKey: ["thread", id], queryFn: () => api<{ thread: FeedbackThread; items: FeedbackItem[] }>(`/feedback/${id}`) })
+export const useVoiceUsage = () => useQuery({ queryKey: ["voice", "usage"], queryFn: () => api<VoiceUsageToday>("/voice/usage"), staleTime: 5_000 })
+export const useVoiceCalls = () => useQuery({ queryKey: ["voice", "calls"], queryFn: () => api<VoiceCall[]>("/voice/calls") })
 export const useSettings = () => useQuery({ queryKey: ["settings"], queryFn: () => api<Settings>("/settings") })
 
 /** After any change, refresh everything that might show it. Cheap at this scale. */

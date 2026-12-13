@@ -17,7 +17,8 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
 import { toast } from "@/components/ui/toast"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
-import { api, useMe, useSaveSettings, useSettings } from "@/lib/api"
+import { api, useMe, useSaveSettings, useSettings, useVoiceUsage } from "@/lib/api"
+import { VOICES } from "@shared/voice"
 import { authClient } from "@/lib/auth"
 import { currentSubscription, disablePush, enablePush, pushSupported } from "@/lib/push"
 import { ago } from "@/lib/time"
@@ -44,6 +45,7 @@ export function SettingsPage() {
       <PushCard />
       <CardsCard s={s} set={set} />
       <VoiceCard s={s} set={set} />
+      <CallsCard s={s} set={set} />
       <AgentsCard />
       <AppearanceCard />
       <AccountCard />
@@ -308,6 +310,87 @@ function VoiceCard({ s, set }: CardProps) {
             <FieldLabel htmlFor="lang">Language</FieldLabel>
             <Input id="lang" placeholder="Auto-detect (or es, en…)" defaultValue={s.transcriptionLanguage} onBlur={(e) => e.target.value !== s.transcriptionLanguage && set({ transcriptionLanguage: e.target.value })} />
           </Field>
+        </FieldGroup>
+      </CardContent>
+    </Card>
+  )
+}
+
+const CAPS = [10, 20, 30, 45, 60, 90]
+
+function CallsCard({ s, set }: CardProps) {
+  const me = useMe()
+  const usage = useVoiceUsage()
+  const voiceItems = VOICES.map((v) => ({ value: v, label: v[0].toUpperCase() + v.slice(1) }))
+  const capItems = (CAPS.includes(s.voiceDailyMinutes) ? CAPS : [...CAPS, s.voiceDailyMinutes].sort((a, b) => a - b)).map((m) => ({ value: String(m), label: `${m} minutes` }))
+  const perMin = usage.data?.costPerMinute
+  const used = usage.data ? Math.round(usage.data.usedSeconds / 60) : 0
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Voice calls</CardTitle>
+        <CardDescription>Talk to Norte hands-free. Audio goes straight from your phone to OpenAI's realtime model and isn't kept.</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <FieldGroup>
+          {me.data && !me.data.voiceCalls && (
+            <Alert>
+              <AlertTitle>No OpenAI key yet</AlertTitle>
+              <AlertDescription>Add OPENAI_API_KEY to .dev.vars, or as a Worker secret. The key stays on the server.</AlertDescription>
+            </Alert>
+          )}
+          <Field orientation="horizontal">
+            <FieldContent>
+              <FieldLabel htmlFor="calls-on">Calls on</FieldLabel>
+              <FieldDescription>Shows the Call button on Home.</FieldDescription>
+            </FieldContent>
+            <Switch id="calls-on" checked={s.voiceEnabled} onCheckedChange={(v) => set({ voiceEnabled: v })} />
+          </Field>
+          <Field orientation="horizontal">
+            <FieldContent>
+              <FieldLabel>Voice</FieldLabel>
+              <FieldDescription>Takes effect on the next call.</FieldDescription>
+            </FieldContent>
+            <Select items={voiceItems} value={s.voiceName} onValueChange={(v) => v && set({ voiceName: v })}>
+              <SelectTrigger className="w-32">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  {voiceItems.map((i) => (
+                    <SelectItem key={i.value} value={i.value}>
+                      {i.label}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+          </Field>
+          <Field orientation="horizontal">
+            <FieldContent>
+              <FieldLabel>Daily limit</FieldLabel>
+              <FieldDescription>
+                The server refuses new calls past this. {used} min used today.
+                {perMin !== undefined &&
+                  ` About $${perMin.toFixed(3)} a minute${usage.data?.measured ? ", measured from your calls" : " (an estimate until you've made a call)"}, so a full day is about $${(perMin * s.voiceDailyMinutes).toFixed(2)}.`}
+              </FieldDescription>
+            </FieldContent>
+            <Select items={capItems} value={String(s.voiceDailyMinutes)} onValueChange={(v) => set({ voiceDailyMinutes: Number(v) })}>
+              <SelectTrigger className="w-36">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  {capItems.map((i) => (
+                    <SelectItem key={i.value} value={i.value}>
+                      {i.label}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+          </Field>
+          <p className="text-xs text-muted-foreground">Language follows you: English by default, Spanish if you speak it.</p>
         </FieldGroup>
       </CardContent>
     </Card>

@@ -53,7 +53,7 @@ export const STATUS_LABEL: Record<CardStatus, string> = {
 export type Link = { label: string; url: string }
 export type ReplyTo = { branch?: string; thread?: string; session?: string; plan?: string }
 export type AskedBy = { host?: string; machine?: string; agent?: string }
-export type Answer = { choice?: string; text?: string; via: "tap" | "text" | "voice" }
+export type Answer = { choice?: string; text?: string; via: "tap" | "text" | "voice" | "call" }
 /** Miguel asks for more context; the agent answers with add_context. */
 export type Followup = { q: string; a?: string; askedAt: number; answeredAt?: number; by?: string; via?: "text" | "voice" }
 
@@ -175,6 +175,10 @@ export type Settings = {
   projectBudget: number
   transcriptionModel: string
   transcriptionLanguage: string // "" = auto
+  /** Voice calls (#15). */
+  voiceEnabled: boolean
+  voiceName: string
+  voiceDailyMinutes: number
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -188,6 +192,9 @@ export const DEFAULT_SETTINGS: Settings = {
   projectBudget: 5,
   transcriptionModel: "openai/whisper-large-v3-turbo",
   transcriptionLanguage: "",
+  voiceEnabled: true,
+  voiceName: "marin",
+  voiceDailyMinutes: 30,
 }
 
 export type HomeSummary = {

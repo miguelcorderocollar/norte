@@ -24,6 +24,7 @@ export default defineConfig({
       DEV_MODE: bindings.secret(),
       DEV_MCP_TOKEN: bindings.secret(),
       OPENROUTER_API_KEY: bindings.secret(),
+      OPENAI_API_KEY: bindings.secret(),
       VAPID_PUBLIC_KEY: bindings.secret(),
       VAPID_PRIVATE_JWK: bindings.secret(),
       BETTER_AUTH_SECRET: bindings.secret(),
