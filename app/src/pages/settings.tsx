@@ -1,8 +1,8 @@
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "react-router"
-import { Add01Icon, ArrowRight01Icon, ChartHistogramIcon, Copy01Icon, Delete02Icon, Key01Icon } from "@hugeicons/core-free-icons"
-import type { Settings, TimeWindow } from "@shared/model"
+import { Add01Icon, ArrowRight01Icon, ChartHistogramIcon, Copy01Icon, Delete02Icon, Key01Icon, PlugSocketIcon } from "@hugeicons/core-free-icons"
+import { MCP_SCOPES, shortAppName, type Connection, type Settings, type TimeWindow } from "@shared/model"
 import { PageHeader } from "@/components/app-shell"
 import { Icon } from "@/components/icons"
 import { useTheme } from "@/components/theme-provider"
@@ -50,6 +50,7 @@ export function SettingsPage() {
       <CallsCard s={s} set={set} />
       <StatsRow />
       <AgentsCard />
+      <ConnectedAppsCard />
       <AppearanceCard />
       <AccountCard />
     </div>
@@ -478,6 +479,75 @@ function AgentsCard() {
               )}
             </Item>
           ))}
+        </div>
+      </CardContent>
+    </Card>
+  )
+}
+
+/** Apps signed in with OAuth, like Claude.ai and ChatGPT (#85). Revoking is instant: the row goes first, the server catches up. */
+function ConnectedAppsCard() {
+  const qc = useQueryClient()
+  const key = ["connections"]
+  const apps = useQuery({ queryKey: key, queryFn: () => api<Connection[]>("/connections") })
+  const revoke = useMutation({
+    mutationFn: (id: string) => api(`/connections/${encodeURIComponent(id)}`, { method: "DELETE" }),
+    onMutate: async (id) => {
+      await qc.cancelQueries({ queryKey: key })
+      const before = qc.getQueryData<Connection[]>(key)
+      qc.setQueryData<Connection[]>(key, (cur) => cur?.filter((c) => c.id !== id))
+      return { before }
+    },
+    onError: (e, _id, ctx) => {
+      qc.setQueryData(key, ctx?.before)
+      toast.add({ title: "Couldn't disconnect it", description: `${e.message} It's back in the list.`, type: "error" })
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: key }),
+  })
+  const url = `${typeof window !== "undefined" ? window.location.origin : ""}/mcp`
+  const scopeLabel = (id: string) => MCP_SCOPES.find((s) => s.id === id)?.label
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Connected apps</CardTitle>
+        <CardDescription>
+          Apps you signed in to Norte with, like Claude.ai or ChatGPT. In the app, add a custom connector with this address, then approve it here:
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        <div className="flex items-center gap-2 rounded-2xl border bg-muted/40 py-1.5 pr-1.5 pl-3">
+          <code className="min-w-0 flex-1 truncate text-sm">{url}</code>
+          <Button variant="ghost" size="sm" aria-label="Copy the address" onClick={() => navigator.clipboard.writeText(url).then(() => toast.add({ title: "Copied" }))}>
+            <Icon icon={Copy01Icon} data-icon="inline-start" />
+            Copy
+          </Button>
+        </div>
+        {apps.data?.length === 0 && <p className="text-sm text-muted-foreground">No apps connected yet.</p>}
+        <div className="flex flex-col gap-2">
+          {apps.data?.map((c) => {
+            const scopes = c.scopes.map(scopeLabel).filter(Boolean)
+            return (
+              <Item key={c.id} variant="outline" size="sm">
+                <ItemMedia variant="icon">
+                  <Icon icon={PlugSocketIcon} />
+                </ItemMedia>
+                <ItemContent>
+                  <ItemTitle>{shortAppName(c.name)}</ItemTitle>
+                  <ItemDescription className="line-clamp-none">
+                    {scopes.length ? scopes.join(" · ") : "No access"}
+                    <br />
+                    {c.lastUsedAt ? `Last used ${ago(c.lastUsedAt)}` : `Connected ${ago(c.connectedAt)}, not used yet`}
+                  </ItemDescription>
+                </ItemContent>
+                <ItemActions>
+                  <Button variant="ghost" size="sm" onClick={() => revoke.mutate(c.id)}>
+                    Revoke
+                  </Button>
+                </ItemActions>
+              </Item>
+            )
+          })}
         </div>
       </CardContent>
     </Card>
