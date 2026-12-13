@@ -149,6 +149,8 @@ export type FeedbackItem = {
   title: string
   titleSource: "fallback" | "auto" | "manual"
   status: FeedbackStatus
+  /** A quick note whose project is still being worked out ("Filing…"). */
+  filing: boolean
   seenByAgentAt: number | null
   seenByMeAt: number | null
   createdAt: number
@@ -164,6 +166,8 @@ export type FeedbackThread = {
   title: string
   description: string | null
   status: "open" | "closed"
+  /** The Inbox: where quick notes wait until they are filed, and stay if no project fits. */
+  isInbox: boolean
   createdAt: number
   updatedAt: number
   itemCount: number
