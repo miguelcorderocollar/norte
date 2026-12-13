@@ -166,6 +166,8 @@ export type Project = {
   accent: ProjectAccent | null
   /** Markdown, optional: how autonomous agents can be here, what is a card and what is not. */
   guidelines: string | null
+  /** When Miguel last saved stage or guidelines in the app. null: agents may still propose them (`set_project`). */
+  settingsOwnerAt: number | null
   /** What agents may do without asking first. Off means: ask with a card. */
   allowMerge: boolean
   allowDeploy: boolean

@@ -15,7 +15,7 @@ import type {
   ProjectStage,
   ReplyTo,
 } from "@shared/model"
-import { DEFAULT_PRIORITY, PRIORITIES, PRIORITY_IDS, PROJECT_ACCENTS, PROJECT_ICONS } from "@shared/model"
+import { DEFAULT_PRIORITY, PRIORITIES, PRIORITY_IDS, PROJECT_ACCENTS, PROJECT_ICONS, PROJECT_STAGES } from "@shared/model"
 import { linkLabel, mergeLinks, normalizeLinks, readLinks, type Link, type LinkInput } from "@shared/links"
 import { PERSON, type Env } from "./env"
 import { addRelation, loadRelations, type RelateResult } from "./relations"
@@ -122,6 +122,7 @@ function rowToProject(r: Row): Project {
     icon: asIcon(r.icon),
     accent: asAccent(r.accent),
     guidelines: (r.guidelines as string) ?? null,
+    settingsOwnerAt: (r.settings_owner_at as number) ?? null,
     allowMerge: !!r.allow_merge,
     allowDeploy: !!r.allow_deploy,
     allowProdData: !!r.allow_prod_data,
@@ -188,9 +189,9 @@ export async function upsertProject(
     await ensureGeneralThread(env, id)
   } else if (input.name || input.description || input.repoUrl) {
     await env.DB.prepare(
-      `UPDATE projects SET name = COALESCE(?, name), description = COALESCE(?, description), repo_url = COALESCE(?, repo_url) WHERE id = ?`,
+      `UPDATE projects SET name = COALESCE(?, name), description = COALESCE(?, description), repo_url = COALESCE(?, repo_url) WHERE id = ? AND person = ?`,
     )
-      .bind(input.name ?? null, input.description ?? null, input.repoUrl ?? null, id)
+      .bind(input.name ?? null, input.description ?? null, input.repoUrl ?? null, id, PERSON)
       .run()
   }
   return (await getProject(env, id))!
@@ -216,13 +217,19 @@ export type ProjectPatch = {
   archived?: boolean
 }
 
+/**
+ * App only (the signed-in session): saves Project settings. Saving stage or guidelines marks them as Miguel's,
+ * so `set_project` stops changing them. Never call this from MCP.
+ */
 export async function updateProjectSettings(env: Env, id: string, patch: ProjectPatch) {
   const p = await getProject(env, id)
   if (!p) return null
   const bit = (v: boolean | undefined, cur: boolean) => ((v ?? cur) ? 1 : 0)
+  const ownerSets = patch.stage !== undefined || patch.guidelines !== undefined
   await env.DB.prepare(
     `UPDATE projects SET name = ?, description = ?, repo_url = ?, interrupt = ?, stage = ?, guidelines = ?, icon = ?, accent = ?,
-       allow_merge = ?, allow_deploy = ?, allow_prod_data = ?, allow_spend = ?, spend_cap_usd = ?, muted = ?, in_calls = ?, default_wait_days = ?, archived_at = ? WHERE id = ?`,
+       allow_merge = ?, allow_deploy = ?, allow_prod_data = ?, allow_spend = ?, spend_cap_usd = ?, muted = ?, in_calls = ?, default_wait_days = ?, archived_at = ?,
+       settings_owner_at = ? WHERE id = ? AND person = ?`,
   )
     .bind(
       patch.name ?? p.name,
@@ -242,10 +249,45 @@ export async function updateProjectSettings(env: Env, id: string, patch: Project
       bit(patch.inCalls, p.inCalls),
       patch.defaultWaitDays !== undefined ? patch.defaultWaitDays : p.defaultWaitDays,
       patch.archived === undefined ? p.archivedAt : patch.archived ? (p.archivedAt ?? now()) : null,
+      ownerSets ? now() : p.settingsOwnerAt,
       id,
+      PERSON,
     )
     .run()
   return getProject(env, id)
+}
+
+export const OWNER_SETTINGS_REFUSAL = "Miguel has set this project's stage and guidelines in the app; ask with a card to change them."
+
+/**
+ * MCP: an agent proposes stage and guidelines for a project Miguel hasn't set them on yet.
+ * One guarded UPDATE, so a save in the app between read and write still wins. Never touches the
+ * "agents may" toggles or the owner flag. Returns "refused" once Miguel has set them in the app.
+ */
+export async function proposeProjectSettings(
+  env: Env,
+  id: string,
+  input: { stage?: ProjectStage; guidelines?: string | null },
+): Promise<"set" | "refused" | "not_found" | "nothing"> {
+  const sets: string[] = []
+  const binds: unknown[] = []
+  if (input.stage !== undefined) {
+    if (!(PROJECT_STAGES as readonly string[]).includes(input.stage)) throw new Error(`stage must be one of ${PROJECT_STAGES.join(", ")}.`)
+    sets.push("stage = ?")
+    binds.push(input.stage)
+  }
+  if (input.guidelines !== undefined) {
+    const g = input.guidelines?.trim() || null
+    if (g && g.length > GUIDELINES_MAX) throw new Error(`Guidelines can be at most ${GUIDELINES_MAX} characters (this is ${g.length}). Link a doc for the rest.`)
+    sets.push("guidelines = ?")
+    binds.push(g)
+  }
+  if (!sets.length) return "nothing"
+  const r = await env.DB.prepare(`UPDATE projects SET ${sets.join(", ")} WHERE id = ? AND person = ? AND settings_owner_at IS NULL`)
+    .bind(...binds, id, PERSON)
+    .run()
+  if (r.meta.changes) return "set"
+  return (await getProject(env, id)) ? "refused" : "not_found"
 }
 
 /** Archiving hides a project's cards, but waiting ones would still default unseen. So refuse while any wait. */
