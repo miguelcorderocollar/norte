@@ -3,6 +3,7 @@ import { useQueryClient, type QueryClient } from "@tanstack/react-query"
 import type { FeedbackItem, FeedbackThread } from "@shared/model"
 import { toast } from "@/components/ui/toast"
 import { api } from "./api"
+import { sent } from "./sounds"
 import { transcribeNote, type VoiceNote } from "./voice-note"
 
 export type Placement = { itemId: number; threadId: number; threadTitle: string; projectId: string | null; projectName: string | null; inbox: boolean; pending: boolean }
@@ -85,6 +86,7 @@ function quickSend(qc: QueryClient, input: { text: string } | { voice: VoiceNote
       return
     }
     showFiling(qc, body)
+    sent("feedback", "Noted")
     let itemId: number
     try {
       ;({ itemId } = await api<{ itemId: number; threadId: number }>("/feedback/quick", { method: "POST", json: { body, clientId } }))

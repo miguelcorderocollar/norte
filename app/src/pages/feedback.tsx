@@ -25,6 +25,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { useFeedbackActions, useProjects, useSearch, useThread, useThreads } from "@/lib/api"
 import { openMove } from "@/lib/quick-feedback"
 import { ago } from "@/lib/time"
+import { sent } from "@/lib/sounds"
 import { useDebounced } from "@/lib/use-debounced"
 import { cn } from "@/lib/utils"
 
@@ -293,7 +294,10 @@ export function ThreadPage() {
         <VoiceInput
           placeholder="Add a note: something you noticed, liked, or want changed"
           submitLabel="Add"
-          onSubmit={(body, _via, voice) => actions.addItem.mutateAsync({ threadId: id, body, voice })}
+          onSubmit={(body, _via, voice) => {
+            sent("feedback", "Added")
+            return actions.addItem.mutateAsync({ threadId: id, body, voice })
+          }}
         />
       )}
 
@@ -509,6 +513,7 @@ function FeedbackItemView({ item, inbox, isNew }: { item: FeedbackItem; inbox: b
           autoFocus
           onSubmit={(body, _via, voice) => {
             setReplying(false)
+            sent("note", "Sent")
             return actions.comment.mutateAsync({ itemId: item.id, body, voice })
           }}
         />
