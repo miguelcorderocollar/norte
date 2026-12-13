@@ -2,15 +2,21 @@
 
 export const KINDS = [
   { id: "direction", label: "Direction", hint: "What to build, scope, priorities" },
-  { id: "architecture", label: "Architecture", hint: "Structure, data, tech choices" },
+  { id: "architecture", label: "Architecture", hint: "Structure, data, tech choices, how something is implemented" },
   { id: "design", label: "Design & UI", hint: "Look, feel, flows, words" },
-  { id: "code", label: "Code", hint: "How something is implemented" },
   { id: "review", label: "Review", hint: "Check something that's done" },
   { id: "ideas", label: "Ideas", hint: "Open-ended, possibilities, offers" },
-  { id: "practical", label: "Practical", hint: "Accounts, keys, money: only you can do it" },
+  { id: "only_you", label: "Only you", hint: "Accounts, keys, money: only Miguel can do it" },
 ] as const
 export type Kind = (typeof KINDS)[number]["id"]
 export const KIND_IDS = KINDS.map((k) => k.id) as [Kind, ...Kind[]]
+
+/** Old kind names that older skills and agents may still send. */
+export const KIND_ALIASES: Record<string, Kind> = { code: "architecture", practical: "only_you" }
+/** Map an old or current kind name to a current one. Unknown values pass through. */
+export function normalizeKind(kind: string): string {
+  return KIND_ALIASES[kind] ?? kind
+}
 
 export const EFFORTS = [
   { id: "tap", label: "A tap", hint: "Seconds" },

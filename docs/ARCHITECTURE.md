@@ -69,7 +69,7 @@ Every reply ends with a 📬 line when something is waiting for agents in that p
 ## The card
 
 Required (7): **ask**, **why**, **project**, **choices + agent's pick**, **if no answer** (default + date), **reply-to**, **links**.
-Set by the agent: **kind** (direction · architecture · design & UI · code · review · ideas · practical), **effort** (tap · a minute · real thinking), **blocking**, **type** (question · offer · approval).
+Set by the agent: **kind** (direction · architecture · design & UI · review · ideas · only you), **effort** (tap · a minute · real thinking), **blocking**, **type** (question · offer · approval).
 
 **Two levels of context.** `why` is the first level: two lines, always shown. `details` is the second: as long as needed, behind a "More context" button. Agents write both when they ask, because it's cheap then.
 
