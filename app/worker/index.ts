@@ -8,6 +8,7 @@ import {
   answerCard,
   declineCard,
   deferCard,
+  parseProjectPatch,
   setPriority,
   undoAnswer,
   getCard,
@@ -209,8 +210,10 @@ api.get("/projects/:pid", async (c) => {
   return p ? c.json(p) : c.json({ error: "Not found" }, 404)
 })
 api.patch("/projects/:pid", async (c) => {
-  const patch = await c.req.json<Parameters<typeof updateProjectSettings>[2]>()
-  return c.json(await updateProjectSettings(c.env, c.req.param("pid"), patch))
+  const parsed = parseProjectPatch(await c.req.json().catch(() => null))
+  if (!parsed.ok) return c.json({ error: parsed.error }, 400)
+  const p = await updateProjectSettings(c.env, c.req.param("pid"), parsed.patch)
+  return p ? c.json(p) : c.json({ error: "Not found" }, 404)
 })
 
 api.get("/feedback", async (c) => c.json(await listThreads(c.env, { projectId: c.req.query("project") || undefined })))

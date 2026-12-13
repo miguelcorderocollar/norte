@@ -27,7 +27,8 @@ export type Link = {
 /** What agents may send: a URL, or a Link with only the url required. Old `{ label, url }` is accepted too. */
 export type LinkInput = string | { url: string; title?: string; label?: string; key?: string; state?: LinkState; provider?: LinkProvider; kind?: LinkKind }
 
-type Parsed = Pick<Link, "provider" | "kind" | "key">
+/** `scope` keeps same-key targets apart (two repos both have `#12`). Used for identity only, never stored. */
+type Parsed = Pick<Link, "provider" | "kind" | "key"> & { scope?: string }
 type Parser = (u: URL) => Parsed | null
 
 /** github.com/<owner>/<repo>/issues/<n> · /pull/<n> · /commit/<sha> */
@@ -35,14 +36,15 @@ const github: Parser = (u) => {
   if (u.hostname !== "github.com" && u.hostname !== "www.github.com") return null
   const [owner, repo, section, id] = u.pathname.split("/").filter(Boolean)
   if (!owner || !repo) return null
+  const scope = `${owner}/${repo}`.toLowerCase()
   // `.../pull/5.patch` and `.../pull/5.diff` are the same PR.
   const num = (id ?? "").replace(/\.(patch|diff)$/, "")
-  if (section === "issues" && /^\d+$/.test(num)) return { provider: "github", kind: "issue", key: `${repo}#${num}` }
-  if (section === "pull" && /^\d+$/.test(num)) return { provider: "github", kind: "pr", key: `${repo}#${num}` }
-  if (section === "commit" && /^[0-9a-f]{7,40}$/i.test(id ?? "")) return { provider: "github", kind: "commit", key: `${repo}@${id.slice(0, 7)}` }
-  // A broken id (`/issues/abc`): don't pretend it's the repo. Keep it as a plain URL.
-  if ((section === "issues" || section === "pull" || section === "commit") && id) return null
-  return { provider: "github", kind: "other", key: `${owner}/${repo}` }
+  if (section === "issues" && /^\d+$/.test(num)) return { provider: "github", kind: "issue", key: `${repo}#${num}`, scope }
+  if (section === "pull" && /^\d+$/.test(num)) return { provider: "github", kind: "pr", key: `${repo}#${num}`, scope }
+  if (section === "commit" && /^[0-9a-f]{7,40}$/i.test(id ?? "")) return { provider: "github", kind: "commit", key: `${repo}@${id.slice(0, 7)}`, scope }
+  // A broken or missing id (`/issues/abc`, `/pull/`): don't pretend it's the repo. Keep it as a plain URL.
+  if (section === "issues" || section === "pull" || section === "commit") return null
+  return { provider: "github", kind: "other", key: `${owner}/${repo}`, scope }
 }
 
 /** linear.app/<team>/issue/<KEY>[/slug] */
@@ -73,7 +75,10 @@ export function parseLink(raw: string): Link | null {
   if (!u) return null
   for (const parse of PARSERS) {
     const hit = parse(u)
-    if (hit) return { ...hit, url: u.toString() }
+    if (hit) {
+      const { scope: _scope, ...rest } = hit
+      return { ...rest, url: u.toString() }
+    }
   }
   return { provider: "url", kind: "other", url: u.toString() }
 }
@@ -127,18 +132,21 @@ export function readLinks(input: unknown): Link[] {
 
 const TRACKING = /^(utm_|fbclid$|gclid$|ref$|ref_src$)/i
 
-/** What counts as "the same target": provider + kind + key when the URL gave us a key, else the tidied URL. */
+/** What counts as "the same target": provider + kind + key (+ the provider's scope, e.g. owner/repo) when the URL gave us a key, else the tidied URL. */
 export function linkIdentity(l: Link): string {
   const u = l.invalid ? null : toUrl(l.url)
-  if (u && l.key && (l.provider === "github" || l.provider === "linear")) {
-    // GitHub keys have no owner (`norte#12`), so the owner/repo from the URL keeps two repos apart.
-    const repo = l.provider === "github" ? u.pathname.split("/").filter(Boolean).slice(0, 2).join("/").toLowerCase() : ""
-    return [l.provider, l.kind, repo, l.key.toLowerCase()].join("|")
+  if (u && l.key) {
+    for (const parse of PARSERS) {
+      const hit = parse(u)
+      if (hit?.key && hit.provider === l.provider) return [hit.provider, l.kind, hit.scope ?? "", l.key.toLowerCase()].join("|")
+    }
   }
   if (!u) return `raw|${l.url.trim()}`
   for (const k of [...u.searchParams.keys()]) if (TRACKING.test(k)) u.searchParams.delete(k)
+  u.searchParams.sort()
   const q = u.searchParams.toString()
-  return `url|${u.hostname.toLowerCase()}${u.pathname.replace(/\/+$/, "")}${q ? `?${q}` : ""}`
+  // `host` keeps the port: localhost:3000 and localhost:5173 are different pages.
+  return `url|${u.host.toLowerCase()}${u.pathname.replace(/\/+$/, "")}${q ? `?${q}` : ""}`
 }
 
 const GENERIC = (l: Link) => l.provider === "url" && l.kind === "other"

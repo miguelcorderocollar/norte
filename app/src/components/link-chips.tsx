@@ -3,6 +3,7 @@ import {
   GitMergeIcon,
   GitPullRequestIcon,
   GithubIcon,
+  Alert02Icon,
   LinkSquare02Icon,
   Task01Icon,
 } from "@hugeicons/core-free-icons"
@@ -40,8 +41,9 @@ export function LinkChips({ links, className }: { links: Link[]; className?: str
             title="Not a web link"
             className="inline-flex h-7 max-w-full items-center gap-1.5 rounded-full border border-dashed bg-card px-2.5 text-xs text-muted-foreground"
           >
-            <Icon icon={LinkSquare02Icon} size={13} className="shrink-0" />
+            <Icon icon={Alert02Icon} size={13} className="shrink-0" />
             <span className="truncate">{l.title ?? l.url}</span>
+            <span className="shrink-0">· not a link</span>
           </span>
         ) : (
         <a
