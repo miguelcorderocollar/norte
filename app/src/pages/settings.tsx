@@ -226,16 +226,14 @@ function PushCard() {
 }
 
 const EXPIRY = [1, 3, 7, 14, 30]
-const BUDGET = [3, 5, 8, 12, 20]
 
 function CardsCard({ s, set }: CardProps) {
   const expiryItems = EXPIRY.map((d) => ({ value: String(d), label: d === 1 ? "1 day" : `${d} days` }))
-  const budgetItems = [{ value: "0", label: "No limit" }, ...BUDGET.map((b) => ({ value: String(b), label: `${b} open cards` }))]
   return (
     <Card>
       <CardHeader>
         <CardTitle>Cards</CardTitle>
-        <CardDescription>Limits that keep agents from flooding you.</CardDescription>
+        <CardDescription>How cards behave. There is no limit: every card reaches you.</CardDescription>
       </CardHeader>
       <CardContent>
         <FieldGroup>
@@ -258,26 +256,6 @@ function CardsCard({ s, set }: CardProps) {
               <SelectContent>
                 <SelectGroup>
                   {expiryItems.map((i) => (
-                    <SelectItem key={i.value} value={i.value}>
-                      {i.label}
-                    </SelectItem>
-                  ))}
-                </SelectGroup>
-              </SelectContent>
-            </Select>
-          </Field>
-          <Field orientation="horizontal">
-            <FieldContent>
-              <FieldLabel>Per project</FieldLabel>
-              <FieldDescription>No limit by default. With a limit, agents decide for themselves past it. Each project can override it.</FieldDescription>
-            </FieldContent>
-            <Select items={budgetItems} value={String(s.projectBudget)} onValueChange={(v) => set({ projectBudget: Number(v) })}>
-              <SelectTrigger className="w-40">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectGroup>
-                  {budgetItems.map((i) => (
                     <SelectItem key={i.value} value={i.value}>
                       {i.label}
                     </SelectItem>

@@ -1,6 +1,7 @@
+import { useState } from "react"
 import { Link, useParams } from "react-router"
 import { ArrowLeft01Icon, ArrowRight01Icon, BubbleChatIcon, Folder01Icon, LinkSquare02Icon } from "@hugeicons/core-free-icons"
-import { softCount } from "@shared/model"
+import { softCount, type Project, type ProjectStage } from "@shared/model"
 import { PageHeader } from "@/components/app-shell"
 import { CardRow } from "@/components/card-row"
 import { Icon } from "@/components/icons"
@@ -11,9 +12,11 @@ import { Field, FieldContent, FieldDescription, FieldGroup, FieldLabel } from "@
 import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@/components/ui/item"
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
+import { Input } from "@/components/ui/input"
+import { Textarea } from "@/components/ui/textarea"
 import { Switch } from "@/components/ui/switch"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { useCards, useProject, useProjects, useSaveProject, useSettings, useThreads } from "@/lib/api"
+import { useCards, useProject, useProjects, useSaveProject, useThreads } from "@/lib/api"
 import { ago } from "@/lib/time"
 
 export function ProjectsPage() {
@@ -54,26 +57,120 @@ export function ProjectsPage() {
   )
 }
 
-const BUDGETS = [3, 5, 8, 12, 20]
+const STAGES: { value: ProjectStage; label: string; hint: string }[] = [
+  { value: "building", label: "Building", hint: "Agents decide anything easy to change later. Cards are for money, secrets, data, taste and hard-to-undo choices." },
+  { value: "live", label: "Live", hint: "Real users. Agents ask before user-facing changes, data migrations and anything risky." },
+]
+
+function ProjectSettings({ p }: { p: Project }) {
+  const save = useSaveProject()
+  const [name, setName] = useState(p.name)
+  const [repo, setRepo] = useState(p.repoUrl ?? "")
+  const [text, setText] = useState(p.guidelines ?? "")
+  const stage = STAGES.find((s) => s.value === p.stage) ?? STAGES[0]
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="px-1">
+        <h2 className="font-heading text-base font-medium">Project settings</h2>
+        <p className="text-sm text-muted-foreground">Only for {p.name}.</p>
+      </div>
+      <Card>
+        <CardHeader>
+          <CardTitle>About</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <FieldGroup>
+            <Field>
+              <FieldLabel htmlFor="project-name">Name</FieldLabel>
+              <Input
+                id="project-name"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                onBlur={() => (name.trim() ? name.trim() !== p.name && save.mutate({ id: p.id, name: name.trim() }) : setName(p.name))}
+              />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="project-repo">Repository</FieldLabel>
+              <Input
+                id="project-repo"
+                type="url"
+                inputMode="url"
+                placeholder="https://github.com/…"
+                value={repo}
+                onChange={(e) => setRepo(e.target.value)}
+                onBlur={() => repo.trim() !== (p.repoUrl ?? "") && save.mutate({ id: p.id, repoUrl: repo.trim() || null })}
+              />
+            </Field>
+          </FieldGroup>
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>How agents work here</CardTitle>
+          <CardDescription>Agents see this when they check in, and again whenever it changes.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <FieldGroup>
+            <Field>
+              <FieldLabel>Stage</FieldLabel>
+              <FieldDescription>{stage.hint}</FieldDescription>
+              <Select items={STAGES} value={p.stage} onValueChange={(v) => save.mutate({ id: p.id, stage: v as ProjectStage })}>
+                <SelectTrigger className="w-48">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    {STAGES.map((s) => (
+                      <SelectItem key={s.value} value={s.value}>
+                        {s.label}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="guidelines">Guidelines</FieldLabel>
+              <FieldDescription>Optional, Markdown. How free agents are to decide, what is a card and what isn't.</FieldDescription>
+              <Textarea
+                id="guidelines"
+                rows={7}
+                value={text}
+                placeholder="Small, reversible things: just decide. Cards are for money, secrets and deleting data."
+                onChange={(e) => setText(e.target.value)}
+                onBlur={() => text.trim() !== (p.guidelines ?? "").trim() && save.mutate({ id: p.id, guidelines: text.trim() || null })}
+              />
+            </Field>
+          </FieldGroup>
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>Notifications</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <Field orientation="horizontal">
+            <FieldContent>
+              <FieldLabel htmlFor="interrupt">Interrupt me</FieldLabel>
+              <FieldDescription>When an agent says work is stopped here, notify me right away (outside quiet hours).</FieldDescription>
+            </FieldContent>
+            <Switch id="interrupt" checked={p.interrupt} onCheckedChange={(v) => save.mutate({ id: p.id, interrupt: v })} />
+          </Field>
+        </CardContent>
+      </Card>
+    </div>
+  )
+}
 
 export function ProjectPage() {
   const id = useParams().id!
   const project = useProject(id)
-  const settings = useSettings()
-  const save = useSaveProject()
   const waiting = useCards({ project: id, status: ["waiting"], order: "focus", deferred: true })
   const decided = useCards({ project: id, status: ["answered", "picked_up", "declined", "defaulted"], order: "recent" })
   const threads = useThreads(id)
   const p = project.data
 
   if (project.isLoading || !p) return <Skeleton className="h-40 w-full rounded-3xl" />
-
-  const globalBudget = settings.data?.projectBudget ?? 0
-  const budgetItems = [
-    { value: "default", label: `Default (${globalBudget > 0 ? globalBudget : "no limit"})` },
-    { value: "0", label: "No limit" },
-    ...BUDGETS.map((b) => ({ value: String(b), label: String(b) })),
-  ]
 
   return (
     <div className="flex flex-col gap-6">
@@ -131,45 +228,7 @@ export function ProjectPage() {
           )}
         </TabsContent>
         <TabsContent value="settings" className="pt-3">
-          <Card>
-            <CardHeader>
-              <CardTitle>How {p.name} reaches you</CardTitle>
-              <CardDescription>Only for this project.</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <FieldGroup>
-                <Field orientation="horizontal">
-                  <FieldContent>
-                    <FieldLabel htmlFor="interrupt">Interrupt me</FieldLabel>
-                    <FieldDescription>When an agent says work is stopped here, notify me right away (outside quiet hours).</FieldDescription>
-                  </FieldContent>
-                  <Switch id="interrupt" checked={p.interrupt} onCheckedChange={(v) => save.mutate({ id: p.id, interrupt: v })} />
-                </Field>
-                <Field>
-                  <FieldLabel>Open cards allowed</FieldLabel>
-                  <FieldDescription>Optional. Past this, agents are told to decide for themselves using their default.</FieldDescription>
-                  <Select
-                    items={budgetItems}
-                    value={p.budget == null ? "default" : String(p.budget)}
-                    onValueChange={(v) => save.mutate({ id: p.id, budget: v === "default" ? null : Number(v) })}
-                  >
-                    <SelectTrigger className="w-48">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectGroup>
-                        {budgetItems.map((b) => (
-                          <SelectItem key={b.value} value={b.value}>
-                            {b.label}
-                          </SelectItem>
-                        ))}
-                      </SelectGroup>
-                    </SelectContent>
-                  </Select>
-                </Field>
-              </FieldGroup>
-            </CardContent>
-          </Card>
+          <ProjectSettings key={p.id} p={p} />
         </TabsContent>
       </Tabs>
     </div>
