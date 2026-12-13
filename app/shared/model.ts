@@ -26,8 +26,12 @@ export const EFFORTS = [
 export type Effort = (typeof EFFORTS)[number]["id"]
 export const EFFORT_IDS = EFFORTS.map((e) => e.id) as [Effort, ...Effort[]]
 
-export const CARD_TYPES = ["question", "offer", "approval"] as const
+export const CARD_TYPES = ["question", "offer", "approval", "task"] as const
 export type CardType = (typeof CARD_TYPES)[number]
+export const TYPE_LABEL: Record<CardType, string> = { question: "Question", offer: "Offer", approval: "Approval", task: "Task" }
+/** Choices a task card carries. "Done" and "Can't do" are the two outcomes; snooze is separate. */
+export const TASK_DONE = "Done"
+export const TASK_CANT = "Can't do"
 
 export const CARD_STATUSES = [
   "waiting",

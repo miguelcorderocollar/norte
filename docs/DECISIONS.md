@@ -21,6 +21,12 @@ Miguel answered by voice note. What was decided:
 
 **Kinds, six (2026-12-13, from Miguel's answer on card #1):** Code folded into Architecture. Practical is now **Only you** (`only_you`): accounts, keys, money. Old `code` and `practical` values from agents are still accepted and mapped.
 
+## Snooze and tasks (2026-12-13, #34)
+
+- **Snooze is one tap** on every waiting card: Tomorrow (9:00 local), Next week (Monday 9:00), or Pick a time. It's optimistic, and the app moves on to the next card.
+- **`task` is a fourth card type**: a to-do only Miguel can do. He taps Done, or Can't do (with an optional note), or snoozes it. Agents read the outcome in `check` like any answer. Kind `only_you` is still the area; `task` is the shape.
+- The type shows as a small label on rows (not for plain questions) and on the card.
+
 ## Status: v0 built, running locally (2026-12-13)
 
 Every area works on your laptop: Home (doors), one-card focus, Browse (search, project, kind, effort, status), card detail with history, Projects (per-project interrupt and budget), Feedback threads, Settings (notifications, push, limits, voice, agent keys, theme). The MCP server has 17 tools. The agent skill and an install script are in the repo. How to run it: [RUNNING.md](RUNNING.md).

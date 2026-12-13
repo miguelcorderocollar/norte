@@ -11,6 +11,8 @@ import {
   normalizeKind,
   KINDS,
   STATUS_LABEL,
+  TASK_CANT,
+  TASK_DONE,
   type CardStatus,
   type Card,
 } from "@shared/model"
@@ -52,6 +54,7 @@ const INSTRUCTIONS = `Norte is where things that need Miguel wait for him. He an
 - Call \`check\` at coordination points: at the start of a session, before planning the next chunk, before spawning agents, every so often in long work, and whenever Miguel says "check the answers".
 - After acting on an answer, call \`ack\` with one line on what you did.
 - Feedback threads hold Miguel's longer feedback. Read them with \`feedback_read\`, mark what you've seen, reply, and set statuses as you address items. Threads are Miguel's space: agents don't add items there; to ask him something, use \`ask\`.
+- Cards are questions, offers, approvals or tasks. A task is a to-do only Miguel can do ("Test push on your phone"): he taps Done or Can't do (with an optional note) or snoozes it. Read the outcome with \`check\` like any answer.
 - In choices, name who acts ("Miguel merges" / "Agent merges"), never "I" or "you": he reads them out of context.
 - Don't put secrets or large code in cards. Summarise and link.`
 
@@ -81,6 +84,8 @@ function cardText(c: Card, detail = false) {
     const a = [c.answer.choice && `chose "${c.answer.choice}"`, c.answer.text && `said: "${c.answer.text}"`].filter(Boolean).join(" and ")
     lines.push(`Miguel's answer: ${a} (via ${c.answer.via}, ${fmtDate(c.answeredAt!)})`)
   }
+  if (c.type === "task" && c.answer?.choice === TASK_DONE) lines.push("Task outcome: Miguel did it.")
+  if (c.type === "task" && c.answer?.choice === TASK_CANT) lines.push("Task outcome: Miguel can't do it. Read his note, then adjust or pick another route.")
   if (c.status === "declined") lines.push(`Miguel said no${c.declineReason ? `: "${c.declineReason}"` : "."} Don't ask this again; it is remembered.`)
   if (c.status === "defaulted") lines.push(`No answer by the date. Go ahead with the default: ${c.defaultAction}`)
   if (c.status === "waiting") lines.push(`If no answer by ${fmtDate(c.defaultAt)}: ${c.defaultAction}`)
@@ -147,7 +152,7 @@ export function buildServer(env: Env, machine: string, ctx: ExecutionContext) {
     "ask",
     {
       title: "Ask Miguel something",
-      description: `Put a card in front of Miguel: a question, an offer of work, or an approval. Returns immediately; never wait for the answer. He answers from his phone later, and any agent working on this project picks the answer up via \`check\`.
+      description: `Put a card in front of Miguel: a question, an offer of work, an approval, or a task (a to-do for Miguel). Returns immediately; never wait for the answer. He answers from his phone later, and any agent working on this project picks the answer up via \`check\`.
 Write it so it can be answered in seconds without opening links: one-sentence ask, ≤2 lines of why, 2–4 choices with your pick, and a default you'll apply if nobody answers.
 Kinds: ${KINDS.map((k) => `${k.id} (${k.hint})`).join("; ")}.
 If Miguel already declined or answered something similar, you get that back instead of a new card. Set force=true only if it's genuinely different.`,
@@ -155,7 +160,7 @@ If Miguel already declined or answered something similar, you get that back inst
         project: z.string().describe("Project slug or name, usually the repo name. Created automatically if new."),
         project_name: z.string().optional().describe("Human name for a new project"),
         repo_url: z.string().optional(),
-        type: z.enum(CARD_TYPES).default("question").describe("question = pick or say; offer = 'I could do X, want it?'; approval = 'ready, OK?'"),
+        type: z.enum(CARD_TYPES).default("question").describe("question = pick or say; offer = 'I could do X, want it?'; approval = 'ready, OK?'; task = a to-do only Miguel can do, answered Done or Can't do (with an optional note). Give a task a concrete ask like 'Test push on your phone' and put the steps in details."),
         ask: z.string().min(3).max(240).describe("One sentence. The card's title."),
         why: z.string().min(3).max(500).describe("At most two lines: why it matters, what each choice means. The first level he reads."),
         details: z
@@ -165,7 +170,7 @@ If Miguel already declined or answered something similar, you get that back inst
           .describe(
             "Second level, shown only when Miguel taps 'More context'. Include it whenever the decision isn't trivial: what you looked at, trade-offs per choice, relevant files or numbers, what you'd do next. Plain text or light markdown.",
           ),
-        choices: z.array(z.string().max(80)).max(6).optional().describe("2–4 options if it's a choice. Offers default to Yes/Not now/No."),
+        choices: z.array(z.string().max(80)).max(6).optional().describe("2–4 options if it's a choice. Offers default to Yes/Not now/No; tasks to Done/Can't do."),
         recommended: z.string().optional().describe("Your pick, ideally one of the choices. Lets Miguel answer with one tap."),
         default_action: z.string().min(3).max(300).describe("What you'll do if nobody answers in time."),
         default_in_days: z.number().min(0.01).max(60).optional().describe("Days until the default applies (Miguel's default if omitted)."),
@@ -189,7 +194,7 @@ If Miguel already declined or answered something similar, you get that back inst
       annotations: { readOnlyHint: false, idempotentHint: false },
     },
     async (a) => {
-      const choices = a.choices?.length ? a.choices : a.type === "offer" ? ["Yes", "Not now", "No"] : a.type === "approval" ? ["Approve", "Needs changes"] : []
+      const choices = a.choices?.length ? a.choices : a.type === "offer" ? ["Yes", "Not now", "No"] : a.type === "approval" ? ["Approve", "Needs changes"] : a.type === "task" ? [TASK_DONE, TASK_CANT] : []
       const r = await askCard(env, {
         project: a.project,
         projectName: a.project_name,

@@ -14,19 +14,19 @@ import {
   SentIcon,
   Tick02Icon,
 } from "@hugeicons/core-free-icons"
-import { STATUS_LABEL, effortLabel, kindLabel, type Card, type Followup } from "@shared/model"
+import { STATUS_LABEL, TASK_CANT, TASK_DONE, TYPE_LABEL, effortLabel, kindLabel, type Card, type Followup } from "@shared/model"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { toast } from "@/components/ui/toast"
 import { useCardActions } from "@/lib/api"
 import { clearDraft, useDraft, type StoredDraft } from "@/lib/drafts"
-import { ago, snoozeOptions, when } from "@/lib/time"
+import { ago, snoozeQuick, toLocalInput, when } from "@/lib/time"
 import { cn } from "@/lib/utils"
-import { Icon, KIND_ICON } from "./icons"
+import { Icon, KIND_ICON, TYPE_ICON } from "./icons"
 import { LinkChips } from "./link-chips"
 import { VoiceInput } from "./voice-input"
 
@@ -36,6 +36,11 @@ export function CardMeta({ card, className }: { card: Card; className?: string }
       <Link to={`/projects/${card.projectId}`} className="font-medium text-foreground hover:underline">
         {card.projectName}
       </Link>
+      <span aria-hidden>·</span>
+      <Badge variant="secondary" className="gap-1">
+        <Icon icon={TYPE_ICON[card.type]} size={12} />
+        {TYPE_LABEL[card.type]}
+      </Badge>
       <span aria-hidden>·</span>
       <span className="inline-flex items-center gap-1">
         <Icon icon={KIND_ICON[card.kind]} size={13} />
@@ -103,6 +108,11 @@ function CardForm({ card, onDone, draft }: Props & { draft?: StoredDraft }) {
   }
   const [declineOpen, setDeclineOpen] = useState(false)
   const [reason, setReason] = useState("")
+  const [pickOpen, setPickOpen] = useState(false)
+  const [pickAt, setPickAt] = useState("")
+  const [pickMin, setPickMin] = useState("")
+  const [cantOpen, setCantOpen] = useState(false)
+  const [note, setNote] = useState("")
   const [changing, setChanging] = useState(false)
   const waiting = card.status === "waiting" || card.status === "needs_info" || changing
 
@@ -120,6 +130,13 @@ function CardForm({ card, onDone, draft }: Props & { draft?: StoredDraft }) {
     onDone?.("answered")
   }
 
+  const isTask = card.type === "task"
+  const taskOutcome = (choice: string, text?: string) => {
+    setCantOpen(false)
+    setNote("")
+    answer(choice, text?.trim() || undefined)
+  }
+
   const decline = () => {
     clearDraft(card.id)
     actions.decline.mutate({ id: card.id, reason: reason.trim() || undefined })
@@ -135,8 +152,9 @@ function CardForm({ card, onDone, draft }: Props & { draft?: StoredDraft }) {
   const defer = (until: number, label: string) => {
     clearDraft(card.id)
     actions.defer.mutate({ id: card.id, until })
+    setPickOpen(false)
     toast.add({
-      title: `Back ${label.toLowerCase()}`,
+      title: `Snoozed until ${label}`,
       description: "Out of sight until then.",
     })
     onDone?.("deferred")
@@ -181,7 +199,7 @@ function CardForm({ card, onDone, draft }: Props & { draft?: StoredDraft }) {
       {/* Outcome, when it's no longer waiting */}
       {!waiting && <Outcome card={card} onChange={() => setChanging(true)} />}
 
-      {waiting && card.choices.length > 0 && (
+      {waiting && !isTask && card.choices.length > 0 && (
         <div className="flex flex-col gap-2" role="group" aria-label="Choices">
           {card.choices.map((c) => {
             const isPick = c === card.recommended
@@ -213,7 +231,20 @@ function CardForm({ card, onDone, draft }: Props & { draft?: StoredDraft }) {
 
       {waiting && (
         <div className="flex flex-col gap-3">
-          {picked ? (
+          {isTask && (
+            <div className="grid grid-cols-2 gap-2">
+              <Button size="lg" className="h-12 rounded-full text-base" onClick={() => taskOutcome(TASK_DONE)}>
+                <Icon icon={CheckmarkCircle02Icon} data-icon="inline-start" />
+                Done
+              </Button>
+              <Button size="lg" variant="outline" className="h-12 rounded-full text-base" onClick={() => setCantOpen(true)}>
+                <Icon icon={Cancel01Icon} data-icon="inline-start" />
+                Can't do
+              </Button>
+            </div>
+          )}
+
+          {isTask ? null : picked ? (
             <Button size="lg" className="h-12 rounded-full text-base" onClick={() => answer(picked)}>
               <Icon icon={Tick02Icon} data-icon="inline-start" />
               Send "{picked}"
@@ -262,27 +293,32 @@ function CardForm({ card, onDone, draft }: Props & { draft?: StoredDraft }) {
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-            <DropdownMenu>
-              <DropdownMenuTrigger render={<Button variant="ghost" size="sm" />}>
-                <Icon icon={Clock01Icon} data-icon="inline-start" />
-                Not now
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start">
-                <DropdownMenuGroup>
-                  <DropdownMenuLabel>Bring it back</DropdownMenuLabel>
-                  {snoozeOptions().map((o) => (
-                    <DropdownMenuItem key={o.label} onClick={() => defer(o.until, o.label)}>
-                      {o.label}
-                      <span className="ml-auto pl-4 text-xs text-muted-foreground">{when(o.until).split(",")[0]}</span>
-                    </DropdownMenuItem>
-                  ))}
-                </DropdownMenuGroup>
-              </DropdownMenuContent>
-            </DropdownMenu>
-            <Button variant="ghost" size="sm" onClick={() => setDeclineOpen(true)}>
-              <Icon icon={Cancel01Icon} data-icon="inline-start" />
-              No, don't do this
-            </Button>
+            <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Snooze">
+              <Icon icon={Clock01Icon} size={16} className="mr-0.5 text-muted-foreground" />
+              {snoozeQuick().map((o) => (
+                <Button key={o.label} variant="outline" size="sm" className="rounded-full" onClick={() => defer(o.until, o.label)}>
+                  {o.label}
+                </Button>
+              ))}
+              <Button
+                variant="outline"
+                size="sm"
+                className="rounded-full"
+                onClick={() => {
+                  setPickMin(toLocalInput(Date.now()))
+                  setPickAt(toLocalInput(snoozeQuick()[0].until))
+                  setPickOpen(true)
+                }}
+              >
+                Pick a time
+              </Button>
+            </div>
+            {!isTask && (
+              <Button variant="ghost" size="sm" onClick={() => setDeclineOpen(true)}>
+                <Icon icon={Cancel01Icon} data-icon="inline-start" />
+                No, don't do this
+              </Button>
+            )}
           </div>
 
           {card.status !== "needs_info" && (
@@ -294,6 +330,43 @@ function CardForm({ card, onDone, draft }: Props & { draft?: StoredDraft }) {
       )}
 
       <Context card={card} />
+
+      <Dialog open={pickOpen} onOpenChange={setPickOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Pick a time</DialogTitle>
+            <DialogDescription>The card comes back then.</DialogDescription>
+          </DialogHeader>
+          <Input type="datetime-local" value={pickAt} min={pickMin} onChange={(e) => setPickAt(e.target.value)} />
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setPickOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              disabled={!pickAt || pickAt < pickMin}
+              onClick={() => defer(new Date(pickAt).getTime(), when(new Date(pickAt).getTime()))}
+            >
+              Snooze
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={cantOpen} onOpenChange={setCantOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Can't do it?</DialogTitle>
+            <DialogDescription>The agents see this and plan around it. A note helps.</DialogDescription>
+          </DialogHeader>
+          <Textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="Why not? (optional)" rows={3} />
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setCantOpen(false)}>
+              Cancel
+            </Button>
+            <Button onClick={() => taskOutcome(TASK_CANT, note)}>Can't do it</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={declineOpen} onOpenChange={setDeclineOpen}>
         <DialogContent>

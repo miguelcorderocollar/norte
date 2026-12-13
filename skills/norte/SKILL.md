@@ -45,7 +45,7 @@ Miguel should be able to answer in seconds, on a phone, without opening links.
 | `kind` | `direction`, `architecture` (also how something is implemented), `design`, `review`, `ideas` or `only_you` (accounts, keys, money: things only Miguel can do). Old `code` and `practical` still work. |
 | `effort` | `tap` (seconds), `minute` (a short answer) or `think` (needs a calm moment). |
 | `blocking` | `true` only if work is actually stopped. It may interrupt him. |
-| `type` | `question`, `offer` ("I could do X; want it?") or `approval` ("ready; OK?"). |
+| `type` | `question`, `offer` ("I could do X; want it?"), `approval` ("ready; OK?") or `task` (a to-do only Miguel can do, like "Test push on your phone"; he taps Done or Can't do, with an optional note, or snoozes it. Put the steps in `details`; `check` shows the outcome). |
 
 Use `project` = the repo name (lowercase). Pass `asked_by: { host, agent }`, e.g. `{ host: "claude-code" }`.
 

@@ -1,11 +1,11 @@
 import { Link } from "react-router"
 import { ArrowRight01Icon } from "@hugeicons/core-free-icons"
-import { STATUS_LABEL, effortLabel, kindLabel, type Card } from "@shared/model"
+import { STATUS_LABEL, TYPE_LABEL, effortLabel, kindLabel, type Card } from "@shared/model"
 import { Badge } from "@/components/ui/badge"
 import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@/components/ui/item"
 import { ago } from "@/lib/time"
 import { MoreContext } from "./card-view"
-import { Icon, KIND_ICON } from "./icons"
+import { Icon, KIND_ICON, TYPE_ICON } from "./icons"
 
 export function CardRow({ card }: { card: Card }) {
   // Reading the clock in render is fine here: it only decides whether to show a "deferred" chip.
@@ -22,6 +22,15 @@ export function CardRow({ card }: { card: Card }) {
           <ItemDescription className="flex flex-wrap items-center gap-x-1.5">
             <span>{card.projectName}</span>
             <span aria-hidden>·</span>
+            {card.type !== "question" && (
+              <>
+                <span className="inline-flex items-center gap-1 font-medium text-foreground">
+                  <Icon icon={TYPE_ICON[card.type]} size={12} />
+                  {TYPE_LABEL[card.type]}
+                </span>
+                <span aria-hidden>·</span>
+              </>
+            )}
             <span>{kindLabel(card.kind)}</span>
             <span aria-hidden>·</span>
             <span>{effortLabel(card.effort)}</span>
