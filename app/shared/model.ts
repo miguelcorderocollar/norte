@@ -292,6 +292,20 @@ export type Settings = {
   motion: "system" | "reduced" | "full"
 }
 
+/**
+ * Transcription models Norte offers (OpenRouter ids). `perHour` is USD per hour of audio.
+ * Sources, checked 2026-12-13: openrouter.ai/openai/<model> (per-second prices x 3600) and
+ * developers.openai.com/api/docs/pricing (gpt-4o-* estimated per-minute prices x 60).
+ */
+export const TRANSCRIPTION_MODELS = [
+  { id: "openai/whisper-large-v3-turbo", label: "Whisper Large v3 Turbo", note: "Fast and cheap. The default.", perHour: 0.0108 },
+  { id: "openai/whisper-large-v3", label: "Whisper Large v3", note: "A little more accurate.", perHour: 0.0288 },
+  { id: "openai/gpt-4o-mini-transcribe", label: "GPT-4o mini Transcribe", note: "Better with accents and noise.", perHour: 0.18 },
+  { id: "openai/gpt-4o-transcribe", label: "GPT-4o Transcribe", note: "Most accurate.", perHour: 0.36 },
+] as const
+export const isTranscriptionModel = (id: unknown): boolean => TRANSCRIPTION_MODELS.some((m) => m.id === id)
+export const formatPerHour = (n: number) => `$${n >= 0.1 ? n.toFixed(2) : parseFloat(n.toFixed(4))}/hour`
+
 export const DEFAULT_SETTINGS: Settings = {
   timezone: "Europe/Madrid",
   notifyMode: "digest",
