@@ -3,7 +3,7 @@ import { linkIdentity, mergeLinks, readLinks, type Link } from "@shared/links"
 import { upsertProject } from "./cards"
 import { PERSON, type Env } from "./env"
 import { fallbackTitle } from "./titles"
-import { now, parseJson } from "./util"
+import { isPending, now, parseJson } from "./util"
 
 type Row = Record<string, unknown>
 
@@ -25,6 +25,7 @@ function rowToThread(r: Row): FeedbackThread {
     title: r.title as string,
     description: (r.description as string) ?? null,
     status: r.status as FeedbackThread["status"],
+    isInbox: r.is_inbox === 1,
     createdAt: r.created_at as number,
     updatedAt: r.updated_at as number,
     itemCount: (r.item_count as number) ?? 0,
@@ -46,7 +47,7 @@ export async function listThreads(env: Env, opts: { projectId?: string; status?:
     where.push(`t.status = ?`)
     binds.push(opts.status)
   }
-  const { results } = await env.DB.prepare(`${THREAD_SELECT} WHERE ${where.join(" AND ")} ORDER BY t.status = 'closed', t.updated_at DESC`)
+  const { results } = await env.DB.prepare(`${THREAD_SELECT} WHERE ${where.join(" AND ")} ORDER BY t.status = 'closed', t.is_inbox DESC, t.updated_at DESC`)
     .bind(...binds)
     .all()
   return results.map(rowToThread)
@@ -87,6 +88,7 @@ export async function getThread(env: Env, id: number) {
     title: (i.title as string) || fallbackTitle(i.body as string),
     titleSource: ((i.title_source as string) ?? "fallback") as FeedbackItem["titleSource"],
     status: i.status as FeedbackStatus,
+    filing: isPending((i.routing as string) ?? null, i.created_at as number),
     seenByAgentAt: (i.seen_by_agent_at as number) ?? null,
     seenByMeAt: (i.seen_by_me_at as number) ?? null,
     createdAt: i.created_at as number,

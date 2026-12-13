@@ -1,0 +1,162 @@
+import { readdirSync, readFileSync } from "node:fs"
+import { join } from "node:path"
+import { describe, expect, it, vi } from "vitest"
+import { upsertProject } from "./cards"
+import type { Env } from "./env"
+import { addItem, createThread, getThread, listThreads } from "./feedback"
+import { addQuickItem, itemPlacement, moveItem, parseRoute, ROUTE_MODEL, routeQuickItem } from "./routing"
+import { search } from "./search"
+import { fakeD1 } from "./test/fake-d1"
+
+// The model is always mocked here: no network, no key.
+function setup(key = "test-key") {
+  const { db, counter, DB } = fakeD1()
+  for (const f of readdirSync("migrations").sort()) db.exec(readFileSync(join("migrations", f), "utf8"))
+  return { db, counter, env: { DB, OPENROUTER_API_KEY: key } as unknown as Env }
+}
+/** A fetch that answers routing calls with `route` and title calls with `title`. */
+const model = (route: string | (() => Response), title = "A short title") =>
+  vi.fn(async (_url: string, init: RequestInit) => {
+    const sys = JSON.parse(init.body as string).messages[0].content as string
+    if (sys.startsWith("You file feedback")) return typeof route === "function" ? route() : new Response(JSON.stringify({ choices: [{ message: { content: route } }] }))
+    return new Response(JSON.stringify({ choices: [{ message: { content: title } }] }))
+  }) as unknown as typeof fetch
+
+async function world(env: Env) {
+  await upsertProject(env, { project: "norte", name: "Norte", description: "Phone app where agents' questions wait for Miguel" })
+  await upsertProject(env, { project: "cancha", name: "Cancha", description: "Amateur tournaments" })
+  const old = await createThread(env, { title: "Old thread", project: "norte" })
+  const latest = await createThread(env, { title: "Week two", project: "norte" })
+  return { old: old.thread.id, latest: latest.thread.id }
+}
+const where = async (env: Env, itemId: number) => (await itemPlacement(env, itemId))!
+
+describe("quick feedback routing (#32)", () => {
+  it("parses only projects and threads it was given", () => {
+    const ps = [{ id: "norte", name: "Norte", description: null, threads: [{ id: 3, title: "t" }] }]
+    expect(parseRoute('{"project":"norte","thread":3,"confidence":0.9}', ps)).toEqual({ projectId: "norte", threadId: 3, confidence: 0.9 })
+    expect(parseRoute('```json\n{"project":"norte","thread":99,"confidence":0.8}\n```', ps)).toEqual({ projectId: "norte", threadId: null, confidence: 0.8 })
+    expect(parseRoute('{"project":"made-up","thread":null,"confidence":1}', ps)).toBeNull()
+    expect(parseRoute("no idea", ps)).toBeNull()
+  })
+
+  it("files into the Inbox at once as pending, with no model call (AC1)", async () => {
+    const { env } = setup()
+    const { itemId, threadId } = await addQuickItem(env, "The keyboard should stay open")
+    const p = await where(env, itemId)
+    expect(p).toMatchObject({ inbox: true, pending: true, threadId })
+    const t = (await getThread(env, threadId))!
+    expect(t.thread.isInbox).toBe(true)
+    expect(t.items[0].filing).toBe(true)
+    // The Inbox is made once and reused.
+    expect((await addQuickItem(env, "another")).threadId).toBe(threadId)
+  })
+
+  it("a clear case lands in the project's latest open thread (AC1)", async () => {
+    const { env } = setup()
+    const w = await world(env)
+    const { itemId } = await addQuickItem(env, "In Norte the answer screen is slow")
+    const f = model('{"project":"norte","thread":null,"confidence":0.95}', "Answer screen is slow")
+    await routeQuickItem(env, itemId, f)
+    const p = await where(env, itemId)
+    expect(p).toMatchObject({ inbox: false, pending: false, projectId: "norte", threadId: w.latest })
+    const calls = (f as unknown as { mock: { calls: [string, RequestInit][] } }).mock.calls
+    const body = JSON.parse(calls[0][1].body as string)
+    expect(body.model).toBe(ROUTE_MODEL)
+    // The model sees each project's description and its open threads.
+    expect(body.messages[1].content).toContain("Amateur tournaments")
+    expect(body.messages[1].content).toContain('"Week two"')
+    const item = (await getThread(env, w.latest))!.items.at(-1)!
+    expect(item.filing).toBe(false)
+    expect(item.title).toBe("Answer screen is slow")
+  })
+
+  it("uses a thread the model names when it fits", async () => {
+    const { env } = setup()
+    const w = await world(env)
+    const { itemId } = await addQuickItem(env, "More on the old thing")
+    await routeQuickItem(env, itemId, model(`{"project":"norte","thread":${w.old},"confidence":0.9}`))
+    expect((await where(env, itemId)).threadId).toBe(w.old)
+  })
+
+  it("starts a thread only when the project has none, titled from the note", async () => {
+    const { env } = setup()
+    await world(env)
+    const { itemId } = await addQuickItem(env, "Brackets should show byes")
+    await routeQuickItem(env, itemId, model('{"project":"cancha","thread":null,"confidence":0.9}', "Show byes in brackets"))
+    const p = await where(env, itemId)
+    expect(p).toMatchObject({ projectId: "cancha", inbox: false, threadTitle: "Show byes in brackets" })
+    // Not a second thread the next time.
+    const again = await addQuickItem(env, "Brackets need seeds")
+    await routeQuickItem(env, again.itemId, model('{"project":"cancha","thread":null,"confidence":0.9}'))
+    expect((await where(env, again.itemId)).threadId).toBe(p.threadId)
+    expect((await listThreads(env, { projectId: "cancha" })).length).toBe(1)
+  })
+
+  it("low confidence, a failing model, no key or no projects all leave it in the visible Inbox", async () => {
+    const cases: [string, Env, typeof fetch][] = [];
+    for (const [name, key, f] of [
+      ["unsure", "k", model('{"project":"norte","thread":null,"confidence":0.3}')],
+      ["http error", "k", model(() => new Response("boom", { status: 500 }))],
+      ["offline", "k", vi.fn(async () => { throw new Error("offline") }) as unknown as typeof fetch],
+      ["garbage", "k", model("I think it is Norte")],
+      ["no key", "", model('{"project":"norte","thread":null,"confidence":1}')],
+    ] as const) {
+      const { env } = setup(key)
+      await world(env)
+      cases.push([name, env, f])
+    }
+    for (const [name, env, f] of cases) {
+      const { itemId } = await addQuickItem(env, "Something about a thing")
+      await routeQuickItem(env, itemId, f)
+      const p = await where(env, itemId)
+      expect(p.inbox, name).toBe(true)
+      expect(p.pending, name).toBe(false) // never stuck on "Filing…"
+    }
+    const { env } = setup()
+    const { itemId } = await addQuickItem(env, "no projects exist")
+    await routeQuickItem(env, itemId, model('{"project":"norte","thread":null,"confidence":1}'))
+    expect((await where(env, itemId)).inbox).toBe(true)
+  })
+
+  it("a note whose background work was lost stops saying Filing… after a while", async () => {
+    const { env, db } = setup()
+    const { itemId, threadId } = await addQuickItem(env, "lost")
+    db.prepare(`UPDATE feedback_items SET created_at = created_at - 600000 WHERE id = ?`).run(itemId)
+    expect((await where(env, itemId)).pending).toBe(false)
+    expect((await getThread(env, threadId))!.items[0].filing).toBe(false)
+  })
+
+  it("Move: to a thread, or to a project's latest thread, and search follows (AC2)", async () => {
+    const { env } = setup()
+    const w = await world(env)
+    const { itemId, threadId } = await addQuickItem(env, "Zebrafish idea for brackets")
+    await routeQuickItem(env, itemId, model("nonsense"))
+    expect((await where(env, itemId)).inbox).toBe(true)
+
+    expect(await moveItem(env, itemId, { threadId: w.old })).toBe(w.old)
+    expect((await getThread(env, threadId))!.items).toHaveLength(0)
+    expect((await getThread(env, w.old))!.items.map((i) => i.id)).toContain(itemId)
+    const hits = await search(env, { q: "zebrafish" })
+    expect(hits.feedback.some((h) => h.threadId === w.old)).toBe(true)
+
+    // "Latest" is the most recently active open thread: the one the note was just moved into.
+    expect(await moveItem(env, itemId, { projectId: "norte" })).toBe(w.old)
+    expect(await moveItem(env, itemId, { threadId: 99999 })).toBeNull()
+    expect(await moveItem(env, 99999, { threadId: w.old })).toBeNull()
+    // The router never overrides a manual move: once the note isn't pending, it leaves it alone.
+    expect(await moveItem(env, itemId, { threadId: w.old }, fetch, { onlyIfPending: true })).toBeNull()
+  })
+
+  it("keeps D1 queries to a fixed handful per request (free plan: 50)", async () => {
+    const { env, counter } = setup()
+    await world(env)
+    counter.queries = 0
+    const { itemId } = await addQuickItem(env, "count the queries")
+    const sync = counter.queries
+    await routeQuickItem(env, itemId, model('{"project":"norte","thread":null,"confidence":0.9}'))
+    expect(sync).toBeLessThanOrEqual(6)
+    expect(counter.queries - sync).toBeLessThanOrEqual(15)
+    await addItem(env, (await where(env, itemId)).threadId, "x", "me")
+  })
+})

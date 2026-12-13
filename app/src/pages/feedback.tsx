@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Link, useLocation, useNavigate, useParams } from "react-router"
-import { Add01Icon, ArrowLeft01Icon, ArrowRight01Icon, BubbleChatIcon, Search01Icon, ViewIcon } from "@hugeicons/core-free-icons"
+import { Add01Icon, ArrowLeft01Icon, ArrowRight01Icon, BubbleChatIcon, InboxIcon, Search01Icon, ViewIcon } from "@hugeicons/core-free-icons"
 import { FEEDBACK_STATUSES, FEEDBACK_STATUS_LABEL, type FeedbackItem, type FeedbackStatus, type SearchHit } from "@shared/model"
 import { PageHeader } from "@/components/app-shell"
 import { Icon } from "@/components/icons"
@@ -21,6 +21,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
 import { useFeedbackActions, useProjects, useSearch, useThread, useThreads } from "@/lib/api"
+import { openMove } from "@/lib/quick-feedback"
 import { ago } from "@/lib/time"
 import { useDebounced } from "@/lib/use-debounced"
 import { cn } from "@/lib/utils"
@@ -86,11 +87,12 @@ export function FeedbackPage() {
           {threads.map((t) => (
             <Item key={t.id} variant="outline" className="rounded-2xl bg-card" render={<Link to={`/feedback/${t.id}`} />}>
               <ItemMedia variant="icon">
-                <Icon icon={BubbleChatIcon} />
+                <Icon icon={t.isInbox ? InboxIcon : BubbleChatIcon} />
               </ItemMedia>
               <ItemContent>
                 <ItemTitle>
                   {t.title}
+                  {t.isInbox && t.itemCount > 0 && <Badge variant="outline">Needs a home</Badge>}
                   {t.unseenByMe > 0 && <Badge>New replies</Badge>}
                 </ItemTitle>
                 <ItemDescription>
@@ -273,18 +275,20 @@ export function ThreadPage() {
         title={thread.title}
         description={[thread.projectName, thread.description].filter(Boolean).join(" · ") || undefined}
         action={
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() =>
-              actions.updateThread.mutate({
-                id,
-                status: thread.status === "open" ? "closed" : "open",
-              })
-            }
-          >
-            {thread.status === "open" ? "Close" : "Reopen"}
-          </Button>
+          thread.isInbox ? undefined : (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() =>
+                actions.updateThread.mutate({
+                  id,
+                  status: thread.status === "open" ? "closed" : "open",
+                })
+              }
+            >
+              {thread.status === "open" ? "Close" : "Reopen"}
+            </Button>
+          )
         }
       />
 
@@ -308,7 +312,7 @@ export function ThreadPage() {
 
       <div className="flex flex-col gap-3">
         {[...items].reverse().map((item) => (
-          <FeedbackItemView key={item.id} item={item} isNew={(k) => newForMe.current?.has(k) ?? false} />
+          <FeedbackItemView key={item.id} item={item} inbox={thread.isInbox} isNew={(k) => newForMe.current?.has(k) ?? false} />
         ))}
         {!items.length && <p className="py-6 text-center text-sm text-muted-foreground">{text.trim() ? `Nothing matches “${text.trim()}”.` : "Nothing here."}</p>}
       </div>
@@ -403,7 +407,7 @@ function ItemHeading({ item }: { item: FeedbackItem }) {
   )
 }
 
-function FeedbackItemView({ item, isNew }: { item: FeedbackItem; isNew: (key: string) => boolean }) {
+function FeedbackItemView({ item, inbox, isNew }: { item: FeedbackItem; inbox: boolean; isNew: (key: string) => boolean }) {
   const actions = useFeedbackActions()
   const [replying, setReplying] = useState(false)
   const done = item.status === "addressed" || item.status === "wont_do"
@@ -419,6 +423,11 @@ function FeedbackItemView({ item, isNew }: { item: FeedbackItem; isNew: (key: st
         <span className="font-medium text-foreground">{item.author === "me" ? "You" : (item.authorName ?? "An agent")}</span>
         <span>{ago(item.createdAt)}</span>
         {isNew(`i${item.id}`) && <Badge>New reply</Badge>}
+        {item.filing && (
+          <Badge variant="outline" className="animate-pulse border-brand/40 text-brand">
+            Filing…
+          </Badge>
+        )}
         <SeenMark author={item.author} seenByAgentAt={item.seenByAgentAt} />
       </div>
       <ItemHeading item={item} />
@@ -483,9 +492,16 @@ function FeedbackItemView({ item, isNew }: { item: FeedbackItem; isNew: (key: st
               </SelectGroup>
             </SelectContent>
           </Select>
-          <Button variant="ghost" size="sm" onClick={() => setReplying(true)}>
-            Comment
-          </Button>
+          <div className="flex items-center gap-1">
+            {item.author === "me" && item.id > 0 && (
+              <Button variant={inbox ? "outline" : "ghost"} size="sm" onClick={() => openMove({ itemId: item.id, threadId: item.threadId })}>
+                Move
+              </Button>
+            )}
+            <Button variant="ghost" size="sm" onClick={() => setReplying(true)}>
+              Comment
+            </Button>
+          </div>
         </div>
       )}
     </article>
