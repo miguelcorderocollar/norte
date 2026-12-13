@@ -237,7 +237,7 @@ export function ThreadPage() {
         <VoiceInput
           placeholder="Add a note: something you noticed, liked, or want changed"
           submitLabel="Add"
-          onSubmit={(body) => actions.addItem.mutateAsync({ threadId: id, body })}
+          onSubmit={(body, _via, voice) => actions.addItem.mutateAsync({ threadId: id, body, voice })}
         />
       )}
 
@@ -319,9 +319,9 @@ function FeedbackItemView({ item, isNew }: { item: FeedbackItem; isNew: (key: st
           submitLabel="Comment"
           rows={1}
           autoFocus
-          onSubmit={(body) => {
+          onSubmit={(body, _via, voice) => {
             setReplying(false)
-            return actions.comment.mutateAsync({ itemId: item.id, body })
+            return actions.comment.mutateAsync({ itemId: item.id, body, voice })
           }}
         />
       ) : (

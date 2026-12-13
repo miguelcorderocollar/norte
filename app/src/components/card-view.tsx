@@ -29,6 +29,7 @@ import { cn } from "@/lib/utils"
 import { Icon, KIND_ICON } from "./icons"
 import { LinkChips } from "./link-chips"
 import { VoiceInput } from "./voice-input"
+import type { VoiceNote } from "@/lib/voice-note"
 
 export function CardMeta({ card, className }: { card: Card; className?: string }) {
   return (
@@ -107,13 +108,14 @@ function CardForm({ card, onDone, draft }: Props & { draft?: StoredDraft }) {
   const waiting = card.status === "waiting" || card.status === "needs_info" || changing
 
   // Everything below is optimistic: the screen changes now, and a failure rolls back with a toast (see useOptimistic).
-  const answer = (choice?: string, text?: string, via: "tap" | "text" | "voice" = "tap") => {
+  const answer = (choice?: string, text?: string, via: "tap" | "text" | "voice" = "tap", voice?: VoiceNote) => {
     // For offers, "No" is a decline, so it's remembered.
     if (card.type === "offer" && choice === "No" && !text) return setDeclineOpen(true)
     clearDraft(card.id)
     actions.answer.mutate({
       id: card.id,
       answer: { choice: choice ?? undefined, text, via },
+      voice,
     })
     setChanging(false)
     setPicked(null)
@@ -142,19 +144,19 @@ function CardForm({ card, onDone, draft }: Props & { draft?: StoredDraft }) {
     onDone?.("deferred")
   }
 
-  const send = (text: string, via: "text" | "voice") => {
+  const send = (text: string, via: "text" | "voice", voice?: VoiceNote) => {
     clearDraft(card.id)
     if (mode === "ask") {
-      actions.moreInfo.mutate({ id: card.id, question: text, via })
+      actions.moreInfo.mutate({ id: card.id, question: text, via, voice })
       onDone?.("asked")
     } else if (mode === "note") {
-      actions.note.mutate({ id: card.id, body: text })
+      actions.note.mutate({ id: card.id, body: text, voice })
       setMode("reply")
       toast.add({
         title: "Note added",
         description: "The agents see it next time they check. The card is still waiting.",
       })
-    } else answer(picked ?? undefined, text, via)
+    } else answer(picked ?? undefined, text, via, voice)
   }
 
   const hasPick = !!card.recommended

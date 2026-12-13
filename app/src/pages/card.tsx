@@ -79,7 +79,7 @@ export function CardPage() {
                 placeholder="Add a note for the agents (doesn't change the answer)"
                 submitLabel="Add note"
                 rows={1}
-                onSubmit={(body) => actions.note.mutateAsync({ id: data.card.id, body })}
+                onSubmit={(body, _via, voice) => actions.note.mutateAsync({ id: data.card.id, body, voice })}
               />
             )}
           </section>
