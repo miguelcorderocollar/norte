@@ -15,7 +15,7 @@ export function CountChips({ counts, className }: { counts: VoiceCounts; classNa
   return (
     <ul className={cn("flex flex-wrap gap-1.5", className)}>
       {shown.map((k) => (
-        <li key={k} className="rounded-full bg-muted px-2 py-0.5 text-xs tabular-nums">
+        <li key={k} className="rounded-md bg-muted px-2 py-0.5 text-xs tabular-nums">
           <span className="font-medium">{counts[k]}</span> <span className="text-muted-foreground">{COUNT_LABELS[k][counts[k] === 1 ? 0 : 1]}</span>
         </li>
       ))}

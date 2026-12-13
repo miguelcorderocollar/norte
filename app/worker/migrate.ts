@@ -26,12 +26,21 @@ function statements(sql: string) {
 }
 
 let ready: Promise<void> | null = null
+let migrated = false
+
+/** Once this isolate has migrated, later calls return at once (no promise to await on the hot path). */
+export const isMigrated = () => migrated
 
 export function ensureMigrated(env: Env) {
-  ready ??= run(env).catch((e) => {
-    ready = null
-    throw e
-  })
+  ready ??= run(env).then(
+    () => {
+      migrated = true
+    },
+    (e) => {
+      ready = null
+      throw e
+    },
+  )
   return ready
 }
 

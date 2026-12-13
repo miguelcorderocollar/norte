@@ -13,6 +13,7 @@ import {
   undoAnswer,
   getCard,
   getEvents,
+  archiveBlocker,
   getProject,
   homeSummary,
   listCards,
@@ -35,7 +36,7 @@ import {
 } from "./feedback"
 import { handleMcp } from "./mcp"
 import { getStats } from "./stats"
-import { ensureMigrated } from "./migrate"
+import { ensureMigrated, isMigrated } from "./migrate"
 import {
   countSubscriptions,
   latestNotification,
@@ -56,11 +57,12 @@ import { createVoiceSession, endVoiceCall, listVoiceCalls, recordVoiceAction, re
 /** What the voice agent can say when a card isn't open any more. */
 const notOpenMessage = (status: string) => `That card is already ${status.replace("_", " ")}.`
 
-type App = { Bindings: Env }
+type Session = Awaited<ReturnType<ReturnType<typeof getAuth>["api"]["getSession"]>>
+type App = { Bindings: Env; Variables: { session: Session } }
 const app = new Hono<App>()
 
 app.use("*", async (c, next) => {
-  await ensureMigrated(c.env)
+  if (!isMigrated()) await ensureMigrated(c.env)
   return next()
 })
 
@@ -72,6 +74,7 @@ app.use("*", async (c, next) => {
  */
 async function requireMe(c: Context<App>, next: Next) {
   const session = await getAuth(c.env, new URL(c.req.url).origin).api.getSession({ headers: c.req.raw.headers })
+  c.set("session", session)
   if (session || isDev(c.env)) return next()
   return c.json({ error: "Not signed in." }, 401)
 }
@@ -87,7 +90,7 @@ app.on(["GET", "POST"], "/api/auth/*", (c) => getAuth(c.env, new URL(c.req.url).
 app.all("/mcp", async (c) => {
   const auth = c.req.header("Authorization") ?? ""
   const token = auth.replace(/^Bearer\s+/i, "")
-  const machine = token ? await verifyToken(c.env, token) : null
+  const machine = token ? await verifyToken(c.env, token, c.executionCtx) : null
   if (!machine) {
     return c.json({ jsonrpc: "2.0", error: { code: -32001, message: "Missing or invalid Norte token" }, id: null }, 401, {
       "WWW-Authenticate": 'Bearer realm="norte"',
@@ -105,7 +108,7 @@ const id = (c: Context<App>) => Number(c.req.param("id"))
 const list = (v?: string) => (v ? v.split(",").filter(Boolean) : undefined)
 
 api.get("/me", async (c) => {
-  const session = await getAuth(c.env, new URL(c.req.url).origin).api.getSession({ headers: c.req.raw.headers })
+  const session = c.get("session") // already looked up by requireMe
   return c.json({
     user: session ? { name: session.user.name, email: session.user.email, image: session.user.image ?? null } : null,
     signIn: { github: !!(c.env.GITHUB_CLIENT_ID && c.env.GITHUB_CLIENT_SECRET), email: true },
@@ -129,6 +132,7 @@ api.get("/cards", async (c) => {
     priority: list(q.priority),
     q: q.q || undefined,
     includeDeferred: q.deferred === "1",
+    callsOnly: q.calls === "1",
     order: (q.order as "focus" | "recent" | "random") || "recent",
     limit: q.limit ? Number(q.limit) : undefined,
   })
@@ -204,7 +208,7 @@ api.get("/search", async (c) => {
   )
 })
 
-api.get("/projects", async (c) => c.json(await listProjects(c.env)))
+api.get("/projects", async (c) => c.json(await listProjects(c.env, { includeArchived: c.req.query("archived") === "1" })))
 api.get("/projects/:pid", async (c) => {
   const p = await getProject(c.env, c.req.param("pid"))
   return p ? c.json(p) : c.json({ error: "Not found" }, 404)
@@ -212,6 +216,10 @@ api.get("/projects/:pid", async (c) => {
 api.patch("/projects/:pid", async (c) => {
   const parsed = parseProjectPatch(await c.req.json().catch(() => null))
   if (!parsed.ok) return c.json({ error: parsed.error }, 400)
+  if (parsed.patch.archived) {
+    const blocker = await archiveBlocker(c.env, c.req.param("pid"))
+    if (blocker) return c.json({ error: blocker }, 409)
+  }
   const p = await updateProjectSettings(c.env, c.req.param("pid"), parsed.patch)
   return p ? c.json(p) : c.json({ error: "Not found" }, 404)
 })

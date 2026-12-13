@@ -21,7 +21,7 @@ npm run build        # the gate before any PR
 
 Norte must feel instant. Every action (answer, add, comment, status change) updates the screen at once with an optimistic update and syncs in the background; on failure, roll back and say what happened. No spinners for actions under normal conditions. A one- or two-second wait after a tap is a bug.
 
-UI is shadcn on Base UI (`render`, not `asChild`), hugeicons, Tailwind 4 tokens. Use semantic tokens, never raw colours. Check pages at phone width (390px) in light and dark before calling UI work done. Aim for the polish of apps like Linear or Things, not a plain component demo.
+UI is shadcn on Base UI (`render`, not `asChild`), hugeicons, Tailwind 4 tokens. Use semantic tokens, never raw colours. Check pages at phone width (390px) in light and dark before calling UI work done. Aim for the polish of apps like Linear or Things, not a plain component demo. The look and the layout rules are in [docs/brand.md](docs/brand.md): one thing per screen, extra detail on tap, and no filler words (no greetings, page subtitles or text that explains what is already on screen).
 
 ## Dogfooding: we use Norte to build Norte
 
@@ -39,6 +39,7 @@ Using Norte through the MCP (asking, checking, answering, feedback) is normal us
 
 - **Issues** for every piece of work, idea and bug, labelled by type (`type:feature`, `type:chore`, `type:research`, `bug`), area (`area:*`) and state (`needs-triage`, `ready-for-agent`, `ready-for-human`, `idea`).
 - **Project board:** "Norte Roadmap" (Todo, In Progress, Done). Add every issue to it and keep the status current.
+- **Dependencies:** when an issue can't start until another lands, mark it with GitHub's native "blocked by" (`gh api -X POST repos/miguelcorderocollar/norte/issues/<n>/dependencies/blocked_by -F issue_id=<blocking issue's id>`; get the id with `gh api repos/miguelcorderocollar/norte/issues/<blocking#> --jq .id`). The coordinator picks only unblocked `ready-for-agent` issues.
 - **One issue = one branch = one PR.** Branch names: `<type>/<issue#>-<slug>`, for example `feat/12-tracker-links`. PR bodies say what changed, how it was checked (one evidence row per acceptance criterion), and `Closes #n` only when every criterion is proven (otherwise `Refs #n`).
 - **Iterate fast.** Shipping a working app matters more than polish right now (Miguel, 2026-12-13). One light review by a fresh agent (not the author) for anything non-trivial, focused on security, money, data loss and broken core flows; skip edge-case hunting. Small, obvious changes can merge on the coordinator's own read. Medium leftovers become follow-up issues, not more review rounds.
 - **Merging and deploying.** The coordinator merges reviewed PRs into `main` (by SHA, after the gate) and deploys `main` to production after each merge (`cd app && npm run deploy`), then notes the deploy on the PR and runs `scripts/health.sh` (Worker errors, CPU and D1 use for 24 hours; exit 2 means "Needs attention", so card Miguel with the numbers). Changing secrets, deleting data or anything that costs money still needs Miguel's yes.

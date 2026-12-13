@@ -23,17 +23,29 @@ async function sendLink(env: Env, email: string, url: string) {
       to: [email],
       subject: "Sign in to Norte",
       text: `Tap to sign in to Norte:\n\n${url}\n\nThe link works once and expires in 10 minutes. If you didn't ask for it, ignore this email.`,
-      html: `<p>Tap to sign in to Norte:</p><p><a href="${url}" style="display:inline-block;padding:12px 20px;border-radius:999px;background:#e0662a;color:#fff;text-decoration:none;font-weight:600">Sign in</a></p><p style="color:#777;font-size:13px">The link works once and expires in 10 minutes. If you didn't ask for it, ignore this email.</p>`,
+      html: `<div style="font-family:Overpass,system-ui,-apple-system,'Segoe UI',sans-serif;color:#14191C;font-size:16px;line-height:1.5"><p style="font-size:22px;font-weight:800;letter-spacing:-0.01em;margin:0 0 12px">norte</p><p>Tap to sign in to Norte:</p><p><a href="${url}" style="display:inline-block;padding:12px 20px;border-radius:8px;background:#0B6A8C;color:#fff;text-decoration:none;font-weight:700">Sign in</a></p><p style="color:#4F5C64;font-size:13px">The link works once and expires in 10 minutes. If you didn't ask for it, ignore this email.</p>`,
     }),
   })
   if (!res.ok) throw new APIError("INTERNAL_SERVER_ERROR", { message: `Couldn't send the email (${res.status}).` })
 }
 
 /**
- * Better Auth, one instance per request (env differs per isolate only in tests, but it's cheap).
+ * Better Auth, cached per env and origin.
  * Only allow-listed people get in: GitHub by login, magic links by email.
  */
 export function getAuth(env: Env, origin: string) {
+  // Building Better Auth costs CPU on every call (plugins, adapter, option checks). The config only
+  // depends on env and origin, so keep one instance per isolate and origin.
+  let byOrigin = cache.get(env)
+  if (!byOrigin) cache.set(env, (byOrigin = new Map()))
+  let auth = byOrigin.get(origin)
+  if (!auth) byOrigin.set(origin, (auth = buildAuth(env, origin)))
+  return auth
+}
+
+const cache = new WeakMap<Env, Map<string, ReturnType<typeof buildAuth>>>()
+
+function buildAuth(env: Env, origin: string) {
   const allowedGithub = list(env.ALLOWED_GITHUB)
   const allowedEmails = list(env.ALLOWED_EMAILS)
   return betterAuth({

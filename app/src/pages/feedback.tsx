@@ -1,3 +1,4 @@
+import { Markdown } from "@/components/markdown"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Link, useLocation, useNavigate, useParams } from "react-router"
 import { Add01Icon, ArrowDown01Icon, ArrowLeft01Icon, ArrowRight01Icon, ArrowUp01Icon, BubbleChatIcon, InboxIcon, Search01Icon, ViewIcon } from "@hugeicons/core-free-icons"
@@ -14,6 +15,7 @@ import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group"
 import { LinkChips } from "@/components/link-chips"
+import { RelationChips } from "@/components/relation-chips"
 import { STATUS_STYLE, StatusBadge } from "@/components/status-badge"
 import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@/components/ui/item"
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -24,6 +26,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { useFeedbackActions, useProjects, useSearch, useThread, useThreads } from "@/lib/api"
 import { openMove } from "@/lib/quick-feedback"
 import { ago } from "@/lib/time"
+import { sent } from "@/lib/sounds"
 import { useDebounced } from "@/lib/use-debounced"
 import { cn } from "@/lib/utils"
 
@@ -57,7 +60,7 @@ export function FeedbackPage() {
 
   return (
     <div className="flex flex-col gap-5">
-      <PageHeader title="Feedback" description="Long-running notes for agents. They check, mark what they've seen and say what they addressed." action={<NewThread />} />
+      <PageHeader title="Feedback" action={<NewThread />} />
       <div className="flex flex-wrap items-center gap-3">
         <div className="min-w-48 flex-1">
           <FilterBox value={filter} onChange={setFilter} placeholder="Filter threads and notes" />
@@ -264,7 +267,7 @@ export function ThreadPage() {
       </Button>
       <PageHeader
         title={thread.title}
-        description={[thread.projectName, thread.description].filter(Boolean).join(" · ") || undefined}
+        description={thread.projectName || undefined}
         action={
           thread.isInbox ? undefined : (
             <Button
@@ -292,7 +295,10 @@ export function ThreadPage() {
         <VoiceInput
           placeholder="Add a note: something you noticed, liked, or want changed"
           submitLabel="Add"
-          onSubmit={(body, _via, voice) => actions.addItem.mutateAsync({ threadId: id, body, voice })}
+          onSubmit={(body, _via, voice) => {
+            sent("feedback", "Added")
+            return actions.addItem.mutateAsync({ threadId: id, body, voice })
+          }}
         />
       )}
 
@@ -329,7 +335,7 @@ function StatusFilter({ items, value, onChange }: { items: FeedbackItem[]; value
             aria-pressed={on}
             onClick={() => onChange(o.id)}
             className={cn(
-              "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-3 text-sm transition-colors focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none",
+              "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border px-3 text-sm transition-colors focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none",
               on ? "border-foreground bg-foreground text-background" : "bg-card text-muted-foreground hover:bg-muted",
             )}
           >
@@ -348,7 +354,7 @@ function SeenMark({ author, seenByAgentAt }: { author: "me" | "agent"; seenByAge
   return seenByAgentAt ? (
     <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
       <Icon icon={ViewIcon} size={12} />
-      Seen
+      Seen by agent
     </span>
   ) : (
     <Badge variant="outline" className="border-brand/40 text-brand">
@@ -446,9 +452,12 @@ function FeedbackItemView({ item, inbox, isNew }: { item: FeedbackItem; inbox: b
           {n}
         </span>
       )}
+      <RelationChips relations={item.relations} className="contents" />
       <LinkChips links={item.links} className="contents" />
     </div>
   )
+  // The agent's latest note on a status change: one muted line, not a comment.
+  const statusNote = item.statusNote ? <p className="text-xs text-muted-foreground">{item.statusNote}</p> : null
 
   if (folded)
     return (
@@ -457,6 +466,7 @@ function FeedbackItemView({ item, inbox, isNew }: { item: FeedbackItem; inbox: b
           <span className="flex min-w-0 flex-1 flex-col gap-2">
             <span className={cn(TITLE_CLASS, "line-clamp-1", done && "text-muted-foreground")}>{item.title || item.body}</span>
             {details}
+            {statusNote}
           </span>
           <Icon icon={ArrowDown01Icon} size={16} className="mt-0.5 shrink-0 text-muted-foreground" />
         </button>
@@ -474,7 +484,8 @@ function FeedbackItemView({ item, inbox, isNew }: { item: FeedbackItem; inbox: b
         )}
       </div>
       {details}
-      {hasBody && <p className={cn("text-[15px] leading-relaxed whitespace-pre-wrap", done && "text-muted-foreground")}>{item.body}</p>}
+      {statusNote}
+      {hasBody && <Markdown className={cn("text-[15px] leading-relaxed", done && "text-muted-foreground")}>{item.body}</Markdown>}
       {item.comments.length > 0 && (
         <ol className="flex flex-col gap-2 border-l-2 pl-3">
           {item.comments.map((c) => {
@@ -488,7 +499,7 @@ function FeedbackItemView({ item, inbox, isNew }: { item: FeedbackItem; inbox: b
                   {fresh && <Badge>New</Badge>}
                   <SeenMark author={c.author} seenByAgentAt={c.seenByAgentAt} />
                 </span>
-                <span className="whitespace-pre-wrap">{c.body}</span>
+                <Markdown className="min-w-0">{c.body}</Markdown>
               </li>
             )
           })}
@@ -503,6 +514,7 @@ function FeedbackItemView({ item, inbox, isNew }: { item: FeedbackItem; inbox: b
           autoFocus
           onSubmit={(body, _via, voice) => {
             setReplying(false)
+            sent("note", "Sent")
             return actions.comment.mutateAsync({ itemId: item.id, body, voice })
           }}
         />

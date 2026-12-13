@@ -1,5 +1,6 @@
 import { useRef, useState, type PointerEvent, type ReactNode } from "react"
 import { cn } from "cn"
+import { reducedMotion } from "@/lib/sounds"
 
 type Props = {
   children: ReactNode
@@ -16,8 +17,6 @@ const FLICK_SPEED = 0.5 // px per ms
 const FLICK_MIN = 40
 const FLY_MS = 160
 const IGNORE = "input, textarea, select, [contenteditable], [role='slider'], [data-no-swipe]"
-
-const reducedMotion = () => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches
 
 /**
  * Tinder-style swipe on touch: left skips, right snoozes. The card follows the finger with a light tilt
@@ -98,7 +97,7 @@ export function SwipeCard({ children, enabled, canSkip, onSkip, onSnooze }: Prop
         <div
           aria-hidden
           className={cn(
-            "pointer-events-none absolute top-2 z-10 rounded-full border bg-card px-3 py-1 text-sm font-medium shadow-sm",
+            "pointer-events-none absolute top-2 z-10 rounded-md border bg-card px-3 py-1 text-sm font-semibold",
             dx < 0 ? "right-2 text-muted-foreground" : "left-2 text-primary"
           )}
           style={{ opacity: progress }}

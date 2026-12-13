@@ -67,6 +67,31 @@ export const STATUS_LABEL: Record<CardStatus, string> = {
 
 export * from "./links"
 import type { Link } from "./links"
+
+export const RELATION_KINDS = ["follows", "from_feedback", "related"] as const
+export type RelationKind = (typeof RELATION_KINDS)[number]
+export type RelationRef = { type: "card" | "feedback"; id: number }
+/** One relation as seen from one side. `out`: this thing is the `from` side (it follows, or came from). */
+export type Relation = {
+  id: number
+  kind: RelationKind
+  direction: "out" | "in"
+  other: RelationRef & {
+    /** Card ask or feedback title. */
+    label: string
+    /** Card status, or feedback status. */
+    status: string
+    /** Feedback only: the thread to open. */
+    threadId?: number
+  }
+}
+
+/** What to call a relation, from the side that is looking. */
+export function relationLabel(r: Pick<Relation, "kind" | "direction" | "other">) {
+  if (r.kind === "follows") return r.direction === "out" ? "Follows" : "Next round"
+  if (r.kind === "from_feedback") return r.direction === "out" ? "From feedback" : "Led to"
+  return "Related"
+}
 export type ReplyTo = { branch?: string; thread?: string; session?: string; plan?: string }
 export type AskedBy = { host?: string; machine?: string; agent?: string }
 export type Answer = { choice?: string; text?: string; via: "tap" | "text" | "voice" | "call" }
@@ -91,6 +116,8 @@ export type Card = {
   defaultAt: number
   replyTo: ReplyTo
   links: Link[]
+  /** Cards and feedback this one is tied to. Filled when one card is read, empty in lists. */
+  relations: Relation[]
   kind: Kind
   effort: Effort
   blocking: boolean
@@ -139,6 +166,21 @@ export type Project = {
   accent: ProjectAccent | null
   /** Markdown, optional: how autonomous agents can be here, what is a card and what is not. */
   guidelines: string | null
+  /** What agents may do without asking first. Off means: ask with a card. */
+  allowMerge: boolean
+  allowDeploy: boolean
+  allowProdData: boolean
+  allowSpend: boolean
+  /** Monthly cap in dollars when spending is allowed. null: none stated. */
+  spendCapUsd: number | null
+  /** Cards still arrive and count, but no pushes and the project is hidden from Home. */
+  muted: boolean
+  /** Whether voice calls include this project's cards. */
+  inCalls: boolean
+  /** Days before a card's default applies. null: the global default. */
+  defaultWaitDays: number | null
+  /** When it was archived. null: active. Archived projects are hidden and refuse new cards. */
+  archivedAt: number | null
   createdAt: number
   lastActivityAt: number
   waiting: number
@@ -185,6 +227,10 @@ export type FeedbackItem = {
   updatedAt: number
   comments: FeedbackComment[]
   links: Link[]
+  relations: Relation[]
+  /** The agent's latest note on a status change: one muted line, not a comment. */
+  statusNote: string | null
+  statusNoteAt: number | null
 }
 
 export type FeedbackThread = {
@@ -229,6 +275,10 @@ export type Settings = {
   swipeGestures: boolean
   /** The one-time swipe hint has been shown. */
   swipeHintSeen: boolean
+  /** Short sounds when something is sent, answered or snoozed. */
+  sounds: boolean
+  /** Slide the cards, or cross-fade only. "system" follows the phone. */
+  motion: "system" | "reduced" | "full"
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -248,6 +298,8 @@ export const DEFAULT_SETTINGS: Settings = {
   autoAdvanceNoticeSeen: false,
   swipeGestures: true,
   swipeHintSeen: false,
+  sounds: true,
+  motion: "system",
 }
 
 export type HomeSummary = {
