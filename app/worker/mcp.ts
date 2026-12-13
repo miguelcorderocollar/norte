@@ -240,7 +240,7 @@ If Miguel already declined or answered something similar, you get that back inst
           msg = `Miguel already answered something similar:\n${cardText(r.card, true)}\nUse that answer. If it's genuinely different, ask again with force=true.`
           break
         case "over_budget":
-          msg = `Not created: project already has ${r.waiting} cards waiting (budget ${r.budget}). Decide this yourself using your default, and note the decision where the work lives. Use blocking=true only if work truly cannot continue.`
+          msg = `Not created: project already has ${r.waiting} cards waiting (this project's limit is ${r.budget}). Decide this yourself using your default, and note the decision where the work lives. Use blocking=true only if work truly cannot continue.`
           break
       }
       return text(msg + (r.outcome === "created" ? actorWarning(choices) : "") + (await footer(env, a.project)))

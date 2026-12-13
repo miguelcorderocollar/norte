@@ -12,6 +12,7 @@ import type {
   ReplyTo,
 } from "@shared/model"
 import { linkLabel, mergeLinks, normalizeLinks, readLinks, type Link, type LinkInput } from "@shared/links"
+import { cardLimit, overLimit } from "./budget"
 import { PERSON, type Env } from "./env"
 import { getSettings } from "./settings"
 import { now, parseJson, similarity, slugify } from "./util"
@@ -230,9 +231,8 @@ export async function askCard(env: Env, input: AskInput): Promise<AskOutcome> {
     }
   }
 
-  const budget = project.budget ?? settings.projectBudget
-  if (!input.blocking && project.waiting >= budget) {
-    return { outcome: "over_budget", waiting: project.waiting, budget }
+  if (overLimit(project.waiting, project.budget, settings.projectBudget, input.blocking)) {
+    return { outcome: "over_budget", waiting: project.waiting, budget: cardLimit(project.budget, settings.projectBudget)! }
   }
 
   const t = now()

@@ -183,6 +183,7 @@ export type Settings = {
   quietHours: { start: string; end: string } | null
   interruptBlocking: boolean
   defaultExpiryDays: number
+  /** Waiting cards allowed per project. 0 = no limit (the default). */
   projectBudget: number
   transcriptionModel: string
   transcriptionLanguage: string // "" = auto
@@ -204,7 +205,7 @@ export const DEFAULT_SETTINGS: Settings = {
   quietHours: { start: "23:00", end: "08:00" },
   interruptBlocking: true,
   defaultExpiryDays: 7,
-  projectBudget: 5,
+  projectBudget: 0,
   transcriptionModel: "openai/whisper-large-v3-turbo",
   transcriptionLanguage: "",
   voiceEnabled: true,

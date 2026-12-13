@@ -62,7 +62,7 @@ Good:
 
 Not: "Thoughts on the database?", or a paragraph of context with no default.
 
-Each project has a budget of open cards (5 by default). Over budget, Norte tells you to decide yourself. Do that, and note it.
+There's no limit on open cards by default: ask whenever Miguel should decide. A project can set a limit; if Norte says you're over it, decide yourself using your default, and note it.
 
 ## When to check
 
