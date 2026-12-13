@@ -10,16 +10,21 @@ import { ThemeProvider } from "@/components/theme-provider"
 import { Toaster } from "@/components/ui/toast"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { registerServiceWorker } from "@/lib/push"
-import { BrowsePage } from "@/pages/browse"
-import { CallPage } from "@/pages/call"
-import { CallHistoryPage } from "@/pages/call-history"
 import { CardPage } from "@/pages/card"
-import { FeedbackPage, ThreadPage } from "@/pages/feedback"
 import { FocusPage } from "@/pages/focus"
 import { HomePage } from "@/pages/home"
-import { ProjectPage, ProjectsPage } from "@/pages/projects"
-import { SettingsPage } from "@/pages/settings"
 import { SignInPage } from "@/pages/signin"
+import {
+  BrowseRoute,
+  CallHistoryRoute,
+  CallRoute,
+  FeedbackRoute,
+  prefetchRoutes,
+  ProjectRoute,
+  ProjectsRoute,
+  SettingsRoute,
+  ThreadRoute,
+} from "@/lib/lazy-routes"
 import { ApiError, useMe } from "@/lib/api"
 
 /** Everything behind sign-in. Local dev stays open, so the API answers /me even when signed out. */
@@ -38,6 +43,7 @@ const queryClient = new QueryClient({
 })
 
 registerServiceWorker()
+prefetchRoutes()
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
@@ -52,15 +58,18 @@ createRoot(document.getElementById("root")!).render(
                     <Route element={<AppShell />}>
                       <Route index element={<HomePage />} />
                       <Route path="focus" element={<FocusPage />} />
-                      <Route path="call" element={<CallPage />} />
-                      <Route path="call/history" element={<CallHistoryPage />} />
-                      <Route path="browse" element={<BrowsePage />} />
+                      <Route path="call" element={<CallRoute />} />
+                      <Route
+                        path="call/history"
+                        element={<CallHistoryRoute />}
+                      />
+                      <Route path="browse" element={<BrowseRoute />} />
                       <Route path="cards/:id" element={<CardPage />} />
-                      <Route path="projects" element={<ProjectsPage />} />
-                      <Route path="projects/:id" element={<ProjectPage />} />
-                      <Route path="feedback" element={<FeedbackPage />} />
-                      <Route path="feedback/:id" element={<ThreadPage />} />
-                      <Route path="settings" element={<SettingsPage />} />
+                      <Route path="projects" element={<ProjectsRoute />} />
+                      <Route path="projects/:id" element={<ProjectRoute />} />
+                      <Route path="feedback" element={<FeedbackRoute />} />
+                      <Route path="feedback/:id" element={<ThreadRoute />} />
+                      <Route path="settings" element={<SettingsRoute />} />
                       <Route path="*" element={<HomePage />} />
                     </Route>
                   </Routes>
