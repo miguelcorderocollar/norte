@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { Mic01Icon, SentIcon, StopIcon } from "@hugeicons/core-free-icons"
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupText, InputGroupTextarea } from "@/components/ui/input-group"
 import { Spinner } from "@/components/ui/spinner"
@@ -9,15 +9,27 @@ import { Icon } from "./icons"
 type Props = {
   placeholder?: string
   submitLabel?: string
+  /** Only for things that really have to wait. Optimistic actions don't need it. */
   busy?: boolean
   onSubmit: (text: string, via: "text" | "voice") => void | Promise<unknown>
   autoFocus?: boolean
   rows?: number
+  /** Text to put back, e.g. what you had typed when a send failed. Only fills an empty box; a new `n` is a new draft. */
+  seed?: { n: number; text?: string }
+  /** Tells the parent whether there is anything typed. */
+  onTyped?: (typed: boolean) => void
 }
 
 /** Type or talk. A voice note is transcribed into the box so you can check it before sending. */
-export function VoiceInput({ placeholder = "Type, or tap the mic and talk", submitLabel = "Send", busy, onSubmit, autoFocus, rows = 2 }: Props) {
-  const [text, setText] = useState("")
+export function VoiceInput({ placeholder = "Type, or tap the mic and talk", submitLabel = "Send", busy, onSubmit, autoFocus, rows = 2, seed, onTyped }: Props) {
+  const [text, setText] = useState(seed?.text ?? "")
+  const [appliedSeed, setAppliedSeed] = useState(seed?.n ?? 0)
+  if (seed && seed.n !== appliedSeed) {
+    setAppliedSeed(seed.n)
+    if (!text.trim() && seed.text) setText(seed.text)
+  }
+  const hasText = !!text.trim()
+  useEffect(() => onTyped?.(hasText), [hasText, onTyped])
   const [usedVoice, setUsedVoice] = useState(false)
   const onText = useCallback((t: string) => {
     setText((cur) => (cur.trim() ? `${cur.trim()} ${t}` : t))
@@ -26,12 +38,14 @@ export function VoiceInput({ placeholder = "Type, or tap the mic and talk", subm
   const onError = useCallback((m: string) => toast.add({ title: "Voice note", description: m, type: "error" }), [])
   const voice = useVoiceNote(onText, onError)
 
-  const submit = async () => {
+  // Clear at once: the action is optimistic. If it fails, the words come back so nothing is lost.
+  const submit = () => {
     const t = text.trim()
     if (!t) return
-    await onSubmit(t, usedVoice ? "voice" : "text")
+    const via = usedVoice ? "voice" : "text"
     setText("")
     setUsedVoice(false)
+    Promise.resolve(onSubmit(t, via)).catch(() => setText((cur) => cur || t))
   }
 
   const recording = voice.state === "recording"
