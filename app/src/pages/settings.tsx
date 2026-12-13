@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Add01Icon, Copy01Icon, Delete02Icon, Key01Icon } from "@hugeicons/core-free-icons"
+import { Link } from "react-router"
+import { Add01Icon, ArrowRight01Icon, ChartHistogramIcon, Copy01Icon, Delete02Icon, Key01Icon } from "@hugeicons/core-free-icons"
 import type { Settings, TimeWindow } from "@shared/model"
 import { PageHeader } from "@/components/app-shell"
 import { Icon } from "@/components/icons"
@@ -46,6 +47,7 @@ export function SettingsPage() {
       <CardsCard s={s} set={set} />
       <VoiceCard s={s} set={set} />
       <CallsCard s={s} set={set} />
+      <StatsRow />
       <AgentsCard />
       <AppearanceCard />
       <AccountCard />
@@ -491,6 +493,23 @@ function AppearanceCard() {
         </ToggleGroup>
       </CardContent>
     </Card>
+  )
+}
+
+function StatsRow() {
+  return (
+    <Item variant="outline" className="rounded-2xl bg-card" render={<Link to="/settings/stats" />}>
+      <ItemMedia variant="icon">
+        <Icon icon={ChartHistogramIcon} />
+      </ItemMedia>
+      <ItemContent>
+        <ItemTitle>Stats</ItemTitle>
+        <ItemDescription>Answers, tasks, feedback and how fast you answer.</ItemDescription>
+      </ItemContent>
+      <ItemActions>
+        <Icon icon={ArrowRight01Icon} size={16} className="text-muted-foreground" />
+      </ItemActions>
+    </Item>
   )
 }
 

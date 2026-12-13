@@ -6,6 +6,7 @@ import { toast } from "@/components/ui/toast"
 import { clearDraft, setDraft, type Draft } from "./drafts"
 import { transcribeNote, VoiceFailed, type VoiceNote } from "./voice-note"
 import type { VoiceCall, VoiceUsageToday } from "@shared/voice"
+import type { Stats } from "@shared/stats"
 
 /** Searching starts at this many characters: one letter matches too much to help. */
 export const MIN_SEARCH_CHARS = 2
@@ -132,6 +133,8 @@ export const useSettings = () =>
     queryKey: ["settings"],
     queryFn: () => api<Settings>("/settings"),
   })
+export const useStats = (weeks: number) =>
+  useQuery({ queryKey: ["stats", weeks], queryFn: () => api<Stats>(`/stats?weeks=${weeks}`), staleTime: 30_000, placeholderData: keepPreviousData })
 export const useVoiceUsage = () => useQuery({ queryKey: ["voice", "usage"], queryFn: () => api<VoiceUsageToday>("/voice/usage"), staleTime: 5_000 })
 export const useVoiceCalls = (limit = 20) => useQuery({ queryKey: ["voice", "calls", limit], queryFn: () => api<VoiceCall[]>(`/voice/calls?limit=${limit}`) })
 
