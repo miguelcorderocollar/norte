@@ -47,6 +47,9 @@ export type CardQuery = {
   project?: string
   kind?: string[]
   effort?: string[]
+  /** Only these card types, or everything but these (Focus leaves tasks out). */
+  type?: string[]
+  excludeType?: string[]
   q?: string
   order?: "focus" | "recent" | "random"
   blocking?: boolean
@@ -61,6 +64,8 @@ export function qs(q: CardQuery) {
   if (q.project) p.set("project", q.project)
   if (q.kind?.length) p.set("kind", q.kind.join(","))
   if (q.effort?.length) p.set("effort", q.effort.join(","))
+  if (q.type?.length) p.set("type", q.type.join(","))
+  if (q.excludeType?.length) p.set("excludeType", q.excludeType.join(","))
   if (q.q) p.set("q", q.q)
   if (q.order) p.set("order", q.order)
   if (q.blocking) p.set("blocking", "1")
@@ -258,6 +263,8 @@ const cardKeys = (id: number): QueryKey[] => [["cards"], ["card", id], ["home"],
 function belongs(card: Card, q: CardQuery) {
   if (q.status?.length && !q.status.includes(card.status)) return false
   if (q.priority?.length && !q.priority.includes(card.priority)) return false
+  if (q.type?.length && !q.type.includes(card.type)) return false
+  if (q.excludeType?.includes(card.type)) return false
   if (!q.deferred && card.deferredUntil && card.deferredUntil > Date.now()) return false
   return true
 }
@@ -310,7 +317,13 @@ function patchCard(qc: QueryClient, id: number, fn: (c: Card) => Card, event?: {
   if (before && after) {
     const was = before.status === "waiting" && !(before.deferredUntil && before.deferredUntil > Date.now())
     const is = after.status === "waiting" && !(after.deferredUntil && after.deferredUntil > Date.now())
-    if (was && !is) {
+    if (was && !is && before.type === "task") {
+      const b = before.blocking ? 1 : 0
+      qc.setQueryData<HomeSummary>(
+        ["home"],
+        (h) => h && { ...h, tasks: Math.max(0, h.tasks - 1), blocking: Math.max(0, h.blocking - b), blockingTasks: Math.max(0, h.blockingTasks - b) },
+      )
+    } else if (was && !is) {
       const c = before
       qc.setQueryData<HomeSummary>(
         ["home"],

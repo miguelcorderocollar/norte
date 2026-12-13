@@ -4,6 +4,7 @@ import { ArrowDown01Icon, Search01Icon } from "@hugeicons/core-free-icons"
 import { EFFORTS, KINDS, PRIORITIES, type Card } from "@shared/model"
 import { PageHeader } from "@/components/app-shell"
 import { CardRow } from "@/components/card-row"
+import { TaskRow } from "@/components/task-row"
 import { Icon } from "@/components/icons"
 import { ProjectMark } from "@/components/project-icon"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
@@ -17,6 +18,7 @@ import { cn } from "@/lib/utils"
 
 const STATUS_TABS = {
   waiting: { label: "Waiting", status: ["waiting", "needs_info"] },
+  tasks: { label: "Tasks", status: ["waiting", "needs_info"] },
   answered: { label: "Answered", status: ["answered"] },
   done: { label: "Done", status: ["picked_up", "declined", "defaulted", "withdrawn"] },
   all: { label: "All", status: [] as string[] },
@@ -84,13 +86,15 @@ export function CardsPage() {
   const projects = useProjects()
   const cards = useCards({
     status: [...STATUS_TABS[tab].status],
+    // Tasks have their own tab; the others show decisions, with Done and All keeping every type.
+    ...(tab === "tasks" ? { type: ["task"] } : tab === "waiting" ? { excludeType: ["task"] } : {}),
     project: project || undefined,
     kind: kinds,
     effort: efforts,
     priority: priorities,
     q: q || undefined,
     deferred: true,
-    order: tab === "waiting" ? "focus" : "recent",
+    order: tab === "waiting" || tab === "tasks" ? "focus" : "recent",
   })
 
   const projectItems = [{ value: "", label: "All projects" }, ...(projects.data ?? []).map((p) => ({ value: p.id, label: p.name }))]
@@ -194,9 +198,13 @@ export function CardsPage() {
           {groupCards(cards.data, group).map((g) => (
             <section key={g.key} className="flex flex-col gap-2">
               <GroupHeader by={group} group={g} />
-              {g.cards.map((c) => (
+              {g.cards.map((c) =>
+                tab === "tasks" ? (
+                  <TaskRow key={c.id} card={c} hideProject={group === "project"} />
+                ) : (
                 <CardRow key={c.id} card={c} quickSnooze hideProject={group === "project"} hidePriority={group === "priority"} />
-              ))}
+                ),
+              )}
             </section>
           ))}
         </div>

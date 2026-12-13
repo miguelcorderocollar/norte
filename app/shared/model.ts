@@ -314,7 +314,12 @@ export const DEFAULT_SETTINGS: Settings = {
 }
 
 export type HomeSummary = {
+  /** Decisions waiting (questions, offers, approvals). Tasks are counted apart. */
   waiting: number
+  /** Tasks waiting for Miguel, not snoozed. */
+  tasks: number
+  /** Of `blocking`, how many are tasks (they open in the Tasks tab, not Focus). */
+  blockingTasks: number
   quick: number
   blocking: number
   answeredNotPickedUp: number

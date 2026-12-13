@@ -45,6 +45,18 @@ export function HomePage() {
 
   return (
     <div className="flex flex-col gap-7">
+      {data.blocking > 0 && (
+        <section className="flex items-center justify-between gap-3 rounded-xl border bg-card py-2.5 pr-2.5 pl-4">
+          <span className="flex items-center gap-2 font-bold">
+            <span className="size-2 rounded-full bg-destructive" />
+            {data.blocking} blocking
+          </span>
+          <Button nativeButton={false} render={<Link to={data.blocking > data.blockingTasks ? "/focus?blocking=1" : "/cards?tab=tasks"} />}>
+            Unblock
+          </Button>
+        </section>
+      )}
+
       {data.waiting === 0 ? (
         <Empty className="rounded-xl border border-dashed">
           <EmptyHeader>
@@ -61,17 +73,6 @@ export function HomePage() {
         </Empty>
       ) : (
         <>
-          {data.blocking > 0 && (
-            <section className="flex items-center justify-between gap-3 rounded-xl border bg-card py-2.5 pr-2.5 pl-4">
-              <span className="flex items-center gap-2 font-bold">
-                <span className="size-2 rounded-full bg-destructive" />
-                {data.blocking} blocking
-              </span>
-              <Button nativeButton={false} render={<Link to="/focus?blocking=1" />}>
-                Unblock
-              </Button>
-            </section>
-          )}
 
           <section>
             <Doors>
@@ -105,6 +106,12 @@ export function HomePage() {
             </section>
           )}
         </>
+      )}
+
+      {data.tasks > 0 && (
+        <Doors>
+          <Door to="/cards?tab=tasks" title={`Tasks · ${data.tasks}`} />
+        </Doors>
       )}
 
       {data.feedbackUnseenByMe > 0 && (
