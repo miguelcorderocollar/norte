@@ -18,6 +18,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
 import { toast } from "@/components/ui/toast"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { persister } from "@/lib/offline"
 import { api, useMe, useSaveSettings, useSettings, useVoiceUsage } from "@/lib/api"
 import { VOICES } from "@shared/voice"
 import { authClient } from "@/lib/auth"
@@ -259,7 +260,7 @@ function CardsCard({ s, set }: CardProps) {
           <Field orientation="horizontal">
             <FieldContent>
               <FieldLabel htmlFor="sounds">Sounds</FieldLabel>
-              <FieldDescription>A soft sound when you answer, snooze, send a note or feedback, and on calls.</FieldDescription>
+              <FieldDescription>A soft sound when you answer, snooze, send a note, and on calls.</FieldDescription>
             </FieldContent>
             <Switch id="sounds" checked={s.sounds} onCheckedChange={(v) => set({ sounds: v })} />
           </Field>
@@ -566,6 +567,7 @@ function AccountCard() {
             onClick={async () => {
               await authClient.signOut()
               qc.clear()
+              persister.removeClient()
               location.href = "/"
             }}
           >

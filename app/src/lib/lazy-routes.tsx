@@ -5,9 +5,9 @@ import { lazy, Suspense, type ComponentType } from "react"
 const loaders = {
   call: () => import("@/pages/call"),
   callHistory: () => import("@/pages/call-history"),
-  browse: () => import("@/pages/browse"),
+  cards: () => import("@/pages/browse"),
   projects: () => import("@/pages/projects"),
-  feedback: () => import("@/pages/feedback"),
+  notes: () => import("@/pages/feedback"),
   settings: () => import("@/pages/settings"),
   stats: () => import("@/pages/stats"),
 }
@@ -30,11 +30,11 @@ function route<T extends Record<string, unknown>>(
 export const CallRoute = () => route(loaders.call, "CallPage")
 export const CallHistoryRoute = () =>
   route(loaders.callHistory, "CallHistoryPage")
-export const BrowseRoute = () => route(loaders.browse, "BrowsePage")
+export const CardsRoute = () => route(loaders.cards, "CardsPage")
 export const ProjectsRoute = () => route(loaders.projects, "ProjectsPage")
 export const ProjectRoute = () => route(loaders.projects, "ProjectPage")
-export const FeedbackRoute = () => route(loaders.feedback, "FeedbackPage")
-export const ThreadRoute = () => route(loaders.feedback, "ThreadPage")
+export const NotesRoute = () => route(loaders.notes, "NotesPage")
+export const ThreadRoute = () => route(loaders.notes, "ThreadPage")
 export const SettingsRoute = () => route(loaders.settings, "SettingsPage")
 export const StatsRoute = () => route(loaders.stats, "StatsPage")
 

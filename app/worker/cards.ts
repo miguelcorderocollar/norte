@@ -158,6 +158,19 @@ export async function getProject(env: Env, id: string) {
   return r ? rowToProject(r) : null
 }
 
+/** The project's "General" notes thread, made if it's missing. Safe to call twice: the unique index keeps it to one. */
+export async function ensureGeneralThread(env: Env, projectId: string) {
+  const t = now()
+  await env.DB.prepare(
+    `INSERT OR IGNORE INTO feedback_threads (person, project_id, title, title_source, description, is_general, created_at, updated_at) VALUES (?, ?, 'General', 'manual', ?, 1, ?, ?)`,
+  )
+    .bind(PERSON, projectId, "Notes for the whole project. Start a thread for a topic of its own.", t, t)
+    .run()
+  // A General thread is never closed; if one was, open it again so notes aren't lost.
+  await env.DB.prepare(`UPDATE feedback_threads SET status = 'open' WHERE project_id = ? AND is_general = 1 AND status = 'closed'`).bind(projectId).run()
+  return (await env.DB.prepare(`SELECT id FROM feedback_threads WHERE project_id = ? AND is_general = 1`).bind(projectId).first<{ id: number }>())!.id
+}
+
 /** Finds a project by slug or name, creating it if it doesn't exist. Projects are born through MCP. */
 export async function upsertProject(
   env: Env,
@@ -172,6 +185,7 @@ export async function upsertProject(
     )
       .bind(id, PERSON, input.name ?? input.project, input.description ?? null, input.repoUrl ?? null, t, t)
       .run()
+    await ensureGeneralThread(env, id)
   } else if (input.name || input.description || input.repoUrl) {
     await env.DB.prepare(
       `UPDATE projects SET name = COALESCE(?, name), description = COALESCE(?, description), repo_url = COALESCE(?, repo_url) WHERE id = ?`,
@@ -493,6 +507,13 @@ export async function addCardLink(env: Env, id: number, link: Link, agent: strin
 }
 
 // ---------- answering (from the app) ----------
+
+/** A replayed offline action must not reopen a card that was decided meanwhile (withdrawn, picked up, answered). */
+export async function replayConflict(env: Env, id: number): Promise<string | null> {
+  const card = await getCard(env, id)
+  if (!card || card.status === "waiting" || card.status === "needs_info") return null
+  return `That card is already ${card.status.replace("_", " ")}, so your offline change wasn't sent.`
+}
 
 export async function answerCard(env: Env, id: number, answer: Answer) {
   const card = await getCard(env, id)

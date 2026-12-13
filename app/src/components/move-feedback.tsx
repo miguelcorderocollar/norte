@@ -28,7 +28,7 @@ export function MoveFeedback() {
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Move this note</DialogTitle>
-          <DialogDescription>Pick a thread. Projects with no thread get a new one.</DialogDescription>
+          <DialogDescription>Pick a thread. General is for the whole project.</DialogDescription>
         </DialogHeader>
         <div className="-mx-2 flex max-h-[55svh] flex-col gap-3 overflow-y-auto px-2">
           {groups.map((g) => (
@@ -42,7 +42,7 @@ export function MoveFeedback() {
               ))}
               {!g.threads.length && (
                 <button type="button" className={row} onClick={() => move({ projectId: g.id }, g.name)}>
-                  <span className="font-medium">Start a thread in {g.name}</span>
+                  <span className="font-medium">General in {g.name}</span>
                 </button>
               )}
             </section>
