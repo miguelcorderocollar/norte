@@ -163,6 +163,52 @@ export async function addItemLink(env: Env, itemId: number, link: Link) {
   return links.find((x) => linkIdentity(x) === linkIdentity(link)) ?? link
 }
 
+/**
+ * Set the status (and optionally a link) of several items cheaply: one read for all of them, one atomic
+ * batch per item, one thread touch per thread. A throw on one item is reported for that item only.
+ */
+export async function setItemStatuses(
+  env: Env,
+  items: { id: number; status: FeedbackStatus; note?: string; link?: Link | null }[],
+) {
+  const ids = [...new Set(items.map((i) => i.id))]
+  const { results } = await env.DB.prepare(`SELECT id, links, thread_id FROM feedback_items WHERE id IN (${ids.map(() => "?").join(",")})`)
+    .bind(...ids)
+    .all<{ id: number; links: string; thread_id: number }>()
+  const rows = new Map(results.map((r) => [r.id, { links: readLinks(parseJson<unknown>(r.links, [])), threadId: r.thread_id }]))
+  const out: { id: number; ok: boolean; error?: string; link?: Link }[] = []
+  const threads = new Set<number>()
+  for (const it of items) {
+    const row = rows.get(it.id)
+    if (!row) {
+      out.push({ id: it.id, ok: false, error: "not found" })
+      continue
+    }
+    const t = now()
+    const note = it.note?.trim() || null
+    try {
+      const stmts = [
+        env.DB.prepare(`UPDATE feedback_items SET status = ?, status_note = ?, status_note_at = ?, updated_at = ? WHERE id = ?`).bind(it.status, note, note ? t : null, t, it.id),
+      ]
+      let stored: Link | undefined
+      let links = row.links
+      if (it.link) {
+        links = mergeLinks(row.links, [it.link])
+        stored = links.find((x) => linkIdentity(x) === linkIdentity(it.link!)) ?? it.link
+        stmts.push(env.DB.prepare(`UPDATE feedback_items SET links = ?, updated_at = ? WHERE id = ?`).bind(JSON.stringify(links), t, it.id))
+      }
+      await env.DB.batch(stmts)
+      row.links = links
+      threads.add(row.threadId)
+      out.push({ id: it.id, ok: true, link: stored })
+    } catch (e) {
+      out.push({ id: it.id, ok: false, error: e instanceof Error ? e.message : String(e) })
+    }
+  }
+  if (threads.size) await env.DB.batch([...threads].map((id) => env.DB.prepare(`UPDATE feedback_threads SET updated_at = ? WHERE id = ?`).bind(now(), id)))
+  return out
+}
+
 /** New text: a title Miguel typed stays; any other title goes back to the fallback until the model retitles it. */
 export async function editItem(env: Env, itemId: number, body: string) {
   await env.DB.prepare(
@@ -208,13 +254,14 @@ export async function setItemStatus(env: Env, itemId: number, status: FeedbackSt
   const t = now()
   const text = note?.trim() || null
   if (by === "agent") {
-    await env.DB.prepare(`UPDATE feedback_items SET status = ?, status_note = ?, status_note_at = ?, updated_at = ? WHERE id = ?`)
+    const res = await env.DB.prepare(`UPDATE feedback_items SET status = ?, status_note = ?, status_note_at = ?, updated_at = ? WHERE id = ?`)
       .bind(status, text, text ? t : null, t, itemId)
       .run()
-  } else {
-    await env.DB.prepare(`UPDATE feedback_items SET status = ?, updated_at = ? WHERE id = ?`).bind(status, t, itemId).run()
-    if (text) await addComment(env, itemId, text, "me")
+    return res.meta.changes > 0
   }
+  const res = await env.DB.prepare(`UPDATE feedback_items SET status = ?, updated_at = ? WHERE id = ?`).bind(status, t, itemId).run()
+  if (res.meta.changes > 0 && text) await addComment(env, itemId, text, "me")
+  return res.meta.changes > 0
 }
 
 /** Agent marks Miguel's items and comments as seen. Items move from "new" to "seen". */
