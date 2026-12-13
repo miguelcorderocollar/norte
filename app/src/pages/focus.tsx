@@ -1,13 +1,15 @@
 import { useMemo, useState } from "react"
 import { Link, useNavigate, useSearchParams } from "react-router"
-import { ArrowLeft01Icon, ArrowRight01Icon } from "@hugeicons/core-free-icons"
-import { kindLabel } from "@shared/model"
+import { ArrowLeft01Icon, ArrowRight01Icon, CheckmarkCircle02Icon } from "@hugeicons/core-free-icons"
+import { kindLabel, type Card } from "@shared/model"
 import { CardView } from "@/components/card-view"
 import { Compass, Icon } from "@/components/icons"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
+import { useAutoAdvance } from "@/lib/advance"
 import { useCards } from "@/lib/api"
+import { useFailedIds } from "@/lib/drafts"
 
 /** One card at a time, from whichever door was chosen. Leave whenever; nothing is tracked. */
 export function FocusPage() {
@@ -20,7 +22,12 @@ export function FocusPage() {
   const random = params.get("order") === "random"
   // Freeze the queue's order for this visit, and skip cards already handled.
   const [seed] = useState(() => Date.now())
-  const [handled, setHandled] = useState<number[]>([])
+  const [cleared, setCleared] = useState(0)
+  // With auto-advance off, the card you just handled stays up with a "Next card" button.
+  const [justDone, setJustDone] = useState<Card | null>(null)
+  const advance = useAutoAdvance()
+  // A card whose send failed goes to the back, so a failure never pulls you away from the one you are on.
+  const failed = useFailedIds()
   const [skipped, setSkipped] = useState<number[]>([])
 
   const { data, isLoading } = useCards({
@@ -34,13 +41,24 @@ export function FocusPage() {
   })
 
   const queue = useMemo(() => {
-    const list = (data ?? []).filter((c) => !handled.includes(c.id))
-    const fresh = list.filter((c) => !skipped.includes(c.id))
-    return [...fresh, ...list.filter((c) => skipped.includes(c.id))]
-  }, [data, handled, skipped, seed])
+    // Answered cards leave this list at once (optimistic), and come back if the server says no.
+    const list = data ?? []
+    const later = (c: Card) => skipped.includes(c.id) || failed.includes(c.id)
+    return [...list.filter((c) => !later(c)), ...list.filter(later)]
+  }, [data, skipped, failed, seed])
   const card = queue[0]
 
-  const title = project ? (data?.[0]?.projectName ?? project) : kind ? kindLabel(kind) : effort === "tap" ? "Something quick" : blocking ? "Unblock something" : random ? "Surprise me" : "Waiting on you"
+  const title = project
+    ? (data?.[0]?.projectName ?? project)
+    : kind
+      ? kindLabel(kind)
+      : effort === "tap"
+        ? "Something quick"
+        : blocking
+          ? "Unblock something"
+          : random
+            ? "Surprise me"
+            : "Waiting on you"
   const left = queue.length - 1
 
   return (
@@ -61,15 +79,31 @@ export function FocusPage() {
           <Skeleton className="h-12 w-full rounded-2xl" />
           <Skeleton className="h-12 w-full rounded-2xl" />
         </div>
+      ) : justDone && !advance.enabled ? (
+        <Empty className="rounded-3xl border border-dashed py-16">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <Icon icon={CheckmarkCircle02Icon} size={24} />
+            </EmptyMedia>
+            <EmptyTitle>Done</EmptyTitle>
+            <EmptyDescription className="line-clamp-2">{justDone.ask}</EmptyDescription>
+          </EmptyHeader>
+          <EmptyContent>
+            <Button onClick={() => setJustDone(null)}>
+              {card ? "Next card" : "Carry on"}
+              <Icon icon={ArrowRight01Icon} data-icon="inline-end" />
+            </Button>
+          </EmptyContent>
+        </Empty>
       ) : !card ? (
         <Empty className="rounded-3xl border border-dashed py-16">
           <EmptyHeader>
             <EmptyMedia variant="icon">
               <Compass className="size-6" />
             </EmptyMedia>
-            <EmptyTitle>{handled.length ? "That's all of these" : "Nothing here right now"}</EmptyTitle>
+            <EmptyTitle>{cleared ? "That's all of these" : "Nothing here right now"}</EmptyTitle>
             <EmptyDescription>
-              {handled.length ? `You cleared ${handled.length === 1 ? "one" : handled.length}. The answers reach agents next time they check in.` : "Try another door, or come back later."}
+              {cleared ? `You cleared ${cleared === 1 ? "one" : cleared}. The answers reach agents next time they check in.` : "Try another door, or come back later."}
             </EmptyDescription>
           </EmptyHeader>
           <EmptyContent>
@@ -80,7 +114,15 @@ export function FocusPage() {
         </Empty>
       ) : (
         <>
-          <CardView key={card.id} card={card} onDone={() => setHandled((h) => [...h, card.id])} />
+          <CardView
+            key={card.id}
+            card={card}
+            onDone={() => {
+              setCleared((n) => n + 1)
+              if (advance.enabled) advance.explain(card.id)
+              else setJustDone(card)
+            }}
+          />
           <div className="flex items-center justify-between border-t pt-4 text-sm text-muted-foreground">
             <span>{left === 0 ? "Last one here" : left === 1 ? "One more after this" : left <= 4 ? "A few more after this" : "More after this"}</span>
             {left > 0 && (

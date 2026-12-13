@@ -1,6 +1,10 @@
 -- Search everywhere: one FTS5 index over projects, cards and feedback.
 -- search_index rows are keyed by rowid = code * 1e9 + id, so a trigger can replace one in O(1).
 -- codes: 1 project (its implicit rowid), 2 card, 3 thread, 4 item, 5 comment.
+-- WARNING: the triggers below belong to projects, cards, feedback_threads, feedback_items and
+-- feedback_comments. A migration that rebuilds one of those tables (create new, copy, drop old,
+-- rename) silently drops its search triggers and breaks the views. Recreate them in that
+-- migration. ALTER TABLE ... ADD COLUMN is safe.
 -- kind/ref/parent are stored, not indexed. title and body are what's matched.
 CREATE VIRTUAL TABLE search_index USING fts5(
   kind UNINDEXED, ref UNINDEXED, parent UNINDEXED, title, body,

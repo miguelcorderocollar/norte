@@ -55,6 +55,14 @@ Open that URL on the Android phone in Chrome, then **Add to Home screen**, then 
 
 The `cf` CLI and `cloudflare.config.ts` are new (late 2026) and replace `wrangler.jsonc`. If a step above has drifted, `npx cf --help` is the source of truth.
 
+## Backups and the search index
+
+Search uses an FTS5 virtual table (`search_index`, migration `0006_search.sql`). D1 can't export a database that has virtual tables (https://developers.cloudflare.com/d1/best-practices/import-export-data/). To export: drop the index and its triggers first, export, then recreate them by re-running the SQL in `0006_search.sql` (it also refills the index from the data). The index holds nothing that isn't in the other tables. Migrations that rebuild a table with search triggers on it must recreate those triggers.
+
+## CI
+
+`.github/workflows/ci.yml` runs on every pull request and on pushes to `main`. In `app/` it runs `npm ci`, `npm run typecheck`, the Worker `tsc`, `npm run lint`, `npm test` and `npm run build`. It needs no secrets. To get the same result locally, run those commands in that order.
+
 ## What's where
 
 | Path | What |

@@ -5,7 +5,7 @@ import { FEEDBACK_STATUS_LABEL, MARK_CLOSE, MARK_OPEN, STATUS_LABEL, type CardSt
 import { Icon } from "@/components/icons"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { Kbd } from "@/components/ui/kbd"
-import { useSearch } from "@/lib/api"
+import { MIN_SEARCH_CHARS, useSearch } from "@/lib/api"
 import { useDebounced } from "@/lib/use-debounced"
 import { ago } from "@/lib/time"
 import { cn } from "@/lib/utils"
@@ -108,7 +108,8 @@ function SearchDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (op
   const recent = useMemo(() => (open ? loadRecent() : []), [open, version])
   const listRef = useRef<HTMLDivElement>(null)
   const q = useDebounced(text, 100)
-  const typed = text.trim().length > 0
+  const some = text.trim().length > 0
+  const typed = text.trim().length >= MIN_SEARCH_CHARS
   const { data } = useSearch(q)
 
   const setOpen = (o: boolean) => {
@@ -184,7 +185,7 @@ function SearchDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (op
             spellCheck={false}
             className="h-14 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground"
           />
-          {typed ? (
+          {some ? (
             <button type="button" aria-label="Clear" onClick={() => setText("")} className="rounded-full p-2 text-muted-foreground hover:bg-muted">
               <Icon icon={Cancel01Icon} size={16} />
             </button>
@@ -198,7 +199,9 @@ function SearchDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (op
 
         <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2">
           {!typed ? (
-            recent.length ? (
+            some ? (
+              <p className="px-3 py-8 text-center text-sm text-muted-foreground">Keep typing…</p>
+            ) : recent.length ? (
               <section className="flex flex-col">
                 <div className="flex items-center justify-between px-3 pt-1 pb-1">
                   <h3 className="text-xs font-medium text-muted-foreground">Recent</h3>
