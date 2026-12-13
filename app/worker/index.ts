@@ -8,6 +8,7 @@ import {
   answerCard,
   declineCard,
   deferCard,
+  undoAnswer,
   getCard,
   getEvents,
   getProject,
@@ -152,6 +153,11 @@ api.post("/cards/:id/decline", async (c) => {
     if (cur && cur.status !== "waiting") return c.json({ error: notOpenMessage(cur.status) }, 409)
   }
   return c.json(await declineCard(c.env, id(c), reason))
+})
+api.post("/cards/:id/undo-answer", async (c) => {
+  const body = await c.req.json<{ deferredUntil?: number | null }>().catch(() => ({}) as { deferredUntil?: number | null })
+  const res = await undoAnswer(c.env, id(c), { deferredUntil: body.deferredUntil })
+  return res.ok ? c.json(res.card) : c.json({ error: res.error }, res.status as 404 | 409)
 })
 api.post("/cards/:id/defer", async (c) => {
   const { until } = await c.req.json<{ until: number | null }>()
