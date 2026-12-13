@@ -42,7 +42,7 @@ import {
 } from "./feedback"
 import { notifyOnAsk } from "./notify"
 import { slugify } from "./util"
-import { LINK_KINDS, LINK_PROVIDERS, LINK_STATES, linkLabel, normalizeLink, type Link } from "@shared/links"
+import { LINK_KINDS, LINK_PROVIDERS, LINK_STATES, linkIdentity, linkLabel, normalizeLink, type Link } from "@shared/links"
 
 const INSTRUCTIONS = `Norte is where things that need Miguel wait for him. He answers from his phone, often hours or days later.
 - Never block on Norte. Ask, then carry on with other work or use your default.
@@ -357,7 +357,7 @@ If Miguel already declined or answered something similar, you get that back inst
     "link",
     {
       title: "Link a card or feedback item to an issue or PR",
-      description: `Attach one link to a card or a feedback item, in any status, without rewriting it. Use it when work leads to an issue or PR (\`link card_id=12 url=<PR url> state=open\`), and again to update the state (same URL: nothing is duplicated). Miguel sees a small chip with the key and state; agents later see it in \`check\`, \`get_card\` and \`feedback_read\`. Pass exactly one of card_id or feedback_item_id. ${LINKS_HELP}`,
+      description: `Attach one link to a card or a feedback item, in any status, without rewriting it. Use it when work leads to an issue or PR (\`link card_id=12 url=<PR url> state=open\`), and again to update the state (same target, even by a different URL form: it updates, nothing is duplicated). Re-linking keeps what you don't send: the key, title and state stay, and the reply shows the result. State can't be cleared, only changed. Miguel sees a small chip with the key and state; agents later see it in \`check\`, \`get_card\` and \`feedback_read\`. Pass exactly one of card_id or feedback_item_id. ${LINKS_HELP}`,
       inputSchema: {
         card_id: z.number().int().optional(),
         feedback_item_id: z.number().int().optional(),
@@ -373,10 +373,11 @@ If Miguel already declined or answered something similar, you get that back inst
       if (!link) return text("Not linked: url must be an http(s) URL.")
       if (card_id !== undefined) {
         const c = await addCardLink(env, card_id, link, who(agent))
-        return text(c ? `Linked ${linkText(link)} to card #${card_id}.` : `Card #${card_id} not found.`)
+        const merged = c?.links.find((x) => linkIdentity(x) === linkIdentity(link)) ?? link
+        return text(c ? `Linked ${linkText(merged)} to card #${card_id}.` : `Card #${card_id} not found.`)
       }
-      const ok = await addItemLink(env, feedback_item_id!, link)
-      return text(ok ? `Linked ${linkText(link)} to feedback item ${feedback_item_id}.` : `Feedback item ${feedback_item_id} not found.`)
+      const merged = await addItemLink(env, feedback_item_id!, link)
+      return text(merged ? `Linked ${linkText(merged)} to feedback item ${feedback_item_id}.` : `Feedback item ${feedback_item_id} not found.`)
     },
   )
 

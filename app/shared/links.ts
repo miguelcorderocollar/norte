@@ -20,6 +20,8 @@ export type Link = {
   title?: string
   /** Set by whoever sends the link. Norte doesn't look it up (yet). */
   state?: LinkState
+  /** An old stored row whose URL isn't a web URL. Kept so nothing is lost; shown as text, never as a link. */
+  invalid?: boolean
 }
 
 /** What agents may send: a URL, or a Link with only the url required. Old `{ label, url }` is accepted too. */
@@ -33,9 +35,13 @@ const github: Parser = (u) => {
   if (u.hostname !== "github.com" && u.hostname !== "www.github.com") return null
   const [owner, repo, section, id] = u.pathname.split("/").filter(Boolean)
   if (!owner || !repo) return null
-  if (section === "issues" && /^\d+$/.test(id ?? "")) return { provider: "github", kind: "issue", key: `${repo}#${id}` }
-  if (section === "pull" && /^\d+$/.test(id ?? "")) return { provider: "github", kind: "pr", key: `${repo}#${id}` }
+  // `.../pull/5.patch` and `.../pull/5.diff` are the same PR.
+  const num = (id ?? "").replace(/\.(patch|diff)$/, "")
+  if (section === "issues" && /^\d+$/.test(num)) return { provider: "github", kind: "issue", key: `${repo}#${num}` }
+  if (section === "pull" && /^\d+$/.test(num)) return { provider: "github", kind: "pr", key: `${repo}#${num}` }
   if (section === "commit" && /^[0-9a-f]{7,40}$/i.test(id ?? "")) return { provider: "github", kind: "commit", key: `${repo}@${id.slice(0, 7)}` }
+  // A broken id (`/issues/abc`): don't pretend it's the repo. Keep it as a plain URL.
+  if ((section === "issues" || section === "pull" || section === "commit") && id) return null
   return { provider: "github", kind: "other", key: `${owner}/${repo}` }
 }
 
@@ -90,7 +96,7 @@ export function normalizeLink(input: unknown): Link | null {
     // An explicit provider/kind only wins when the URL itself wasn't recognised.
     provider: base.provider === "url" && provider ? provider : base.provider,
     kind: base.kind === "other" && kind ? kind : base.kind,
-    key: base.key ?? str(i.key),
+    ...((base.key ?? str(i.key)) ? { key: base.key ?? str(i.key) } : {}),
     ...(title ? { title } : {}),
     ...(state ? { state } : {}),
   }
@@ -100,13 +106,63 @@ export function normalizeLinks(input: unknown): Link[] {
   return Array.isArray(input) ? input.map(normalizeLink).filter((l): l is Link => !!l) : []
 }
 
-/** Add links to a list. Same URL: the newer title and state win, nothing is duplicated. */
+/** Old stored rows. Valid ones are upgraded; ones with a bad URL are kept as plain, unlinked text instead of dropped. */
+export function readLinks(input: unknown): Link[] {
+  if (!Array.isArray(input)) return []
+  const out: Link[] = []
+  for (const raw of input) {
+    const l = normalizeLink(raw)
+    if (l) {
+      out.push(l)
+      continue
+    }
+    const url = typeof raw === "string" ? raw : raw && typeof raw === "object" && typeof (raw as { url?: unknown }).url === "string" ? (raw as { url: string }).url : null
+    if (!url?.trim()) continue
+    const o = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>
+    const title = [o.title, o.label].find((v): v is string => typeof v === "string" && !!v.trim())?.trim()
+    out.push({ provider: "url", kind: "other", url: url.trim(), invalid: true, ...(title ? { title } : {}) })
+  }
+  return out
+}
+
+const TRACKING = /^(utm_|fbclid$|gclid$|ref$|ref_src$)/i
+
+/** What counts as "the same target": provider + kind + key when the URL gave us a key, else the tidied URL. */
+export function linkIdentity(l: Link): string {
+  const u = l.invalid ? null : toUrl(l.url)
+  if (u && l.key && (l.provider === "github" || l.provider === "linear")) {
+    // GitHub keys have no owner (`norte#12`), so the owner/repo from the URL keeps two repos apart.
+    const repo = l.provider === "github" ? u.pathname.split("/").filter(Boolean).slice(0, 2).join("/").toLowerCase() : ""
+    return [l.provider, l.kind, repo, l.key.toLowerCase()].join("|")
+  }
+  if (!u) return `raw|${l.url.trim()}`
+  for (const k of [...u.searchParams.keys()]) if (TRACKING.test(k)) u.searchParams.delete(k)
+  const q = u.searchParams.toString()
+  return `url|${u.hostname.toLowerCase()}${u.pathname.replace(/\/+$/, "")}${q ? `?${q}` : ""}`
+}
+
+const GENERIC = (l: Link) => l.provider === "url" && l.kind === "other"
+
+/**
+ * Add links to a list. The same target (see linkIdentity) updates in place, so nothing shows twice,
+ * not even within one call. Fields merge: what the new link doesn't say stays as it was.
+ * The first URL seen is kept, so a link to a comment or a file doesn't replace the plain one.
+ */
 export function mergeLinks(existing: Link[], added: Link[]): Link[] {
   const out = [...existing]
+  const ids = out.map(linkIdentity)
   for (const l of added) {
-    const at = out.findIndex((x) => x.url === l.url)
-    if (at === -1) out.push(l)
-    else out[at] = { ...out[at], ...l }
+    const id = linkIdentity(l)
+    const at = ids.indexOf(id)
+    if (at === -1) {
+      out.push(l)
+      ids.push(id)
+      continue
+    }
+    const old = out[at]
+    const fresh = Object.fromEntries(Object.entries(l).filter(([, v]) => v !== undefined)) as Partial<Link>
+    const keep = GENERIC(l) && !GENERIC(old) ? { provider: old.provider, kind: old.kind } : {}
+    out[at] = { ...old, ...fresh, ...keep, url: old.url }
   }
   return out
 }
