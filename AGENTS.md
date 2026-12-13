@@ -30,7 +30,7 @@ Agents on this repo use Norte through its MCP server (`norte`) and the `norte` s
 While you use it, notice what would make the MCP or the app better for an agent.
 
 - **Small things: just do them.** A clearer tool description, a missing field, a better error, an extra filter, a sharper `check` summary. Open an issue, make the change in a PR, and mention it in the PR. No need to ask first.
-- **Bigger things: suggest them.** A new feature, a new concept, a change to how Miguel answers, anything that changes what he sees or costs money. Create a Norte card (kind `offer` or `decision`) with your recommendation, and an issue labelled `idea`. Build it once he says yes.
+- **Bigger things: suggest them.** A new feature, a new concept, a change to how Miguel answers, anything that changes what he sees or costs money. Create a Norte card (type `offer`, kind `ideas` or `direction`) with your recommendation, and an issue labelled `idea`. Build it once he says yes.
 
 Using Norte through the MCP (asking, checking, answering, feedback) is normal use. Deploying, changing secrets or writing to the production database by hand is not: those need Miguel's yes for that action (a Norte card is a fine way to ask).
 
