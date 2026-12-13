@@ -156,6 +156,8 @@ export function ThreadPage() {
 
   // What was new for me when I opened the thread stays highlighted for this visit,
   // even though we mark it seen straight away.
+  // The ref is read and written during render on purpose: it is set once, on the first load.
+  /* eslint-disable react-hooks/refs */
   const newForMe = useRef<Set<string> | null>(null)
   if (data && !newForMe.current) {
     const s = new Set<string>()
@@ -167,6 +169,7 @@ export function ThreadPage() {
   }
   const seen = actions.seen.mutate
   const hasNew = (newForMe.current?.size ?? 0) > 0
+  /* eslint-enable react-hooks/refs */
   useEffect(() => {
     if (hasNew) seen(id)
   }, [hasNew, id, seen])

@@ -7,6 +7,8 @@ import { ago } from "@/lib/time"
 import { Icon, KIND_ICON } from "./icons"
 
 export function CardRow({ card }: { card: Card }) {
+  // Reading the clock in render is fine here: it only decides whether to show a "deferred" chip.
+  // eslint-disable-next-line react-hooks/purity
   const deferred = card.deferredUntil && card.deferredUntil > Date.now()
   return (
     <Item variant="outline" render={<Link to={`/cards/${card.id}`} />} className="rounded-2xl bg-card">
