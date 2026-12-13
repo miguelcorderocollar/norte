@@ -5,6 +5,7 @@ import { useHome } from "@/lib/api"
 import { Compass, Icon } from "./icons"
 import { Kbd } from "./ui/kbd"
 import { useSearchDialog } from "./search"
+import { Feel } from "./feel"
 import { QuickFeedback } from "./quick-feedback"
 import { MoveFeedback } from "./move-feedback"
 
@@ -76,6 +77,7 @@ export function AppShell() {
       </div>
 
       <QuickFeedback aboveTabBar={!focus} />
+      <Feel />
       <MoveFeedback />
 
       {/* Phone tab bar */}

@@ -229,6 +229,10 @@ export type Settings = {
   swipeGestures: boolean
   /** The one-time swipe hint has been shown. */
   swipeHintSeen: boolean
+  /** Short sounds when something is sent, answered or snoozed. */
+  sounds: boolean
+  /** Slide the cards, or cross-fade only. "system" follows the phone. */
+  motion: "system" | "reduced" | "full"
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -248,6 +252,8 @@ export const DEFAULT_SETTINGS: Settings = {
   autoAdvanceNoticeSeen: false,
   swipeGestures: true,
   swipeHintSeen: false,
+  sounds: true,
+  motion: "system",
 }
 
 export type HomeSummary = {

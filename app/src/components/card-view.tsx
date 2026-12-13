@@ -26,6 +26,7 @@ import { useCardActions } from "@/lib/api"
 import { clearDraft, useDraft, type StoredDraft } from "@/lib/drafts"
 import { ago, snoozeQuick, toLocalInput, when } from "@/lib/time"
 import { cn } from "@/lib/utils"
+import { sent } from "@/lib/sounds"
 import { Icon, KIND_ICON, TYPE_ICON } from "./icons"
 import { PriorityMark, PriorityPicker } from "./priority"
 import { ProjectMark } from "./project-icon"
@@ -134,6 +135,7 @@ function CardForm({ card, onDone, draft }: Props & { draft?: StoredDraft }) {
     })
     setChanging(false)
     setPicked(null)
+    sent("answer")
     onDone?.("answered")
   }
 
@@ -153,6 +155,7 @@ function CardForm({ card, onDone, draft }: Props & { draft?: StoredDraft }) {
       title: "Declined",
       description: "Remembered. Agents won't ask this again.",
     })
+    sent("decline", "Declined")
     onDone?.("declined")
   }
 
@@ -164,6 +167,7 @@ function CardForm({ card, onDone, draft }: Props & { draft?: StoredDraft }) {
       title: `Snoozed until ${label}`,
       description: "Out of sight until then.",
     })
+    sent("snooze", "Snoozed")
     onDone?.("deferred")
   }
 
@@ -171,10 +175,12 @@ function CardForm({ card, onDone, draft }: Props & { draft?: StoredDraft }) {
     clearDraft(card.id)
     if (mode === "ask") {
       actions.moreInfo.mutate({ id: card.id, question: text, via, voice })
+      sent("more", "Asked")
       onDone?.("asked")
     } else if (mode === "note") {
       actions.note.mutate({ id: card.id, body: text, voice })
       setMode("reply")
+      sent("note", "Note added")
       toast.add({
         title: "Note added",
         description: "The agents see it next time they check. The card is still waiting.",
