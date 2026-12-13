@@ -30,10 +30,22 @@ async function sendLink(env: Env, email: string, url: string) {
 }
 
 /**
- * Better Auth, one instance per request (env differs per isolate only in tests, but it's cheap).
+ * Better Auth, cached per env and origin.
  * Only allow-listed people get in: GitHub by login, magic links by email.
  */
 export function getAuth(env: Env, origin: string) {
+  // Building Better Auth costs CPU on every call (plugins, adapter, option checks). The config only
+  // depends on env and origin, so keep one instance per isolate and origin.
+  let byOrigin = cache.get(env)
+  if (!byOrigin) cache.set(env, (byOrigin = new Map()))
+  let auth = byOrigin.get(origin)
+  if (!auth) byOrigin.set(origin, (auth = buildAuth(env, origin)))
+  return auth
+}
+
+const cache = new WeakMap<Env, Map<string, ReturnType<typeof buildAuth>>>()
+
+function buildAuth(env: Env, origin: string) {
   const allowedGithub = list(env.ALLOWED_GITHUB)
   const allowedEmails = list(env.ALLOWED_EMAILS)
   return betterAuth({
