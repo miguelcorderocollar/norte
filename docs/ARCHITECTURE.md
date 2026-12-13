@@ -55,7 +55,7 @@ Agents put **cards** into an always-on **store** over MCP. Miguel answers them o
 | `ask` | Put a card in front of Miguel: question, offer or approval. Refuses near-duplicates, things he declined, and anything over the project's budget. |
 | `check` | Answers to act on, declined/defaulted outcomes, cards where Miguel wants more context, new feedback. |
 | `ack` | "I acted on this answer", with one line on what was done. |
-| `add_context` | Answer Miguel's "Ask for more" on a card. The card goes back to him. |
+| `add_context` | Answer Miguel's "Ask for more" on a card. Can also replace `details`, `recommended` (the agent's pick) and `choices`; a changed pick is noted in the card's history. The card goes back to him. |
 | `get_card`, `list_cards` | Read one card with its history; list cards by project, status or text. |
 | `decisions` | What Miguel already answered or declined in a project. Read before asking. |
 | `update_card` | Add context, links, details or a note; change the default. |
@@ -63,7 +63,7 @@ Agents put **cards** into an always-on **store** over MCP. Miguel answers them o
 | `withdraw` | Take back a card that's no longer needed. |
 | `projects`, `set_project` | List projects; create one or set its name, description and repo. Projects are also created by `ask`. |
 | `feedback_threads`, `feedback_read` | List threads; read one. New items are marked, and reading marks them seen. |
-| `feedback_reply`, `feedback_status`, `feedback_add` | Comment on an item, set its status, or add an item or thread. |
+| `feedback_reply`, `feedback_status` | Comment on an item or set its status. Agents don't add items or threads: threads are Miguel's space (he adds items in the app); agents use `ask`. |
 
 Every reply ends with a 📬 line when something is waiting for agents in that project. That's the "piggyback" from [OPTIONS §2](OPTIONS.md#2-how-answers-reach-the-agent).
 
