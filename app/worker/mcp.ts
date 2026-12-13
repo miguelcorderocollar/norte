@@ -1,4 +1,5 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
+import { actorWarning } from "./choices"
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js"
 import { CfWorkerJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/cfworker"
 import { z } from "zod"
@@ -159,6 +160,7 @@ export function buildServer(env: Env, machine: string, ctx: ExecutionContext) {
       title: "Ask Miguel something",
       description: `Put a card in front of Miguel: a question, an offer of work, an approval, or a task (a to-do for Miguel). Returns immediately; never wait for the answer. He answers from his phone later, and any agent working on this project picks the answer up via \`check\`.
 Write it so it can be answered in seconds without opening links: one-sentence ask, ≤2 lines of why, 2–4 choices with your pick, and a default you'll apply if nobody answers.
+Key rules (full guide: skills/norte/writing-cards.md): every choice names who acts ("Miguel merges" / "Agent merges"), never "I" or "you", because he reads choices out of context. Put long context in an issue and link it in \`links\`; keep enough in \`details\` to decide on the phone. No jargon. Use blocking only when work is stopped.
 Kinds: ${KINDS.map((k) => `${k.id} (${k.hint})`).join("; ")}.
 If Miguel already declined or answered something similar, you get that back instead of a new card. Set force=true only if it's genuinely different.`,
       inputSchema: {
@@ -241,7 +243,7 @@ If Miguel already declined or answered something similar, you get that back inst
           msg = `Not created: project already has ${r.waiting} cards waiting (budget ${r.budget}). Decide this yourself using your default, and note the decision where the work lives. Use blocking=true only if work truly cannot continue.`
           break
       }
-      return text(msg + (await footer(env, a.project)))
+      return text(msg + (r.outcome === "created" ? actorWarning(choices) : "") + (await footer(env, a.project)))
     },
   )
 
