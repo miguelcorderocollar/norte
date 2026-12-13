@@ -51,7 +51,8 @@ const INSTRUCTIONS = `Norte is where things that need Miguel wait for him. He an
 - If Miguel asks for more context on a card, \`check\` shows his question. Answer it with \`add_context\`; the card goes back to him.
 - Call \`check\` at coordination points: at the start of a session, before planning the next chunk, before spawning agents, every so often in long work, and whenever Miguel says "check the answers".
 - After acting on an answer, call \`ack\` with one line on what you did.
-- Feedback threads hold Miguel's longer feedback. Read them with \`feedback_read\`, mark what you've seen, reply, and set statuses as you address items.
+- Feedback threads hold Miguel's longer feedback. Read them with \`feedback_read\`, mark what you've seen, reply, and set statuses as you address items. Threads are Miguel's space: agents don't add items there; to ask him something, use \`ask\`.
+- In choices, name who acts ("Miguel merges" / "Agent merges"), never "I" or "you": he reads them out of context.
 - Don't put secrets or large code in cards. Summarise and link.`
 
 /** Status words for agents: STATUS_LABEL is written for Miguel ("Waiting on you"). */
