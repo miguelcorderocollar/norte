@@ -59,6 +59,26 @@ Open that URL on the Android phone in Chrome, then **Add to Home screen**, then 
 
 The `cf` CLI and `cloudflare.config.ts` are new (late 2026) and replace `wrangler.jsonc`. If a step above has drifted, `npx cf --help` is the source of truth.
 
+## Connecting Claude.ai, ChatGPT and other remote MCP clients (OAuth, #85)
+
+Bearer keys (Settings → Agents) still work for CLI agents. Web apps that can't send a header sign in with OAuth instead.
+
+**Connect:** in the app, add a custom connector with `https://<your-worker>/mcp` (no key). The app discovers the rest, registers itself, and opens Norte's sign-in (the same GitHub or magic-link sign-in, so `ALLOWED_GITHUB` and `ALLOWED_EMAILS` still decide who gets in). Then a consent screen asks which of three scopes to grant:
+
+| Scope | Tools |
+|---|---|
+| `read` | `check`, `get_card`, `list_cards`, `search`, `decisions`, `projects` |
+| `write` | `ask`, `ack`, `link`, `update_card`, `add_context`, `withdraw`, `set_project` |
+| `feedback` | `feedback_threads`, `feedback_read`, `feedback_reply`, `feedback_status` |
+
+A tool without its scope answers with an error that names the scope. The map is `TOOL_SCOPE` in `app/shared/model.ts`; a new tool can't register without an entry.
+
+**Disconnect:** Settings → Connected apps → Revoke. It deletes the app's consent and tokens, and `/mcp` checks the consent on every call, so the app stops at once, not when its access token (1 hour) expires. Last used is written at most once a minute.
+
+**How it works:** Better Auth's `mcp` plugin (`@better-auth/mcp`, on `@better-auth/oauth-provider` and the `jwt` plugin) in `worker/auth.ts`. OAuth 2.1 with PKCE (S256 only) and open dynamic client registration; tokens are ES256 JWTs bound to `<origin>/mcp`, refresh tokens last 90 days and the app always gets `offline_access` so it doesn't sign in hourly. Discovery: `/.well-known/oauth-protected-resource/mcp` and `/.well-known/oauth-authorization-server/api/auth` (both reach the Worker first: `runWorkerFirst` in `cloudflare.config.ts`). The signing keys live in D1 (`jwks`), encrypted with `BETTER_AUTH_SECRET`, so there's no new secret. Tables are in `migrations/0019_mcp_oauth.sql`. Registration is open because that's how these apps connect; a registered app can do nothing until the signed-in person approves it, and the scheduler deletes clients nobody approved after a day.
+
+**Check it locally:** with `DEV_MODE=false` and `ALLOWED_EMAILS=tester@example.com` in `.dev.vars`, run `npm run dev -- --port 5199 > dev.log 2>&1 &`, then `node scripts/mcp-oauth-check.mjs http://localhost:5199 dev.log tester@example.com`. It walks discovery, registration, sign-in, PKCE authorize, consent, token, a tool call, refresh, revoke and a bearer key (21 checks).
+
 ## Backups and the search index
 
 Search uses an FTS5 virtual table (`search_index`, migration `0006_search.sql`). D1 can't export a database that has virtual tables (https://developers.cloudflare.com/d1/best-practices/import-export-data/). To export: drop the index and its triggers first, export, then recreate them by re-running the SQL in `0006_search.sql` (it also refills the index from the data). The index holds nothing that isn't in the other tables. Migrations that rebuild a table with search triggers on it must recreate those triggers.

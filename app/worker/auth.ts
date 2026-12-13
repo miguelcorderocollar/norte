@@ -1,6 +1,8 @@
-import { betterAuth } from "better-auth"
-import { APIError } from "better-auth/api"
-import { magicLink } from "better-auth/plugins"
+import { betterAuth, type BetterAuthPlugin } from "better-auth"
+import { APIError, createAuthMiddleware } from "better-auth/api"
+import { jwt, magicLink } from "better-auth/plugins"
+import { mcp } from "@better-auth/mcp"
+import { MCP_SCOPE_IDS } from "@shared/model"
 import type { Env } from "./env"
 
 const list = (v?: string) =>
@@ -28,6 +30,33 @@ async function sendLink(env: Env, email: string, url: string) {
   })
   if (!res.ok) throw new APIError("INTERNAL_SERVER_ERROR", { message: `Couldn't send the email (${res.status}).` })
 }
+
+/** The MCP server's address: the protected resource that OAuth tokens are bound to. */
+export const mcpResource = (env: Env, origin: string) => `${new URL(env.BETTER_AUTH_URL || origin).origin}/mcp`
+
+/** How long an access token lives. A revoked connection stops working at once anyway: every call checks it. */
+const ACCESS_TOKEN_SECONDS = 60 * 60
+const REFRESH_TOKEN_SECONDS = 60 * 60 * 24 * 90
+
+/**
+ * Refresh tokens are only issued when the app asks for `offline_access`, and Claude.ai and ChatGPT
+ * don't always. Without one the app would have to sign in again every hour, so every request gets it.
+ */
+const staysConnected = {
+  id: "norte-stays-connected",
+  hooks: {
+    before: [
+      {
+        matcher: (ctx: { path?: string }) => ctx.path === "/oauth2/authorize",
+        handler: createAuthMiddleware(async (ctx) => {
+          const scope = typeof ctx.query?.scope === "string" ? ctx.query.scope : ""
+          if (!scope || scope.split(/\s+/).includes("offline_access")) return
+          return { context: { query: { ...ctx.query, scope: `${scope} offline_access` } } }
+        }),
+      },
+    ],
+  },
+} satisfies BetterAuthPlugin
 
 /**
  * Better Auth, one instance per request (env differs per isolate only in tests, but it's cheap).
@@ -65,6 +94,26 @@ export function getAuth(env: Env, origin: string) {
           }
         : undefined,
     plugins: [
+      // MCP sign-in (#85): Norte is an OAuth 2.1 server for its own /mcp, so Claude.ai, ChatGPT and other
+      // remote MCP clients can connect. Sign-in during the flow is the sign-in above, so the allow-list applies.
+      jwt({ jwks: { keyPairConfig: { alg: "ES256" } } }),
+      mcp({
+        resource: mcpResource(env, origin),
+        resources: [{ identifier: mcpResource(env, origin), signingAlgorithm: "ES256" }],
+        loginPage: "/",
+        consentPage: "/oauth/consent",
+        scopes: [...MCP_SCOPE_IDS, "offline_access"],
+        clientRegistrationDefaultScopes: [...MCP_SCOPE_IDS],
+        clientRegistrationAllowedScopes: [...MCP_SCOPE_IDS, "offline_access"],
+        grantTypes: ["authorization_code", "refresh_token"],
+        // Claude.ai and ChatGPT register themselves. A registration alone gives no access: only
+        // an allow-listed person can approve it on the consent screen.
+        allowDynamicClientRegistration: true,
+        allowUnauthenticatedClientRegistration: true,
+        accessTokenExpiresIn: ACCESS_TOKEN_SECONDS,
+        refreshTokenExpiresIn: REFRESH_TOKEN_SECONDS,
+      }),
+      staysConnected,
       magicLink({
         expiresIn: 600,
         sendMagicLink: async ({ email, url }) => {

@@ -9,7 +9,7 @@ export default defineConfig({
     entrypoint: "./worker/index.ts",
     assets: {
       notFoundHandling: "single-page-application",
-      runWorkerFirst: ["/api/*", "/mcp", "/mcp/*"],
+      runWorkerFirst: ["/api/*", "/mcp", "/mcp/*", "/.well-known/*"],
     },
     // Every 15 minutes: apply defaults to expired cards and send digests that are due.
     triggers: [triggers.scheduled({ schedule: "*/15 * * * *" })],

@@ -19,11 +19,13 @@ import {
   MARK_OPEN,
   SEARCH_TYPES,
   STATUS_LABEL,
+  TOOL_SCOPE,
   TASK_CANT,
   TASK_DONE,
   type SearchHit,
   type CardStatus,
   type Card,
+  type McpScope,
   type ProjectStage,
 } from "@shared/model"
 import {
@@ -152,11 +154,29 @@ const INBOX_NOTE = " (Inbox: not filed to a project yet)"
 
 const text = (t: string) => ({ content: [{ type: "text" as const, text: t }] })
 
-export function buildServer(env: Env, machine: string, ctx: ExecutionContext) {
+/** Who is calling: a machine with a bearer key (every scope) or an app signed in with OAuth (the scopes Miguel approved). */
+export type McpClient = { name: string; scopes: ReadonlySet<string> }
+
+/** What an app gets back for a tool it has no scope for. Names the scope so the person knows what to grant. */
+export const missingScopeText = (tool: string, scope: McpScope) =>
+  `This connection can't use ${tool}: it needs the "${scope}" scope, and Miguel didn't grant it. Disconnect Norte in your app and connect it again, and tick "${scope}" when asked. Nothing was changed.`
+
+export function buildServer(env: Env, client: McpClient, ctx: ExecutionContext) {
+  const machine = client.name
   const server = new McpServer(
     { name: "norte", version: "0.1.0" },
     { instructions: INSTRUCTIONS, jsonSchemaValidator: new CfWorkerJsonSchemaValidator() },
   )
+  // Every tool declares its scope in TOOL_SCOPE. One without an entry refuses to register, and a tool
+  // the connection has no scope for answers with an error that names the scope, before any handler runs.
+  const register = server.registerTool.bind(server) as (name: string, config: unknown, cb: (...args: unknown[]) => unknown) => unknown
+  server.registerTool = ((name: string, config: unknown, cb: (...args: unknown[]) => unknown) => {
+    const scope = TOOL_SCOPE[name]
+    if (!scope) throw new Error(`MCP tool "${name}" has no scope in TOOL_SCOPE (shared/model.ts)`)
+    return register(name, config, (...args: unknown[]) =>
+      client.scopes.has(scope) ? cb(...args) : { isError: true, content: [{ type: "text", text: missingScopeText(name, scope) }] },
+    )
+  }) as typeof server.registerTool
   const who = (agent?: string) => [agent, machine].filter(Boolean).join(" @ ")
 
   const askedBy = z
@@ -649,8 +669,8 @@ If Miguel already declined or answered something similar, you get that back inst
   return server
 }
 
-export async function handleMcp(request: Request, env: Env, machine: string, ctx: ExecutionContext) {
-  const server = buildServer(env, machine, ctx)
+export async function handleMcp(request: Request, env: Env, client: McpClient, ctx: ExecutionContext) {
+  const server = buildServer(env, client, ctx)
   const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })
   await server.connect(transport)
   return transport.handleRequest(request)

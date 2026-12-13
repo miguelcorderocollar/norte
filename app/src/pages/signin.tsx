@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Field, FieldGroup, FieldLabel, FieldSeparator } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
-import { authClient } from "@/lib/auth"
+import { afterSignIn, authClient, oauthQuery } from "@/lib/auth"
 
 /** Shown when the API says nobody is signed in. Only allow-listed people get past it. */
 export function SignInPage() {
@@ -15,13 +15,14 @@ export function SignInPage() {
     queryKey: ["signin-options"],
     queryFn: () => fetch("/api/signin-options").then((r) => r.json() as Promise<{ github: boolean; email: boolean }>),
   })
+  const connecting = oauthQuery() !== null
   const [email, setEmail] = useState("")
   const [state, setState] = useState<"idle" | "github" | "sending" | "sent">("idle")
   const [error, setError] = useState<string | null>(() => new URLSearchParams(location.search).get("error"))
 
   const github = async () => {
     setState("github")
-    const { error } = await authClient.signIn.social({ provider: "github", callbackURL: "/", errorCallbackURL: "/" })
+    const { error } = await authClient.signIn.social({ provider: "github", callbackURL: afterSignIn(), errorCallbackURL: "/" })
     if (error) {
       setError(error.message ?? "GitHub sign-in failed.")
       setState("idle")
@@ -32,7 +33,7 @@ export function SignInPage() {
     e.preventDefault()
     setState("sending")
     setError(null)
-    const { error } = await authClient.signIn.magicLink({ email: email.trim(), callbackURL: "/", errorCallbackURL: "/" })
+    const { error } = await authClient.signIn.magicLink({ email: email.trim(), callbackURL: afterSignIn(), errorCallbackURL: "/" })
     if (error) {
       setError(error.message ?? "Couldn't send the link.")
       setState("idle")
@@ -45,7 +46,7 @@ export function SignInPage() {
         <div className="flex flex-col items-center gap-3 text-center">
           <Compass className="size-14" />
           <h1 className="text-3xl font-semibold tracking-tight">Norte</h1>
-          <p className="text-muted-foreground">Where your agents' questions wait for you.</p>
+          <p className="text-muted-foreground">{connecting ? "Sign in to connect an app to Norte." : "Where your agents' questions wait for you."}</p>
         </div>
 
         {error && (

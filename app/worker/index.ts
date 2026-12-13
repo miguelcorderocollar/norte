@@ -1,6 +1,8 @@
 import { Hono, type Context, type Next } from "hono"
-import { getAuth } from "./auth"
-import { PRIORITY_IDS, SEARCH_TYPES, normalizeKind, type Answer, type Priority, type FeedbackStatus, type SearchType, type Settings } from "@shared/model"
+import { requireMcpAuth } from "@better-auth/mcp"
+import { getAuth, mcpResource } from "./auth"
+import { listConnections, revokeConnection, sweepUnusedClients, verifyConnection } from "./connections"
+import { MCP_SCOPE_IDS, PRIORITY_IDS, SEARCH_TYPES, normalizeKind, type Answer, type Priority, type FeedbackStatus, type SearchType, type Settings } from "@shared/model"
 import {
   addMyNote,
   removeMyNote,
@@ -33,7 +35,7 @@ import {
   setItemTitle,
   updateThread,
 } from "./feedback"
-import { handleMcp } from "./mcp"
+import { handleMcp, type McpClient } from "./mcp"
 import { getStats } from "./stats"
 import { ensureMigrated } from "./migrate"
 import {
@@ -82,18 +84,43 @@ app.get("/api/signin-options", (c) => c.json({ github: !!(c.env.GITHUB_CLIENT_ID
 // Sign-in routes. Mounted before the guarded API.
 app.on(["GET", "POST"], "/api/auth/*", (c) => getAuth(c.env, new URL(c.req.url).origin).handler(c.req.raw))
 
-// ---------- MCP (agents, bearer token) ----------
+// ---------- MCP (agents) ----------
+// Two ways in: a bearer key (CLI agents, every scope) or OAuth (Claude.ai, ChatGPT and other remote clients,
+// the scopes Miguel approved). OAuth discovery lives under /.well-known and /api/auth/oauth2.
+
+// Protected-resource and authorization-server metadata (RFC 9728 and 8414) for MCP clients.
+app.on(["GET", "HEAD", "OPTIONS"], "/.well-known/*", (c) => getAuth(c.env, new URL(c.req.url).origin).handler(c.req.raw))
+
+const ALL_SCOPES: McpClient["scopes"] = new Set(MCP_SCOPE_IDS)
 
 app.all("/mcp", async (c) => {
-  const auth = c.req.header("Authorization") ?? ""
-  const token = auth.replace(/^Bearer\s+/i, "")
+  const header = c.req.header("Authorization") ?? ""
+  const token = header.replace(/^Bearer\s+/i, "")
   const machine = token ? await verifyToken(c.env, token) : null
-  if (!machine) {
-    return c.json({ jsonrpc: "2.0", error: { code: -32001, message: "Missing or invalid Norte token" }, id: null }, 401, {
-      "WWW-Authenticate": 'Bearer realm="norte"',
-    })
-  }
-  return handleMcp(c.req.raw, c.env, machine, c.executionCtx as ExecutionContext)
+  if (machine) return handleMcp(c.req.raw, c.env, { name: machine, scopes: ALL_SCOPES }, c.executionCtx as ExecutionContext)
+
+  // Not one of our keys: it's an OAuth access token, or nothing. With nothing, the client gets the
+  // 401 and `WWW-Authenticate` that starts its sign-in.
+  const origin = new URL(c.req.url).origin
+  const guard = requireMcpAuth(
+    getAuth(c.env, origin),
+    async (req, claims) => {
+      const clientId = typeof claims.azp === "string" ? claims.azp : ""
+      const userId = typeof claims.sub === "string" ? claims.sub : ""
+      const name = clientId && userId ? await verifyConnection(c.env, clientId, userId) : null
+      if (!name) {
+        // Revoked in Settings, or the person is gone. The token itself may still be valid for a while.
+        return Response.json({ jsonrpc: "2.0", error: { code: -32001, message: "This connection was revoked. Connect Norte again." }, id: null }, {
+          status: 401,
+          headers: { "WWW-Authenticate": `Bearer error="invalid_token", error_description="revoked", resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp"` },
+        })
+      }
+      const scopes = new Set(String(claims.scope ?? "").split(/\s+/).filter(Boolean))
+      return handleMcp(req, c.env, { name, scopes }, c.executionCtx as ExecutionContext)
+    },
+    { resource: mcpResource(c.env, origin), challengeScopes: MCP_SCOPE_IDS },
+  )
+  return guard(c.req.raw)
 })
 
 // ---------- API (the web app) ----------
@@ -309,6 +336,10 @@ api.delete("/tokens/:id", async (c) => {
   return c.json({ ok: true })
 })
 
+// Apps connected with OAuth (#85): list and revoke.
+api.get("/connections", async (c) => c.json(await listConnections(c.env)))
+api.delete("/connections/:cid", async (c) => c.json({ ok: await revokeConnection(c.env, c.req.param("cid")) }))
+
 api.post("/push/subscribe", async (c) => {
   const { endpoint, device } = await c.req.json<{ endpoint: string; device?: string }>()
   await saveSubscription(c.env, endpoint, device)
@@ -348,6 +379,6 @@ app.notFound((c) => c.json({ error: "Not found" }, 404))
 export default {
   fetch: app.fetch,
   async scheduled(_event, env, ctx) {
-    ctx.waitUntil(ensureMigrated(env).then(() => runScheduler(env)).then(() => undefined))
+    ctx.waitUntil(ensureMigrated(env).then(() => runScheduler(env)).then(() => sweepUnusedClients(env)).then(() => undefined))
   },
 } satisfies ExportedHandler<Env>

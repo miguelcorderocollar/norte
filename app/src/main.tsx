@@ -13,6 +13,7 @@ import { registerServiceWorker } from "@/lib/push"
 import { CardPage } from "@/pages/card"
 import { FocusPage } from "@/pages/focus"
 import { HomePage } from "@/pages/home"
+import { OAuthConsentPage } from "@/pages/oauth-consent"
 import { SignInPage } from "@/pages/signin"
 import {
   BrowseRoute,
@@ -56,6 +57,7 @@ createRoot(document.getElementById("root")!).render(
               <Gate>
                 <SearchProvider>
                   <Routes>
+                    <Route path="oauth/consent" element={<OAuthConsentPage />} />
                     <Route element={<AppShell />}>
                       <Route index element={<HomePage />} />
                       <Route path="focus" element={<FocusPage />} />
