@@ -5,6 +5,7 @@ import { FEEDBACK_STATUS_LABEL, MARK_CLOSE, MARK_OPEN, STATUS_LABEL, type CardSt
 import { Icon } from "@/components/icons"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { Kbd } from "@/components/ui/kbd"
+import { track } from "@/lib/analytics"
 import { MIN_SEARCH_CHARS, useSearch } from "@/lib/api"
 import { useDebounced } from "@/lib/use-debounced"
 import { ago } from "@/lib/time"
@@ -138,6 +139,7 @@ function SearchDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (op
   const choose = useCallback(
     (h: SearchHit) => {
       const term = text.trim()
+      track("search", { hitKind: h.kind, results: hits.length, chars: term.length })
       if (term) {
         const next = [term, ...recent.filter((r) => r.toLowerCase() !== term.toLowerCase())].slice(0, 8)
         saveRecent(next)
@@ -145,7 +147,7 @@ function SearchDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (op
       setOpen(false)
       navigate(hitPath(h))
     },
-    [text, recent, navigate, onOpenChange], // eslint-disable-line react-hooks/exhaustive-deps
+    [text, recent, hits.length, navigate, onOpenChange], // eslint-disable-line react-hooks/exhaustive-deps
   )
 
   let index = -1

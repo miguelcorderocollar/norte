@@ -11,6 +11,7 @@ import { Compass, Icon } from "@/components/icons"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
+import { track } from "@/lib/analytics"
 import { useAutoAdvance } from "@/lib/advance"
 import { useCardActions, useCards, useSaveSettings, useSettings } from "@/lib/api"
 import { useFailedIds } from "@/lib/drafts"
@@ -91,6 +92,7 @@ export function FocusPage() {
   }
 
   const swipeSkip = () => {
+    track("swipe", { direction: "left" })
     skip()
     const hint = swipeHint()
     if (hint) toast.add({ title: "Skipped. It stays waiting.", description: hint, timeout: 10_000 })
@@ -101,7 +103,8 @@ export function FocusPage() {
     const id = card.id
     const previous = card.deferredUntil && card.deferredUntil > Date.now() ? card.deferredUntil : null
     const tomorrow = snoozeQuick()[0]
-    actions.defer.mutate({ id, until: tomorrow.until })
+    track("swipe", { direction: "right" })
+    actions.defer.mutate({ id, until: tomorrow.until, from: "swipe" })
     const hint = swipeHint()
     const t = toast.add({
       title: "Snoozed until tomorrow",

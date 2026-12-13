@@ -59,6 +59,17 @@ Open that URL on the Android phone in Chrome, then **Add to Home screen**, then 
 
 The `cf` CLI and `cloudflare.config.ts` are new (late 2026) and replace `wrangler.jsonc`. If a step above has drifted, `npx cf --help` is the source of truth.
 
+## Usage analytics (PostHog)
+
+Norte can count which features get used, with PostHog (EU cloud, `eu.i.posthog.com`). It is **off until a key is set**: with no key the build never loads PostHog and sends nothing.
+
+- **The key:** the PostHog project's API key (starts `phc_`; it's public by design, not a secret). It is a build-time variable, so set it where the production build runs: `cd app && VITE_POSTHOG_KEY=phc_... npm run deploy`, or put the line `VITE_POSTHOG_KEY=phc_...` in `app/.env.production.local` (git-ignored). Optional: `VITE_POSTHOG_HOST` to change the host.
+- **Locally** it stays off unless you put the same variable in `app/.env.local`.
+- **Dashboards:** https://eu.posthog.com, project "Norte" (Miguel creates it). Events are `page_view`, `card_answer`, `card_more_info`, `card_snooze` (with `from`: card, swipe or list), `card_decline`, `card_note`, `card_priority`, `swipe`, `quick_note`, `feedback_added`, `search`, `call_start`, `call_end`, `call_action` and `settings_changed`.
+- **Privacy:** properties are ids, kinds and counts only. No card or note text, emails or names. Anonymous (no person profiles, no identify), autocapture and session recording are off.
+- **Off switch:** Settings → Usage analytics. It is stored on the device (localStorage `norte.analytics`), and when off nothing loads or is sent.
+- **Code:** everything goes through `track(event, props)` in `app/src/lib/analytics.ts`. `posthog-js` is a dynamic import, so the main chunk doesn't carry it.
+
 ## Backups and the search index
 
 Search uses an FTS5 virtual table (`search_index`, migration `0006_search.sql`). D1 can't export a database that has virtual tables (https://developers.cloudflare.com/d1/best-practices/import-export-data/). To export: drop the index and its triggers first, export, then recreate them by re-running the SQL in `0006_search.sql` (it also refills the index from the data). The index holds nothing that isn't in the other tables. Migrations that rebuild a table with search triggers on it must recreate those triggers.

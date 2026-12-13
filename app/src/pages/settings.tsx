@@ -20,6 +20,7 @@ import { toast } from "@/components/ui/toast"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { api, useMe, useSaveSettings, useSettings, useVoiceUsage } from "@/lib/api"
 import { VOICES } from "@shared/voice"
+import { analyticsConfigured, analyticsOn, setAnalyticsOn } from "@/lib/analytics"
 import { authClient } from "@/lib/auth"
 import { currentSubscription, disablePush, enablePush, pushSupported } from "@/lib/push"
 import { ago } from "@/lib/time"
@@ -50,6 +51,7 @@ export function SettingsPage() {
       <StatsRow />
       <AgentsCard />
       <AppearanceCard />
+      <UsageCard />
       <AccountCard />
     </div>
   )
@@ -498,6 +500,41 @@ function AppearanceCard() {
           <ToggleGroupItem value="light">Light</ToggleGroupItem>
           <ToggleGroupItem value="dark">Dark</ToggleGroupItem>
         </ToggleGroup>
+      </CardContent>
+    </Card>
+  )
+}
+
+/** Product analytics. The choice lives on this device, so it applies the moment you flip it. */
+function UsageCard() {
+  const [on, setOn] = useState(() => !analyticsConfigured() || analyticsOn())
+  const configured = analyticsConfigured()
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Usage analytics</CardTitle>
+        <CardDescription>
+          {configured
+            ? "Counts which features get used, to help build Norte. Only ids and kinds are sent: never card text, notes, names or emails."
+            : "Not set up in this build, so nothing is sent."}
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <Field orientation="horizontal">
+          <FieldContent>
+            <FieldLabel htmlFor="analytics">Share usage</FieldLabel>
+            <FieldDescription>Off stops everything at once. Saved on this device.</FieldDescription>
+          </FieldContent>
+          <Switch
+            id="analytics"
+            checked={configured && on}
+            disabled={!configured}
+            onCheckedChange={(v) => {
+              setOn(v)
+              setAnalyticsOn(v)
+            }}
+          />
+        </Field>
       </CardContent>
     </Card>
   )

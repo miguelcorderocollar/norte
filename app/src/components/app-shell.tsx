@@ -5,6 +5,7 @@ import { useHome } from "@/lib/api"
 import { Compass, Icon } from "./icons"
 import { Kbd } from "./ui/kbd"
 import { useSearchDialog } from "./search"
+import { usePageViews } from "@/lib/use-page-views"
 import { QuickFeedback } from "./quick-feedback"
 import { MoveFeedback } from "./move-feedback"
 
@@ -22,6 +23,7 @@ export function AppShell() {
   const feedbackDot = (home.data?.feedbackUnseenByMe ?? 0) > 0
   const focus = pathname.startsWith("/focus") || pathname.startsWith("/call")
   const search = useSearchDialog()
+  usePageViews()
 
   return (
     <div className="flex min-h-svh bg-background">
