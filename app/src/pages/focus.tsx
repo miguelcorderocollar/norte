@@ -14,7 +14,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { useAutoAdvance } from "@/lib/advance"
 import { useCardActions, useCards, useSaveSettings, useSettings } from "@/lib/api"
 import { useFailedIds } from "@/lib/drafts"
-import { ghostOut } from "@/lib/sounds"
+import { ghostOut, playSound } from "@/lib/sounds"
 import { Arrive } from "@/components/feel"
 
 /** One card at a time, from whichever door was chosen. Leave whenever; nothing is tracked. */
@@ -105,6 +105,7 @@ export function FocusPage() {
     const previous = card.deferredUntil && card.deferredUntil > Date.now() ? card.deferredUntil : null
     const tomorrow = snoozeQuick()[0]
     actions.defer.mutate({ id, until: tomorrow.until })
+    playSound("snooze")
     const hint = swipeHint()
     const t = toast.add({
       title: "Snoozed until tomorrow",

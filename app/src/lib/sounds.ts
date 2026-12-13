@@ -32,7 +32,7 @@ const TOOL_SOUND: Record<string, SoundKind> = {
 }
 export const soundForTool = (tool: string): SoundKind | undefined => TOOL_SOUND[tool]
 
-// ---- Preferences, set from Settings by <Feedback /> so plain code can read them. ----
+// ---- Preferences, set from Settings by <Feel /> so plain code can read them. ----
 let soundsOn = true
 let motionPref: Settings["motion"] = "system"
 export function configureFeel(s: Pick<Settings, "sounds" | "motion">) {
