@@ -62,11 +62,12 @@ const refresh = (qc: QueryClient) => ["threads", "thread", "home"].forEach((k) =
  * turned into text, filed, and routed to a project. The toast then says where it went, with a Move button.
  * Nothing is lost: a failure keeps the words or the recording and offers Retry.
  */
-function quickSend(qc: QueryClient, input: { text: string } | { voice: VoiceNote }) {
+function quickSend(qc: QueryClient, input: { text: string } | { voice: VoiceNote }, clientId: string = crypto.randomUUID()) {
   const id = toast.add({ title: "Filing…", description: "voice" in input ? "Turning your note into text" : input.text.slice(0, 80), type: "loading", timeout: 0 })
-  const retry = (what: { text: string } | { voice: VoiceNote }) => {
+  // The same id on a Retry: if the first try did reach the server, it's filed once, not twice.
+  const retry = (what: { text: string } | { voice: VoiceNote }, sameId = false) => {
     toast.close(id)
-    quickSend(qc, what)
+    quickSend(qc, what, sameId ? clientId : undefined)
   }
   void (async () => {
     let body: string
@@ -86,7 +87,7 @@ function quickSend(qc: QueryClient, input: { text: string } | { voice: VoiceNote
     showFiling(qc, body)
     let itemId: number
     try {
-      ;({ itemId } = await api<{ itemId: number; threadId: number }>("/feedback/quick", { method: "POST", json: { body } }))
+      ;({ itemId } = await api<{ itemId: number; threadId: number }>("/feedback/quick", { method: "POST", json: { body, clientId } }))
     } catch (e) {
       refresh(qc)
       toast.update(id, {
@@ -94,7 +95,7 @@ function quickSend(qc: QueryClient, input: { text: string } | { voice: VoiceNote
         description: (e as Error).message,
         type: "error",
         timeout: 0,
-        actionProps: { children: "Retry", onClick: () => retry({ text: body }) },
+        actionProps: { children: "Retry", onClick: () => retry({ text: body }, true) },
       })
       return
     }

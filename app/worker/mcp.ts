@@ -138,6 +138,9 @@ const linkInput = z
   ])
   .refine((v) => normalizeLink(v) !== null, "Links must be http(s) URLs")
 
+/** Quick notes land in the Inbox until they are filed to a project. Agents see them, marked, since the feedback is for them. */
+const INBOX_NOTE = " (Inbox: not filed to a project yet)"
+
 const text = (t: string) => ({ content: [{ type: "text" as const, text: t }] })
 
 export function buildServer(env: Env, machine: string, ctx: ExecutionContext) {
@@ -270,7 +273,7 @@ If Miguel already declined or answered something similar, you get that back inst
           `## Miguel needs more context (${r.needsInfo.length})\n\nAnswer his question with \`add_context\` if the card is about your work. The card goes back to him.\n\n${r.needsInfo.map((c) => cardText(c)).join("\n\n")}`,
         )
       if (fb.length)
-        parts.push(`## New feedback\n\n${fb.map((t) => `Thread #${t.id} "${t.title}": ${t.unseenByAgent} new item(s)/comment(s). Read with feedback_read.`).join("\n")}`)
+        parts.push(`## New feedback\n\n${fb.map((t) => `Thread #${t.id} "${t.title}"${t.isInbox ? INBOX_NOTE : ""}: ${t.unseenByAgent} new item(s)/comment(s). Read with feedback_read.`).join("\n")}`)
       if (!parts.length) parts.push("Nothing new from Miguel.")
       parts.push(
         `Still waiting on Miguel: ${r.waiting} card(s).${r.answered.length ? "\nAfter acting on an answer, call `ack` with one line on what you did. If an answer isn't for your work (different branch/thread), leave it for the right agent." : ""}`,
@@ -543,7 +546,7 @@ If Miguel already declined or answered something similar, you get that back inst
       const ts = await listThreads(env, { projectId: project ? slugify(project) : undefined, status: include_closed ? undefined : "open" })
       return text(
         ts.length
-          ? ts.map((t) => `#${t.id} "${t.title}"${t.projectId ? ` [${t.projectId}]` : ""} — ${t.itemCount} items, ${t.unseenByAgent} unseen by agents${t.status === "closed" ? " (closed)" : ""}`).join("\n")
+          ? ts.map((t) => `#${t.id} "${t.title}"${t.isInbox ? INBOX_NOTE : ""}${t.projectId ? ` [${t.projectId}]` : ""} — ${t.itemCount} items, ${t.unseenByAgent} unseen by agents${t.status === "closed" ? " (closed)" : ""}`).join("\n")
           : "No feedback threads.",
       )
     },
