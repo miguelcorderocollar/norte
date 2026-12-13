@@ -1,3 +1,4 @@
+import { Markdown } from "@/components/markdown"
 import { useState } from "react"
 import { Link } from "react-router"
 import {
@@ -192,7 +193,7 @@ function CardForm({ card, onDone, draft }: Props & { draft?: StoredDraft }) {
         <CardMeta card={card} />
         {(card.status === "waiting" || card.status === "needs_info") && <PriorityPicker card={card} />}
         <h2 className="text-xl leading-snug font-semibold tracking-tight text-balance md:text-2xl">{card.ask}</h2>
-        <p className="text-[15px] leading-relaxed text-muted-foreground">{card.why}</p>
+        <Markdown className="text-[15px] leading-relaxed text-muted-foreground">{card.why}</Markdown>
         {card.details && <MoreContext details={card.details} />}
         {card.followups.length > 0 && <Followups followups={card.followups} />}
       </div>
@@ -412,7 +413,7 @@ export function MoreContext({ details }: { details: string }) {
         <Icon icon={open ? ArrowUp01Icon : ArrowDown01Icon} data-icon="inline-start" />
         {open ? "Less context" : "More context"}
       </Button>
-      {open && <div className="rounded-2xl bg-muted/60 p-4 text-sm leading-relaxed whitespace-pre-wrap">{details}</div>}
+      {open && <Markdown className="rounded-2xl bg-muted/60 p-4 text-sm leading-relaxed">{details}</Markdown>}
     </div>
   )
 }
