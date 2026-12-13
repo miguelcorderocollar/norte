@@ -52,6 +52,9 @@ ok(asm.code_challenge_methods_supported?.includes("S256") && asm.registration_en
 const reg = await (await fetch(asm.registration_endpoint, json({ client_name: "Scripted Test App", redirect_uris: [redirect], token_endpoint_auth_method: "none", grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], scope: "read write" }))).json()
 ok(!!reg.client_id, "client registered", JSON.stringify(reg))
 
+const longName = await fetch(asm.registration_endpoint, json({ client_name: "x".repeat(201), redirect_uris: [redirect], token_endpoint_auth_method: "none" }))
+ok(longName.status === 400, "registration refuses a client_name over 200 characters", String(longName.status))
+
 // 3. Authorize without a session sends us to sign in
 const verifier = b64u(randomBytes(32))
 const q = new URLSearchParams({

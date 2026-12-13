@@ -2,6 +2,7 @@ import type { FeedbackComment, FeedbackItem, FeedbackStatus, FeedbackThread } fr
 import { linkIdentity, mergeLinks, readLinks, type Link } from "@shared/links"
 import { upsertProject } from "./cards"
 import { PERSON, type Env } from "./env"
+import { loadRelations } from "./relations"
 import { fallbackTitle } from "./titles"
 import { isPending, now, parseJson } from "./util"
 
@@ -65,6 +66,7 @@ export async function getThread(env: Env, id: number) {
   )
     .bind(id)
     .all()
+  const rels = await loadRelations(env, "feedback", items.map((i) => i.id as number))
   const byItem = new Map<number, FeedbackComment[]>()
   for (const m of comments) {
     const c: FeedbackComment = {
@@ -95,6 +97,9 @@ export async function getThread(env: Env, id: number) {
     updatedAt: i.updated_at as number,
     comments: byItem.get(i.id as number) ?? [],
     links: readLinks(parseJson<unknown>(i.links, [])),
+    relations: rels.get(i.id as number) ?? [],
+    statusNote: (i.status_note as string) ?? null,
+    statusNoteAt: (i.status_note_at as number) ?? null,
   }))
   return { thread, items: list }
 }
@@ -190,13 +195,20 @@ export async function addComment(env: Env, itemId: number, body: string, author:
   if (item) await touchThread(env, item.thread_id)
 }
 
-/** Agent changes an item's status. The note becomes a comment, so Miguel sees it highlighted. */
-export async function setItemStatus(env: Env, itemId: number, status: FeedbackStatus, by: "me" | "agent", note?: string, authorName?: string) {
-  await env.DB.prepare(`UPDATE feedback_items SET status = ?, updated_at = ? WHERE id = ?`).bind(status, now(), itemId).run()
+/**
+ * Agent changes an item's status. The note is kept on the item as one muted line, not posted as a comment (#77).
+ * A status change without a note clears the old note, so a stale one never sits next to a new status.
+ */
+export async function setItemStatus(env: Env, itemId: number, status: FeedbackStatus, by: "me" | "agent", note?: string) {
+  const t = now()
+  const text = note?.trim() || null
   if (by === "agent") {
-    await addComment(env, itemId, `Status → ${status.replace("_", " ")}${note ? `: ${note}` : ""}`, "agent", authorName)
-  } else if (note) {
-    await addComment(env, itemId, note, "me")
+    await env.DB.prepare(`UPDATE feedback_items SET status = ?, status_note = ?, status_note_at = ?, updated_at = ? WHERE id = ?`)
+      .bind(status, text, text ? t : null, t, itemId)
+      .run()
+  } else {
+    await env.DB.prepare(`UPDATE feedback_items SET status = ?, updated_at = ? WHERE id = ?`).bind(status, t, itemId).run()
+    if (text) await addComment(env, itemId, text, "me")
   }
 }
 

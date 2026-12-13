@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { MCP_SCOPES } from "@shared/model"
+import { MCP_SCOPES, shortAppName } from "@shared/model"
 import { Compass } from "@/components/icons"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -45,7 +45,7 @@ export function OAuthConsentPage() {
   const [state, setState] = useState<"idle" | "allow" | "deny">("idle")
   const [error, setError] = useState<string | null>(null)
 
-  const name = client.data?.client_name?.trim() || "An app"
+  const name = shortAppName(client.data?.client_name?.trim() || "An app")
   const returnsTo = hostOf(query.get("redirect_uri"))
   const broken = !clientId || !query.get("sig") || client.isError
 
@@ -121,10 +121,12 @@ export function OAuthConsentPage() {
               ))}
             </fieldset>
 
-            <p className="text-center text-xs text-muted-foreground">
-              {returnsTo ? <>You'll go back to <span className="font-medium text-foreground">{returnsTo}</span>. </> : null}
-              You can disconnect it any time in Settings → Connected apps.
-            </p>
+            {returnsTo && (
+              <p className="rounded-2xl border bg-muted/40 px-4 py-3 text-center text-sm text-muted-foreground">
+                Returns to <span className="break-all text-base font-semibold text-foreground">{returnsTo}</span>
+              </p>
+            )}
+            <p className="text-center text-xs text-muted-foreground">You can disconnect it any time in Settings → Connected apps.</p>
 
             {error && (
               <Alert variant="destructive">

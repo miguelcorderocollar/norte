@@ -147,7 +147,7 @@ export function CallPage() {
         )}
       </div>
 
-      <div className="pb-safe sticky bottom-0 flex items-center justify-center gap-6 bg-gradient-to-t from-background from-70% to-transparent pt-6 pb-4">
+      <div className="pb-safe sticky bottom-0 flex items-center justify-center gap-6 border-t bg-background pt-4 pb-4">
         {active ? (
           <>
             <Button
@@ -168,7 +168,7 @@ export function CallPage() {
           <div className="flex w-full flex-col items-center gap-2">
             <Button
               size="lg"
-              className="h-16 w-full max-w-xs rounded-full bg-brand text-lg text-brand-foreground hover:bg-brand/90"
+              className="h-16 w-full max-w-xs text-lg"
               disabled={!supported || !!noKey || !!blocked}
               onClick={call.start}
             >

@@ -22,5 +22,6 @@ create index "oauthAccessToken_refreshId_idx" on "oauthAccessToken" ("refreshId"
 create index "oauthConsent_clientId_idx" on "oauthConsent" ("clientId");
 create index "oauthConsent_userId_idx" on "oauthConsent" ("userId");
 create unique index "oauthClientResource_clientId_resourceId_uidx" on "oauthClientResource" ("clientId", "resourceId");
--- When each connected app last called the MCP server (shown in Settings → Connected apps).
-create table mcp_client_use (client_id text not null primary key references "oauthClient" ("clientId") on delete cascade, last_used_at integer not null);
+-- One row per app that was ever approved: when it last called the MCP server (shown in Settings → Connected apps),
+-- and when it was revoked. The row stays after a revoke, so the clean-up of unapproved clients leaves it alone.
+create table mcp_client_use (client_id text not null primary key references "oauthClient" ("clientId") on delete cascade, last_used_at integer, revoked_at integer);

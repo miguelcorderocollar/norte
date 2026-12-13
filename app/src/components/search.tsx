@@ -186,13 +186,13 @@ function SearchDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (op
             className="h-14 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground"
           />
           {some ? (
-            <button type="button" aria-label="Clear" onClick={() => setText("")} className="rounded-full p-2 text-muted-foreground hover:bg-muted">
+            <button type="button" aria-label="Clear" onClick={() => setText("")} className="rounded-md p-2 text-muted-foreground hover:bg-muted">
               <Icon icon={Cancel01Icon} size={16} />
             </button>
           ) : (
             <Kbd className="hidden sm:inline-flex">esc</Kbd>
           )}
-          <button type="button" onClick={() => setOpen(false)} className="rounded-full px-2 py-2 text-sm text-muted-foreground sm:hidden">
+          <button type="button" onClick={() => setOpen(false)} className="rounded-md px-2 py-2 text-sm text-muted-foreground sm:hidden">
             Close
           </button>
         </div>

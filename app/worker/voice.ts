@@ -61,7 +61,7 @@ export async function voiceUsage(env: Env): Promise<VoiceUsageToday> {
 
 /** What's waiting right now, so the agent can greet with it without a tool round trip. */
 async function snapshot(env: Env) {
-  const waiting = await listCards(env, { status: ["waiting"], order: "focus", limit: 500 })
+  const waiting = await listCards(env, { status: ["waiting"], order: "focus", limit: 500, callsOnly: true })
   const top = waiting.slice(0, 8)
   const lines = top.map((c) => `- #${c.id} [${c.projectName}, ${c.kind}${c.blocking ? ", blocking" : ""}${c.priority !== "normal" ? `, ${c.priority} priority` : ""}, ${c.effort}] ${c.ask}`)
   return `Waiting now: ${waiting.length} card${waiting.length === 1 ? "" : "s"}.${lines.length ? `\nMost pressing first (blocking, then priority):\n${lines.join("\n")}` : ""}`
@@ -80,6 +80,7 @@ How to talk
 Acting
 - Act at once on a clear instruction. Call the tool as soon as you know which card and what to do. Don't read the action back and don't ask "should I?".
 - Ask one short question only when you are unsure: which card, which choice, what he meant. Then act on his answer.
+- Never cut him off: if he pauses mid-thought, wait. Sounds play on his phone after each action, so you don't need to announce them.
 - After acting, say at most a few words ("Snoozed till tomorrow.", "Added.", "Done.") and move on to the next card. Don't repeat what he just said.
 - Never say that you are using a tool, checking, looking something up, saving or confirming. No "let me check", no mention of threads, IDs or steps. Just do it, then speak the result.
 - If a tool returns an error, say plainly what is wrong in one sentence, and fix it or ask him.
@@ -120,8 +121,8 @@ export async function createVoiceSession(env: Env): Promise<{ status: number; bo
         audio: {
           input: {
             transcription: { model: VOICE_TRANSCRIBE_MODEL },
-            // Reply sooner when he pauses, and filter background noise (earbuds or a close phone mic while cycling). Both are in OpenAI's session reference.
-            turn_detection: { type: "semantic_vad", eagerness: "high" },
+            // "auto" (medium) lets him finish his thought. Filter background noise (earbuds or a close phone mic while cycling). Both are in OpenAI's session reference.
+            turn_detection: { type: "semantic_vad", eagerness: "auto" },
             noise_reduction: { type: "near_field" },
           },
           output: { voice: s.voiceName },

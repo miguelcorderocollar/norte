@@ -40,3 +40,84 @@ describe("MCP scopes (#85)", () => {
     expect(res.content[0].text).not.toContain("scope")
   })
 })
+
+// ---------- feedback stays behind its own scope ----------
+
+import { readdirSync } from "node:fs"
+import { join } from "node:path"
+import { addItem, createThread } from "./feedback"
+import { fakeD1 } from "./test/fake-d1"
+
+async function withData(scopes: string[]) {
+  const { db, DB } = fakeD1()
+  for (const f of readdirSync("migrations").sort()) db.exec(readFileSync(join("migrations", f), "utf8"))
+  const env = { DB } as unknown as Env
+  const full = await connectWith(env, ["read", "write", "feedback"])
+  // A first card creates project "p"; the thread then belongs to it, so it shows in that project's footer.
+  await full.callTool({ name: "ask", arguments: { project: "p", ask: "Set things up?", why: "needed", default_action: "skip", kind: "ideas", effort: "tap" } })
+  const { thread } = await createThread(env, { title: "Zebra thread", project: "p" })
+  const itemId = await addItem(env, thread.id, "zebra feedback text", "me")
+  const ask = (await full.callTool({ name: "ask", arguments: { project: "p", ask: "Pick a zebra?", why: "needed", default_action: "skip", kind: "ideas", effort: "tap", from_feedback: [itemId] } })) as Res
+  return { env, itemId, client: await connectWith(env, scopes), ask }
+}
+type Res = { isError?: boolean; content: { text: string }[] }
+async function connectWith(env: Env, scopes: string[]) {
+  const server = buildServer(env, { name: "app", scopes: new Set(scopes) }, { waitUntil() {} } as unknown as ExecutionContext)
+  const [a, b] = InMemoryTransport.createLinkedPair()
+  const client = new Client({ name: "t", version: "1" })
+  await Promise.all([server.connect(a), client.connect(b)])
+  return client
+}
+const text = (r: unknown) => (r as Res).content.map((c) => c.text).join("\n")
+
+describe("feedback scope (#85)", () => {
+  it("setup: the card was made and tied to the feedback item", async () => {
+    const { ask } = await withData(["read"])
+    expect(ask.isError).toBeFalsy()
+  })
+
+  it("check shows new feedback only with the feedback scope", async () => {
+    const { client } = await withData(["read"])
+    expect(text(await client.callTool({ name: "check", arguments: {} }))).not.toMatch(/feedback|zebra thread/i)
+    const fb = await withData(["read", "feedback"])
+    expect(text(await fb.client.callTool({ name: "check", arguments: {} }))).toContain("New feedback")
+  })
+
+  it("search leaves feedback out without the scope, and finds it with the scope", async () => {
+    const { client } = await withData(["read"])
+    expect(text(await client.callTool({ name: "search", arguments: { query: "zebra" } }))).not.toMatch(/feedback|zebra thread|zebra feedback/i)
+    expect(text(await client.callTool({ name: "search", arguments: { query: "zebra", type: ["feedback"] } }))).toContain("Nothing found")
+    const fb = await withData(["read", "feedback"])
+    expect(text(await fb.client.callTool({ name: "search", arguments: { query: "zebra" } }))).toContain("Feedback")
+  })
+
+  it("a card doesn't show its feedback relation without the scope", async () => {
+    const { client } = await withData(["read"])
+    expect(text(await client.callTool({ name: "get_card", arguments: { card_id: 2 } }))).not.toMatch(/feedback item|zebra feedback|zebra thread/i)
+    const fb = await withData(["read", "feedback"])
+    expect(text(await fb.client.callTool({ name: "get_card", arguments: { card_id: 2 } }))).toMatch(/feedback item/)
+  })
+
+  it("the 📬 footer on write results doesn't mention feedback without the scope", async () => {
+    const { client } = await withData(["write"])
+    const r = await client.callTool({ name: "ask", arguments: { project: "p", ask: "Another one?", why: "needed", default_action: "skip", kind: "ideas", effort: "tap" } })
+    expect(text(r)).not.toMatch(/feedback/i)
+    const fb = await withData(["write", "feedback"])
+    const r2 = await fb.client.callTool({ name: "ask", arguments: { project: "p", ask: "Another one?", why: "needed", default_action: "skip", kind: "ideas", effort: "tap" } })
+    expect(text(r2)).toMatch(/new feedback/i)
+  })
+
+  it("link and ask refuse feedback items without the scope", async () => {
+    const { client, itemId } = await withData(["read", "write"])
+    for (const args of [{ feedback_item_id: itemId, url: "https://github.com/a/b/issues/1" }, { card_id: 2, url: `feedback:${itemId}` }]) {
+      const r = (await client.callTool({ name: "link", arguments: args })) as Res
+      expect(r.isError).toBe(true)
+      expect(text(r)).toContain('"feedback" scope')
+    }
+    const a = (await client.callTool({ name: "ask", arguments: { project: "p", ask: "From a note?", why: "needed", default_action: "skip", kind: "ideas", effort: "tap", from_feedback: [itemId] } })) as Res
+    expect(a.isError).toBe(true)
+    const ok = await withData(["read", "write", "feedback"])
+    const linked = (await ok.client.callTool({ name: "link", arguments: { feedback_item_id: ok.itemId, url: "https://github.com/a/b/issues/1" } })) as Res
+    expect(linked.isError).toBeFalsy()
+  })
+})

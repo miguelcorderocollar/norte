@@ -54,7 +54,11 @@ export async function revokeConnection(env: Env, clientId: string): Promise<bool
     env.DB.prepare(`DELETE FROM oauthConsent WHERE clientId = ?`).bind(clientId),
     env.DB.prepare(`DELETE FROM oauthAccessToken WHERE clientId = ?`).bind(clientId),
     env.DB.prepare(`DELETE FROM oauthRefreshToken WHERE clientId = ?`).bind(clientId),
-    env.DB.prepare(`DELETE FROM mcp_client_use WHERE client_id = ?`).bind(clientId),
+    // Keep a row, so the clean-up of never-approved clients knows this one was real. Last used starts over.
+    env.DB.prepare(
+      `INSERT INTO mcp_client_use (client_id, last_used_at, revoked_at) SELECT clientId, NULL, ? FROM oauthClient WHERE clientId = ?
+       ON CONFLICT(client_id) DO UPDATE SET last_used_at = NULL, revoked_at = excluded.revoked_at`,
+    ).bind(now(), clientId),
   ])
   return (consents.meta.changes ?? 0) > 0
 }
@@ -76,7 +80,7 @@ export async function verifyConnection(env: Env, clientId: string, userId: strin
   const t = now()
   await env.DB.prepare(
     `INSERT INTO mcp_client_use (client_id, last_used_at) VALUES (?, ?)
-     ON CONFLICT(client_id) DO UPDATE SET last_used_at = excluded.last_used_at WHERE last_used_at < ?`,
+     ON CONFLICT(client_id) DO UPDATE SET last_used_at = excluded.last_used_at WHERE last_used_at IS NULL OR last_used_at < ?`,
   )
     .bind(clientId, t, t - TOUCH_EVERY_MS)
     .run()
@@ -86,6 +90,8 @@ export async function verifyConnection(env: Env, clientId: string, userId: strin
 /**
  * Clients that registered themselves but were never approved only fill the table.
  * Registration is open (that's how Claude.ai and ChatGPT connect), so the scheduler sweeps them after a day.
+ * An app that was ever approved has a `mcp_client_use` row (made on its first call or its revoke), so a
+ * revoked app keeps its registration and can ask again.
  */
 export async function sweepUnusedClients(env: Env): Promise<number> {
   const cutoff = new Date(now() - 24 * 60 * 60 * 1000).toISOString()
@@ -93,6 +99,7 @@ export async function sweepUnusedClients(env: Env): Promise<number> {
     `DELETE FROM oauthClient
       WHERE clientId NOT IN (SELECT clientId FROM oauthConsent)
         AND clientId NOT IN (SELECT clientId FROM oauthRefreshToken)
+        AND clientId NOT IN (SELECT client_id FROM mcp_client_use)
         AND (createdAt IS NULL OR createdAt < ?)`,
   )
     .bind(cutoff)

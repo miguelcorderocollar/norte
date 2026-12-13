@@ -1,9 +1,10 @@
+import { useState } from "react"
 import { useSearchParams } from "react-router"
-import { Search01Icon } from "@hugeicons/core-free-icons"
+import { ArrowDown01Icon, Search01Icon } from "@hugeicons/core-free-icons"
 import { EFFORTS, KINDS, PRIORITIES, type Card } from "@shared/model"
 import { PageHeader } from "@/components/app-shell"
 import { CardRow } from "@/components/card-row"
-import { Icon, KIND_ICON } from "@/components/icons"
+import { Icon } from "@/components/icons"
 import { ProjectMark } from "@/components/project-icon"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group"
@@ -12,6 +13,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { useCards, useProjects } from "@/lib/api"
+import { cn } from "@/lib/utils"
 
 const STATUS_TABS = {
   waiting: { label: "Waiting", status: ["waiting", "needs_info"] },
@@ -74,6 +76,11 @@ export function BrowsePage() {
     setParams(next, { replace: true })
   }
 
+  // Filters fold away (docs/brand.md: extra detail on tap). The button says how many are on.
+  const [filtersOpen, setFiltersOpen] = useState(false)
+  const active = kinds.length + efforts.length + priorities.length + (group === "priority" ? 1 : 0)
+  const showFilters = filtersOpen
+
   const projects = useProjects()
   const cards = useCards({
     status: [...STATUS_TABS[tab].status],
@@ -90,7 +97,7 @@ export function BrowsePage() {
 
   return (
     <div className="flex flex-col gap-5">
-      <PageHeader title="Browse" description="Everything, your way." />
+      <PageHeader title="Browse" />
 
       <Tabs value={tab} onValueChange={(v) => set("tab", v === "waiting" ? null : String(v))}>
         <TabsList className="w-full">
@@ -126,23 +133,33 @@ export function BrowsePage() {
           </Select>
         </div>
 
+        <button
+          type="button"
+          onClick={() => setFiltersOpen((v) => !v)}
+          aria-expanded={showFilters}
+          className="flex items-center gap-1 self-start text-sm font-bold text-brand underline-offset-4 hover:underline"
+        >
+          {active ? `Filters · ${active}` : "Filters"}
+          <Icon icon={ArrowDown01Icon} size={16} className={cn("transition-transform duration-150", showFilters && "rotate-180")} />
+        </button>
+        {showFilters && (
+          <div className="flex flex-col gap-3 rounded-xl border bg-card p-3">
         <div className="flex items-center gap-2">
           <span className="text-xs text-muted-foreground">Group by</span>
           <ToggleGroup variant="outline" size="sm" value={[group]} onValueChange={(v) => v[0] && set("group", v[0] === "project" ? null : String(v[0]))}>
-            <ToggleGroupItem value="project" className="rounded-full">
+            <ToggleGroupItem value="project">
               Project
             </ToggleGroupItem>
-            <ToggleGroupItem value="priority" className="rounded-full">
+            <ToggleGroupItem value="priority">
               Priority
             </ToggleGroupItem>
           </ToggleGroup>
         </div>
 
-        <div className="-mx-4 overflow-x-auto px-4 pb-1">
-          <ToggleGroup multiple variant="outline" size="sm" value={kinds} onValueChange={(v) => set("kind", v as string[])}>
+        <div>
+          <ToggleGroup multiple variant="outline" size="sm" className="flex-wrap" value={kinds} onValueChange={(v) => set("kind", v as string[])}>
             {KINDS.map((k) => (
-              <ToggleGroupItem key={k.id} value={k.id} className="rounded-full">
-                <Icon icon={KIND_ICON[k.id]} data-icon="inline-start" />
+              <ToggleGroupItem key={k.id} value={k.id}>
                 {k.label}
               </ToggleGroupItem>
             ))}
@@ -150,18 +167,20 @@ export function BrowsePage() {
         </div>
         <ToggleGroup multiple variant="outline" size="sm" value={priorities} onValueChange={(v) => set("priority", v as string[])}>
           {PRIORITIES.map((p) => (
-            <ToggleGroupItem key={p.id} value={p.id} className="rounded-full">
+            <ToggleGroupItem key={p.id} value={p.id}>
               {p.label} priority
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
         <ToggleGroup multiple variant="outline" size="sm" value={efforts} onValueChange={(v) => set("effort", v as string[])}>
           {EFFORTS.map((e) => (
-            <ToggleGroupItem key={e.id} value={e.id} className="rounded-full">
+            <ToggleGroupItem key={e.id} value={e.id}>
               {e.label}
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
+          </div>
+        )}
       </div>
 
       {cards.isLoading ? (
@@ -176,7 +195,7 @@ export function BrowsePage() {
             <section key={g.key} className="flex flex-col gap-2">
               <GroupHeader by={group} group={g} />
               {g.cards.map((c) => (
-                <CardRow key={c.id} card={c} quickSnooze />
+                <CardRow key={c.id} card={c} quickSnooze hideProject={group === "project"} />
               ))}
             </section>
           ))}
