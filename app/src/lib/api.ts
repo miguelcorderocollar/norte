@@ -393,6 +393,8 @@ export function useFeedbackActions() {
           createdAt: t,
           updatedAt: t,
           itemCount: 0,
+          doneCount: 0,
+          inProgressCount: 0,
           unseenByAgent: 0,
           unseenByMe: 0,
         }

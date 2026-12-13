@@ -51,7 +51,7 @@ const INSTRUCTIONS = `Norte is where things that need Miguel wait for him. He an
 - If Miguel asks for more context on a card, \`check\` shows his question. Answer it with \`add_context\`; the card goes back to him.
 - Call \`check\` at coordination points: at the start of a session, before planning the next chunk, before spawning agents, every so often in long work, and whenever Miguel says "check the answers".
 - After acting on an answer, call \`ack\` with one line on what you did.
-- Feedback threads hold Miguel's longer feedback. Read them with \`feedback_read\`, mark what you've seen, reply, and set statuses as you address items. Threads are Miguel's space: agents don't add items there; to ask him something, use \`ask\`.
+- Feedback threads hold Miguel's longer feedback. Read them with \`feedback_read\`, mark what you've seen, reply, and set statuses as you address items. When an item leads to an issue or PR, pass \`link\` to \`feedback_status\` (in_progress when you start, addressed when it ships) so Miguel sees where it went. Threads are Miguel's space: agents don't add items there; to ask him something, use \`ask\`.
 - In choices, name who acts ("Miguel merges" / "Agent merges"), never "I" or "you": he reads them out of context.
 - Don't put secrets or large code in cards. Summarise and link.`
 
@@ -543,16 +543,25 @@ If Miguel already declined or answered something similar, you get that back inst
     "feedback_status",
     {
       title: "Set a feedback item's status",
-      description: "Move an item to seen / in_progress / addressed / wont_do. Add a note saying what changed; it shows as a comment.",
+      description: "Move an item to seen / in_progress / addressed / wont_do. Add a note saying what changed; it shows as a comment. Pass `link` (the issue or PR URL) in the same call when the item leads to one: set it with in_progress, and again with addressed and `link_state` merged/closed. Miguel sees status and linked issues/PRs at a glance. " + LINKS_HELP,
       inputSchema: {
         item_id: z.number().int(),
         status: z.enum(FEEDBACK_STATUSES),
         note: z.string().optional(),
+        link: z.string().optional().describe("Issue or PR URL this item led to. Same as the `link` tool, in one call."),
+        link_title: z.string().max(120).optional().describe("Short title for the link, e.g. the PR title"),
+        link_state: z.enum(LINK_STATES).optional().describe("open | merged | closed, if you know it"),
         agent: z.string().optional(),
       },
     },
-    async ({ item_id, status, note, agent }) => {
+    async ({ item_id, status, note, link, link_title, link_state, agent }) => {
+      const parsed = link ? normalizeLink({ url: link, title: link_title, state: link_state }) : null
+      if (link && !parsed) return text("Not changed: link must be an http(s) URL.")
       await setItemStatus(env, item_id, status, "agent", note, who(agent))
+      if (parsed) {
+        const merged = await addItemLink(env, item_id, parsed)
+        return text(`Item ${item_id} → ${status}.${merged ? ` Linked ${linkText(merged)}.` : ""}`)
+      }
       return text(`Item ${item_id} → ${status}.`)
     },
   )
