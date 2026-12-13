@@ -230,7 +230,7 @@ const BUDGET = [3, 5, 8, 12, 20]
 
 function CardsCard({ s, set }: CardProps) {
   const expiryItems = EXPIRY.map((d) => ({ value: String(d), label: d === 1 ? "1 day" : `${d} days` }))
-  const budgetItems = BUDGET.map((b) => ({ value: String(b), label: `${b} open cards` }))
+  const budgetItems = [{ value: "0", label: "No limit" }, ...BUDGET.map((b) => ({ value: String(b), label: `${b} open cards` }))]
   return (
     <Card>
       <CardHeader>
@@ -269,7 +269,7 @@ function CardsCard({ s, set }: CardProps) {
           <Field orientation="horizontal">
             <FieldContent>
               <FieldLabel>Per project</FieldLabel>
-              <FieldDescription>Past this, agents decide for themselves. Each project can override it.</FieldDescription>
+              <FieldDescription>No limit by default. With a limit, agents decide for themselves past it. Each project can override it.</FieldDescription>
             </FieldContent>
             <Select items={budgetItems} value={String(s.projectBudget)} onValueChange={(v) => set({ projectBudget: Number(v) })}>
               <SelectTrigger className="w-40">

@@ -32,6 +32,33 @@ describe("voice tools run on the first call", () => {
     expect(api).toHaveBeenLastCalledWith("/cards/7/defer", { method: "POST", json: { until: null } })
   })
 
+  it("undoing a snooze restores the earlier snooze, or clears it if there was none", async () => {
+    const earlier = Date.now() + 5 * 3_600_000
+    api.mockImplementation(async (path: string) => (path === "/cards/7" ? { card: { ...card, deferredUntil: earlier } } : {}))
+    const a = setup()
+    await a.tools.run("snooze_card", { id: 7, hours: 24 })
+    await a.log[0][1]!()
+    expect(api).toHaveBeenLastCalledWith("/cards/7/defer", { method: "POST", json: { until: earlier } })
+    // A snooze that already ran out is not restored.
+    api.mockImplementation(async (path: string) => (path === "/cards/7" ? { card: { ...card, deferredUntil: Date.now() - 1000 } } : {}))
+    const b = setup()
+    await b.tools.run("snooze_card", { id: 7, hours: 24 })
+    await b.log[0][1]!()
+    expect(api).toHaveBeenLastCalledWith("/cards/7/defer", { method: "POST", json: { until: null } })
+  })
+
+  it.each([
+    ["answer_card", { id: 7, text: "yes" }],
+    ["decline_card", { id: 7, reason: "no" }],
+  ])("%s can be undone, and puts back the snooze it cleared", async (tool, args) => {
+    const snooze = Date.now() + 5 * 3_600_000
+    api.mockImplementation(async (path: string) => (path === "/cards/7" ? { card: { ...card, deferredUntil: snooze } } : {}))
+    const { tools, log } = setup()
+    await tools.run(tool, args)
+    await log[0][1]!()
+    expect(api).toHaveBeenLastCalledWith("/cards/7/undo-answer", { method: "POST", json: { deferredUntil: snooze } })
+  })
+
   it("answers at once and ignores a stray confirmed flag", async () => {
     api.mockImplementation(async (path: string) => (path === "/cards/7" ? { card } : {}))
     const { tools } = setup()

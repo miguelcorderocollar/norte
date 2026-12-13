@@ -118,7 +118,10 @@ export class CallTools {
         return {
           done: `Answered "${clip(c.ask, 80)}": ${[picked, text].filter(Boolean).join(", ")}`,
           cardId: id,
-          run: async () => void (await api(`/cards/${id}/answer`, { method: "POST", json: { choice: picked, text, via: "call" } })),
+          run: async () => {
+            await api(`/cards/${id}/answer`, { method: "POST", json: { choice: picked, text, via: "call" } })
+            return { undo: () => api(`/cards/${id}/undo-answer`, { method: "POST", json: { deferredUntil: c.deferredUntil } }) }
+          },
         }
       }
       case "ask_for_more": {
@@ -137,13 +140,15 @@ export class CallTools {
         const hours = Math.min(336, Math.max(1, Number(a.hours) || 0))
         if (!Number(a.hours)) throw new Error("For how many hours?")
         const until = Date.now() + hours * 3_600_000
+        // Undo puts back a snooze that was already there, not just clears it.
+        const previous = c.deferredUntil && c.deferredUntil > Date.now() ? c.deferredUntil : null
         const label = hours >= 24 ? `${Math.round(hours / 24)} day${Math.round(hours / 24) === 1 ? "" : "s"}` : `${hours} hour${hours === 1 ? "" : "s"}`
         return {
           done: `Snoozed "${clip(c.ask, 80)}" for ${label}`,
           cardId: id,
           run: async () => {
             await api(`/cards/${id}/defer`, { method: "POST", json: { until } })
-            return { undo: () => api(`/cards/${id}/defer`, { method: "POST", json: { until: null } }) }
+            return { undo: () => api(`/cards/${id}/defer`, { method: "POST", json: { until: previous } }) }
           },
         }
       }
@@ -154,7 +159,10 @@ export class CallTools {
         return {
           done: `Declined "${clip(c.ask, 80)}"${reason ? `: ${reason}` : ""}`,
           cardId: id,
-          run: async () => void (await api(`/cards/${id}/decline`, { method: "POST", json: { reason, via: "call" } })),
+          run: async () => {
+            await api(`/cards/${id}/decline`, { method: "POST", json: { reason, via: "call" } })
+            return { undo: () => api(`/cards/${id}/undo-answer`, { method: "POST", json: { deferredUntil: c.deferredUntil } }) }
+          },
         }
       }
       case "add_note": {

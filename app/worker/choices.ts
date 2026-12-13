@@ -11,3 +11,9 @@ export function actorWarning(choices: string[] | undefined): string {
   if (!bad.length) return ""
   return `\n\nHeads up: ${bad.map((c) => `"${c}"`).join(", ")} doesn't say who acts. Miguel reads choices out of context, so "I" and "you" are unclear. Name the actor ("Miguel merges" / "Agent merges"). The card was created as is. If it matters, withdraw it and ask again. See skills/norte/writing-cards.md.`
 }
+
+/** Tasks only have Done / Can't do. Choices on a task are ignored, so say so. Never a rejection. */
+export function taskChoicesWarning(type: string | undefined, choices: string[] | undefined): string {
+  if (type !== "task" || !choices?.length) return ""
+  return "\n\nHeads up: tasks only have Done / Can't do, so the choices you sent were ignored. The card was created as a task with Done / Can't do. For a question with options, use type question or offer."
+}
