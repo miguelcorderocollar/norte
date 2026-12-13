@@ -43,14 +43,14 @@ Open that URL on the Android phone in Chrome, then **Add to Home screen**, then 
 
 Redeploy: `cd app && npx cf deploy --provision --secrets-file <file>`. Secrets persist between deploys, so the file is only needed when a secret changes. The first deploy has to run in a terminal, because `cf` registers the workers.dev subdomain through an interactive prompt.
 
-What's needed from Miguel:
-1. A Cloudflare account (free plan).
-2. `cd app && npx cf login`.
-3. A D1 database: `npx cf d1 create norte`. The ID goes into `cloudflare.config.ts` if `cf` asks for it.
-4. Secrets: `npx cf secret put <NAME>` for `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_JWK`, `OPENROUTER_API_KEY`, `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`. **Do not** set `DEV_MODE` or `DEV_MCP_TOKEN` in production.
-5. `npm run deploy`.
-6. **Cloudflare Access** (Zero Trust, free up to 50 users): one self-hosted application for the Worker's hostname, allowing Miguel's email. Add a **bypass** policy for the path `/mcp`, because agents authenticate with their own tokens. Copy the team domain (`https://<team>.cloudflareaccess.com`) and the application's AUD tag into the two secrets.
-7. Settings → Agents → **Create key** for each machine, then run the install script with the production URL and that key.
+First deploy (done 2026-12-13):
+1. A Cloudflare account (free plan) and `npx cf login` (Miguel).
+2. `npx cf deploy --provision --secrets-file <file>` creates the D1 database and uploads the secrets. The file holds `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_JWK` (fresh keys from `npm run vapid`), `OPENROUTER_API_KEY`, `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` (empty until step 3), `DEV_MODE=false`, and a random `DEV_MCP_TOKEN`. Both dev secrets have to exist because they're declared, but they do nothing unless `DEV_MODE` is `"true"`. **Never set it to true in production.** Delete the file afterwards.
+
+Still to do:
+
+3. **Cloudflare Access.** Miguel opens Zero Trust once in the dashboard (team name, free plan). Then: **Cloudflare Access** (Zero Trust, free up to 50 users): one self-hosted application for the Worker's hostname, allowing Miguel's email. Add a **bypass** policy for the path `/mcp`, because agents authenticate with their own tokens. Copy the team domain (`https://<team>.cloudflareaccess.com`) and the application's AUD tag into the two secrets.
+4. Settings → Agents → **Create key** for each machine, then run the install script with the production URL and that key.
 
 The `cf` CLI and `cloudflare.config.ts` are new (late 2026) and replace `wrangler.jsonc`. If a step above has drifted, `npx cf --help` is the source of truth.
 
