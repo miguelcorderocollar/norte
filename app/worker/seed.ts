@@ -1,5 +1,5 @@
 import { ACTION_KIND } from "@shared/voice"
-import { ackCard, addContext, answerCard, askCard, requestMoreInfo, updateProjectSettings, upsertProject, type AskInput } from "./cards"
+import { ackCard, addContext, answerCard, askCard, requestMoreInfo, upsertProject, type AskInput } from "./cards"
 import { PERSON, type Env } from "./env"
 import { addItem, addItemLink, createThread } from "./feedback"
 
@@ -24,8 +24,6 @@ export async function seed(env: Env, reset = false) {
     description: "Agents get lost. This is the direction.",
     repoUrl: "https://github.com/miguelcorderocollar/norte",
   })
-  // Norte's own round 2 has more open questions than the default budget of 5.
-  await updateProjectSettings(env, "norte", { budget: 10 })
 
   // Round 1, as answered on 2026-12-13: kept as history so `decisions` returns them.
   const round1: [string, string, string][] = [

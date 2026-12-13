@@ -68,7 +68,12 @@ export function ProjectPage() {
 
   if (project.isLoading || !p) return <Skeleton className="h-40 w-full rounded-3xl" />
 
-  const budgetItems = [{ value: "default", label: `Default (${settings.data?.projectBudget ?? 5})` }, ...BUDGETS.map((b) => ({ value: String(b), label: String(b) }))]
+  const globalBudget = settings.data?.projectBudget ?? 0
+  const budgetItems = [
+    { value: "default", label: `Default (${globalBudget > 0 ? globalBudget : "no limit"})` },
+    { value: "0", label: "No limit" },
+    ...BUDGETS.map((b) => ({ value: String(b), label: String(b) })),
+  ]
 
   return (
     <div className="flex flex-col gap-6">
@@ -142,7 +147,7 @@ export function ProjectPage() {
                 </Field>
                 <Field>
                   <FieldLabel>Open cards allowed</FieldLabel>
-                  <FieldDescription>Past this, agents are told to decide for themselves using their default.</FieldDescription>
+                  <FieldDescription>Optional. Past this, agents are told to decide for themselves using their default.</FieldDescription>
                   <Select
                     items={budgetItems}
                     value={p.budget == null ? "default" : String(p.budget)}

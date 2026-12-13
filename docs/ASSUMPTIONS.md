@@ -12,7 +12,7 @@ Things I decided myself because they're cheap to undo, and things I assumed beca
 | **Kinds: 6.** direction · architecture · design & UI · review · ideas · only you | Miguel asked me to be critical. Added *direction* (what/why/scope: most of what agents should ask) and *review* (check something done). Left out "bug" (agents fix, not ask) and "urgent" (that's the blocking flag). On 2026-12-13 he folded *code* into *architecture*, and *practical* became *only you* (#12). | `KINDS` in `app/shared/model.ts`. Also a card in the app. |
 | **Effort** has three levels: tap · a minute · real thinking | Enough for a "something quick" door. | Edit the list. |
 | **Default expiry: 7 days** unless the agent sets a date | Long enough for a weekend; short enough that the pile clears. | One setting. |
-| **Budget: 5 open cards per project** | Start strict; easier to loosen than tighten. | One setting. |
+| **No limit on open cards** (was 5 per project) | Miguel, 2026-12-13: "if you need 50 cards, we can have 50 cards." A limit made agents withdraw cards and keep things in chat. | One setting; per project or global. |
 | **Digests at 09:00 and 19:00**, Europe/Madrid, quiet 23:00–08:00 | Miguel chose digests by default. Every card, hourly, off and free windows are all in Settings. | Settings. |
 | **Offers** ("I could do X") are cards too, not a separate system | VISION.md asks for "work being offered to me"; same object, one more kind. | Split later if needed. |
 | **Two levels of context**, plus "Ask for more" as often as needed | Miguel asked for it (voice note, 2026-12-13). Each question and answer is a follow-up on the card, not a chat thread. | — |
