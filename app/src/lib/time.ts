@@ -35,7 +35,8 @@ export function snoozeQuick(now = new Date()) {
   const tomorrow = at(now, 9)
   tomorrow.setDate(tomorrow.getDate() + 1)
   const monday = at(now, 9)
-  monday.setDate(monday.getDate() + ((1 - monday.getDay() + 7) % 7 || 7))
+  // Sunday would give tomorrow; "next week" means the Monday after, 8 days out.
+  monday.setDate(monday.getDate() + (monday.getDay() === 0 ? 8 : (1 - monday.getDay() + 7) % 7 || 7))
   return [
     { label: "Tomorrow", until: tomorrow.getTime() },
     { label: "Next week", until: monday.getTime() },

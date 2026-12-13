@@ -265,7 +265,7 @@ function CardForm({ card, onDone, draft }: Props & { draft?: StoredDraft }) {
           )}
 
           {/* One input. The chips say what the words are for, and the send button says what happens. */}
-          <div className="flex flex-col gap-2">
+          {!isTask && <div className="flex flex-col gap-2">
             <ToggleGroup
               variant="outline"
               size="sm"
@@ -292,7 +292,7 @@ function CardForm({ card, onDone, draft }: Props & { draft?: StoredDraft }) {
               onSubmit={send}
             />
             {m.hint && <p className="text-xs text-muted-foreground">{m.hint}</p>}
-          </div>
+          </div>}
 
           <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
             <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Snooze">
