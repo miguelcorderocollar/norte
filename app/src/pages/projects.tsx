@@ -1,10 +1,12 @@
 import { useState } from "react"
 import { Link, useParams } from "react-router"
-import { ArrowLeft01Icon, ArrowRight01Icon, BubbleChatIcon, Folder01Icon, LinkSquare02Icon } from "@hugeicons/core-free-icons"
-import { softCount, type Project, type ProjectStage } from "@shared/model"
+import { ArrowLeft01Icon, ArrowRight01Icon, BubbleChatIcon, LinkSquare02Icon } from "@hugeicons/core-free-icons"
+import { PROJECT_ACCENTS, PROJECT_ICONS, softCount, type Project, type ProjectStage } from "@shared/model"
 import { PageHeader } from "@/components/app-shell"
 import { CardRow } from "@/components/card-row"
 import { Icon } from "@/components/icons"
+import { ACCENT_CLASS, PROJECT_ICON, ProjectMark } from "@/components/project-icon"
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
@@ -38,7 +40,7 @@ export function ProjectsPage() {
           {data.map((p) => (
             <Item key={p.id} variant="outline" className="rounded-2xl bg-card" render={<Link to={`/projects/${p.id}`} />}>
               <ItemMedia variant="icon">
-                <Icon icon={Folder01Icon} />
+                <ProjectMark name={p.name} icon={p.icon} accent={p.accent} />
               </ItemMedia>
               <ItemContent>
                 <ItemTitle>{p.name}</ItemTitle>
@@ -88,6 +90,36 @@ function ProjectSettings({ p }: { p: Project }) {
                 onChange={(e) => setName(e.target.value)}
                 onBlur={() => (name.trim() ? name.trim() !== p.name && save.mutate({ id: p.id, name: name.trim() }) : setName(p.name))}
               />
+            </Field>
+            <Field>
+              <FieldLabel>Icon</FieldLabel>
+              <FieldDescription>Shown on cards and in Browse. Until you pick one, it's the first letter of the name.</FieldDescription>
+              <ToggleGroup
+                spacing={1}
+                className="flex-wrap"
+                value={p.icon ? [p.icon] : []}
+                onValueChange={(v) => save.mutate({ id: p.id, icon: (v[0] as Project["icon"]) ?? null })}
+              >
+                {PROJECT_ICONS.map((i) => (
+                  <ToggleGroupItem key={i} value={i} aria-label={i} className="size-10 rounded-xl">
+                    <Icon icon={PROJECT_ICON[i]} size={20} />
+                  </ToggleGroupItem>
+                ))}
+              </ToggleGroup>
+              <div className="flex flex-wrap items-center gap-2 pt-1" role="group" aria-label="Accent">
+                {PROJECT_ACCENTS.map((a) => (
+                  <button
+                    key={a}
+                    type="button"
+                    aria-label={`Accent ${a}`}
+                    aria-pressed={p.accent === a}
+                    onClick={() => save.mutate({ id: p.id, accent: p.accent === a ? null : a })}
+                    className={`flex size-10 items-center justify-center rounded-xl outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 ${ACCENT_CLASS[a]} ${p.accent === a ? "ring-2 ring-foreground" : ""}`}
+                  >
+                    <Icon icon={p.icon ? PROJECT_ICON[p.icon] : PROJECT_ICON.folder} size={18} />
+                  </button>
+                ))}
+              </div>
             </Field>
             <Field>
               <FieldLabel htmlFor="project-repo">Repository</FieldLabel>

@@ -1,9 +1,10 @@
 import { useSearchParams } from "react-router"
 import { Search01Icon } from "@hugeicons/core-free-icons"
-import { EFFORTS, KINDS, PRIORITIES } from "@shared/model"
+import { EFFORTS, KINDS, PRIORITIES, type Card } from "@shared/model"
 import { PageHeader } from "@/components/app-shell"
 import { CardRow } from "@/components/card-row"
 import { Icon, KIND_ICON } from "@/components/icons"
+import { ProjectMark } from "@/components/project-icon"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group"
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -20,6 +21,40 @@ const STATUS_TABS = {
 } as const
 type Tab = keyof typeof STATUS_TABS
 
+type Group = "project" | "priority"
+
+/** Cards in groups, each group in the order of the list (projects by first appearance, priorities high to low). */
+function groupCards(cards: Card[], by: Group) {
+  const groups = new Map<string, { key: string; cards: Card[] }>()
+  for (const c of cards) {
+    const key = by === "project" ? c.projectId : c.priority
+    if (!groups.has(key)) groups.set(key, { key, cards: [] })
+    groups.get(key)!.cards.push(c)
+  }
+  const list = [...groups.values()]
+  if (by === "priority") list.sort((a, b) => PRIORITIES.findIndex((p) => p.id === a.key) - PRIORITIES.findIndex((p) => p.id === b.key))
+  return list
+}
+
+function GroupHeader({ by, group }: { by: Group; group: { key: string; cards: Card[] } }) {
+  const first = group.cards[0]
+  return (
+    <div className="flex items-center gap-2 px-1 pt-2">
+      {by === "project" ? (
+        <>
+          <ProjectMark name={first.projectName} icon={first.projectIcon} accent={first.projectAccent} />
+          <h2 className="font-heading text-sm font-medium">{first.projectName}</h2>
+        </>
+      ) : (
+        <h2 className="font-heading text-sm font-medium">
+          {PRIORITIES.find((p) => p.id === group.key)?.label ?? group.key} priority
+        </h2>
+      )}
+      <span className="text-xs text-muted-foreground">{group.cards.length}</span>
+    </div>
+  )
+}
+
 /** Everything, with filters: when you want to choose for yourself rather than take a door. */
 export function BrowsePage() {
   const [params, setParams] = useSearchParams()
@@ -29,6 +64,7 @@ export function BrowsePage() {
   const efforts = params.get("effort")?.split(",").filter(Boolean) ?? []
   const priorities = params.get("priority")?.split(",").filter(Boolean) ?? []
   const q = params.get("q") ?? ""
+  const group: Group = params.get("group") === "priority" ? "priority" : "project"
 
   const set = (key: string, value: string | string[] | null) => {
     const next = new URLSearchParams(params)
@@ -90,6 +126,18 @@ export function BrowsePage() {
           </Select>
         </div>
 
+        <div className="flex items-center gap-2">
+          <span className="text-xs text-muted-foreground">Group by</span>
+          <ToggleGroup variant="outline" size="sm" value={[group]} onValueChange={(v) => v[0] && set("group", v[0] === "project" ? null : String(v[0]))}>
+            <ToggleGroupItem value="project" className="rounded-full">
+              Project
+            </ToggleGroupItem>
+            <ToggleGroupItem value="priority" className="rounded-full">
+              Priority
+            </ToggleGroupItem>
+          </ToggleGroup>
+        </div>
+
         <div className="-mx-4 overflow-x-auto px-4 pb-1">
           <ToggleGroup multiple variant="outline" size="sm" value={kinds} onValueChange={(v) => set("kind", v as string[])}>
             {KINDS.map((k) => (
@@ -124,8 +172,13 @@ export function BrowsePage() {
         </div>
       ) : cards.data?.length ? (
         <div className="flex flex-col gap-2">
-          {cards.data.map((c) => (
-            <CardRow key={c.id} card={c} />
+          {groupCards(cards.data, group).map((g) => (
+            <section key={g.key} className="flex flex-col gap-2">
+              <GroupHeader by={group} group={g} />
+              {g.cards.map((c) => (
+                <CardRow key={c.id} card={c} quickSnooze />
+              ))}
+            </section>
           ))}
         </div>
       ) : (
