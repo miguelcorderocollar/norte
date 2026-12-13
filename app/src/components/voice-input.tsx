@@ -14,11 +14,13 @@ type Props = {
   onSubmit: (text: string, via: "text" | "voice") => void | Promise<unknown>
   autoFocus?: boolean
   rows?: number
+  /** Text to start with, e.g. what you had typed when a send failed. */
+  initialText?: string
 }
 
 /** Type or talk. A voice note is transcribed into the box so you can check it before sending. */
-export function VoiceInput({ placeholder = "Type, or tap the mic and talk", submitLabel = "Send", busy, onSubmit, autoFocus, rows = 2 }: Props) {
-  const [text, setText] = useState("")
+export function VoiceInput({ placeholder = "Type, or tap the mic and talk", submitLabel = "Send", busy, onSubmit, autoFocus, rows = 2, initialText = "" }: Props) {
+  const [text, setText] = useState(initialText)
   const [usedVoice, setUsedVoice] = useState(false)
   const onText = useCallback((t: string) => {
     setText((cur) => (cur.trim() ? `${cur.trim()} ${t}` : t))

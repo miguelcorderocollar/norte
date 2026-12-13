@@ -33,7 +33,7 @@ export function CardPage() {
   const navigate = useNavigate()
   const { data, isLoading } = useCard(id)
   const actions = useCardActions()
-  const advance = useAutoAdvance()
+  const advance = useAutoAdvance({ prefetch: true })
 
   return (
     <div className="flex flex-col gap-6">

@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient, type QueryKey } from "@tanstack/react-query"
 import type { Answer, Card, CardEvent, FeedbackItem, FeedbackStatus, FeedbackThread, HomeSummary, Project, Settings } from "@shared/model"
+import { useNavigate } from "react-router"
 import { toast } from "@/components/ui/toast"
+import { setDraft, type Draft } from "./drafts"
 
 export class ApiError extends Error {
   status: number
@@ -44,7 +46,7 @@ export type CardQuery = {
   limit?: number
 }
 
-function qs(q: CardQuery) {
+export function qs(q: CardQuery) {
   const p = new URLSearchParams()
   if (q.status?.length) p.set("status", q.status.join(","))
   if (q.project) p.set("project", q.project)
@@ -113,44 +115,62 @@ export const useSettings = () =>
 // https://tanstack.com/query/v5/docs/framework/react/guides/optimistic-updates
 
 type Snapshot = [QueryKey, unknown][]
+type Undo = (qc: QueryClient) => void
 
 type OptimisticOptions<V, R> = {
   mutationFn: (v: V) => Promise<R>
-  /** Query-key prefixes this action changes. They are snapshotted and restored on failure. */
-  touches: QueryKey[]
-  /** Apply the expected result to the cache. */
-  apply: (qc: QueryClient, v: V) => void
+  /** Query-key prefixes this action changes. Without `apply` returning its own undo, they are snapshotted and restored on failure. */
+  touches: QueryKey[] | ((v: V) => QueryKey[])
+  /** Apply the expected result to the cache. May return a precise undo (so a failure only reverts this action's own change). */
+  apply: (qc: QueryClient, v: V) => void | Undo
   /** Toast title when the server says no. */
   failTitle: string
-  /** Prefixes to refetch afterwards. Default: everything. */
-  refresh?: QueryKey[]
+  /** Prefixes to refetch afterwards. Default: what the action touches. */
+  refresh?: QueryKey[] | ((v: V) => QueryKey[])
   onFail?: (e: Error, v: V) => void
+  /** A button on the failure toast, e.g. "Open". */
+  failAction?: (v: V) => { label: string; onClick: () => void } | undefined
 }
+
+const keysOf = <V>(k: QueryKey[] | ((v: V) => QueryKey[]), v: V) => (typeof k === "function" ? k(v) : k)
 
 /** One helper for every mutation, so each is optimistic with rollback in the same way. */
 export function useOptimistic<V, R = unknown>(o: OptimisticOptions<V, R>) {
   const qc = useQueryClient()
-  return useMutation<R, Error, V, { snapshot: Snapshot }>({
+  return useMutation<R, Error, V, { undo: Undo }>({
     mutationFn: o.mutationFn,
     onMutate: async (v) => {
-      await Promise.all(o.touches.map((queryKey) => qc.cancelQueries({ queryKey })))
-      const snapshot = o.touches.flatMap((queryKey) => qc.getQueriesData({ queryKey }))
-      o.apply(qc, v)
-      return { snapshot }
+      const touches = keysOf(o.touches, v)
+      await Promise.all(touches.map((queryKey) => qc.cancelQueries({ queryKey })))
+      const snapshot: Snapshot = touches.flatMap((queryKey) => qc.getQueriesData({ queryKey }))
+      const undo = o.apply(qc, v)
+      return {
+        undo:
+          undo ??
+          ((c) => {
+            for (const [key, data] of snapshot) c.setQueryData(key, data)
+          }),
+      }
     },
     onError: (e, v, ctx) => {
-      for (const [key, data] of ctx?.snapshot ?? []) qc.setQueryData(key, data)
-      toast.add({ title: o.failTitle, description: e.message, type: "error" })
+      ctx?.undo(qc)
+      const action = o.failAction?.(v)
+      toast.add({
+        title: o.failTitle,
+        description: e.message,
+        type: "error",
+        ...(action && { actionProps: { children: action.label, onClick: action.onClick } }),
+      })
       o.onFail?.(e, v)
     },
-    onSettled: () => (o.refresh ? Promise.all(o.refresh.map((queryKey) => qc.invalidateQueries({ queryKey }))) : qc.invalidateQueries()),
+    onSettled: (_d, _e, v) => Promise.all(keysOf(o.refresh ?? o.touches, v).map((queryKey) => qc.invalidateQueries({ queryKey }))),
   })
 }
 
 let tempId = -1
 const nextTempId = () => tempId--
 
-const CARD_KEYS: QueryKey[] = [["cards"], ["card"], ["home"], ["projects"], ["project"]]
+const cardKeys = (id: number): QueryKey[] => [["cards"], ["card", id], ["home"], ["projects"], ["project"]]
 
 /** Does a card still belong in a list that was fetched with these filters? Mirrors the server. */
 function belongs(card: Card, q: CardQuery) {
@@ -160,18 +180,21 @@ function belongs(card: Card, q: CardQuery) {
 }
 
 /** Change one card everywhere it's shown: its page, every list (leaving the ones it no longer fits), the home counts. */
-function patchCard(qc: QueryClient, id: number, fn: (c: Card) => Card, event?: { type: string; body: string | null }) {
+function patchCard(qc: QueryClient, id: number, fn: (c: Card) => Card, event?: { type: string; body: string | null }): Undo {
   let before: Card | undefined
   let after: Card | undefined
+  let eventId: number | undefined
+  const inLists: [QueryKey, number][] = []
   qc.setQueriesData<{ card: Card; events: CardEvent[] }>({ queryKey: ["card", id] }, (d) => {
     if (!d) return d
     before = d.card
     after = fn(d.card)
+    eventId = event ? nextTempId() : undefined
     const events = event
       ? [
           ...d.events,
           {
-            id: nextTempId(),
+            id: eventId!,
             cardId: id,
             at: Date.now(),
             actor: "me" as const,
@@ -185,11 +208,13 @@ function patchCard(qc: QueryClient, id: number, fn: (c: Card) => Card, event?: {
   for (const [key, list] of qc.getQueriesData<Card[]>({
     queryKey: ["cards"],
   })) {
-    if (!list?.some((c) => c.id === id)) continue
+    const index = list?.findIndex((c) => c.id === id) ?? -1
+    if (index < 0) continue
+    inLists.push([key, index])
     const q = (key[1] ?? {}) as CardQuery
     qc.setQueryData<Card[]>(
       key,
-      list.flatMap((c) => {
+      list!.flatMap((c) => {
         if (c.id !== id) return [c]
         before ??= c
         const next = fn(c)
@@ -219,6 +244,23 @@ function patchCard(qc: QueryClient, id: number, fn: (c: Card) => Card, event?: {
       )
     }
   }
+
+  // Undo touches only this card: other actions that landed meanwhile keep their results.
+  return (c) => {
+    if (!before) return
+    const original = before
+    c.setQueryData<{ card: Card; events: CardEvent[] }>(["card", id], (d) => d && { card: original, events: d.events.filter((e) => e.id !== eventId) })
+    for (const [key, index] of inLists) {
+      c.setQueryData<Card[]>(key, (list) => {
+        if (!list) return list
+        if (list.some((x) => x.id === id)) return list.map((x) => (x.id === id ? original : x))
+        const next = [...list]
+        next.splice(Math.min(index, next.length), 0, original)
+        return next
+      })
+    }
+    c.invalidateQueries({ queryKey: ["home"] })
+  }
 }
 
 function useCardMutation<V extends { id: number }>(
@@ -226,13 +268,18 @@ function useCardMutation<V extends { id: number }>(
   path: string,
   body: (v: V) => unknown,
   patch: (c: Card, v: V) => Card,
-  event?: (v: V) => { type: string; body: string | null }
+  event?: (v: V) => { type: string; body: string | null },
+  draft?: (v: V) => Draft | undefined
 ) {
+  const navigate = useNavigate()
   return useOptimistic<V, Card>({
     failTitle,
-    touches: CARD_KEYS,
+    touches: (v) => cardKeys(v.id),
     mutationFn: (v) => api<Card>(`/cards/${v.id}/${path}`, { method: "POST", json: body(v) }),
     apply: (qc, v) => patchCard(qc, v.id, (c) => patch(c, v), event?.(v)),
+    // Don't pull you back: keep what you typed for this card, send it to the back of the queue, and offer a way to it.
+    onFail: (_e, v) => setDraft(v.id, draft?.(v) ?? {}, path !== "note"),
+    failAction: (v) => ({ label: "Open", onClick: () => navigate(`/cards/${v.id}`) }),
   })
 }
 
@@ -253,7 +300,8 @@ export function useCardActions() {
       (v) => ({
         type: "answered",
         body: [v.answer.choice && `Chose: ${v.answer.choice}`, v.answer.text].filter(Boolean).join("\n"),
-      })
+      }),
+      (v) => ({ mode: "reply", picked: v.answer.choice ?? null, text: v.answer.via === "tap" ? undefined : v.answer.text })
     ),
     decline: useCardMutation<{ id: number; reason?: string }>(
       "Couldn't decline it",
@@ -288,14 +336,16 @@ export function useCardActions() {
         deferredUntil: null,
         followups: [...c.followups, { q: v.question.trim(), askedAt: Date.now(), via: v.via }],
       }),
-      (v) => ({ type: "more_info_requested", body: v.question.trim() })
+      (v) => ({ type: "more_info_requested", body: v.question.trim() }),
+      (v) => ({ mode: "ask", text: v.question })
     ),
     note: useCardMutation<{ id: number; body: string }>(
       "Your note didn't go through",
       "note",
       (v) => ({ body: v.body }),
       (c) => c,
-      (v) => ({ type: "note", body: v.body })
+      (v) => ({ type: "note", body: v.body }),
+      (v) => ({ mode: "note", text: v.body })
     ),
   }
 }
@@ -392,12 +442,13 @@ export function useFeedbackActions() {
       failTitle: "Couldn't change the status",
       touches: FB,
       mutationFn: (v) => api(`/feedback/items/${v.id}`, { method: "PATCH", json: v }),
-      apply: (qc, v) =>
+      apply: (qc, v) => {
         patchItem(qc, v.id, (i) => ({
           ...i,
           ...(v.body && { body: v.body }),
           ...(v.status && { status: v.status }),
-        })),
+        }))
+      },
     }),
     comment: useOptimistic<{ itemId: number; body: string }>({
       failTitle: "Your comment didn't go through",
@@ -455,8 +506,12 @@ export function useSaveSettings() {
     failTitle: "Setting not saved",
     touches: [["settings"]],
     mutationFn: (patch) => api<Settings>("/settings", { method: "PATCH", json: patch }),
-    apply: (qc, patch) => qc.setQueryData<Settings>(["settings"], (s) => s && { ...s, ...patch }),
-    refresh: [["settings"]],
+    apply: (qc, patch) => {
+      const old = qc.getQueryData<Settings>(["settings"])
+      qc.setQueryData<Settings>(["settings"], (s) => s && { ...s, ...patch })
+      // Undo only the keys this change touched.
+      return (c) => c.setQueryData<Settings>(["settings"], (s) => s && old && { ...s, ...Object.fromEntries(Object.keys(patch).map((k) => [k, old[k as keyof Settings]])) })
+    },
   })
 }
 

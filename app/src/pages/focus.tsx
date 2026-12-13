@@ -9,6 +9,7 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTi
 import { Skeleton } from "@/components/ui/skeleton"
 import { useAutoAdvance } from "@/lib/advance"
 import { useCards } from "@/lib/api"
+import { useFailedIds } from "@/lib/drafts"
 
 /** One card at a time, from whichever door was chosen. Leave whenever; nothing is tracked. */
 export function FocusPage() {
@@ -25,6 +26,8 @@ export function FocusPage() {
   // With auto-advance off, the card you just handled stays up with a "Next card" button.
   const [justDone, setJustDone] = useState<Card | null>(null)
   const advance = useAutoAdvance()
+  // A card whose send failed goes to the back, so a failure never pulls you away from the one you are on.
+  const failed = useFailedIds()
   const [skipped, setSkipped] = useState<number[]>([])
 
   const { data, isLoading } = useCards({
@@ -40,9 +43,9 @@ export function FocusPage() {
   const queue = useMemo(() => {
     // Answered cards leave this list at once (optimistic), and come back if the server says no.
     const list = data ?? []
-    const fresh = list.filter((c) => !skipped.includes(c.id))
-    return [...fresh, ...list.filter((c) => skipped.includes(c.id))]
-  }, [data, skipped, seed])
+    const later = (c: Card) => skipped.includes(c.id) || failed.includes(c.id)
+    return [...list.filter((c) => !later(c)), ...list.filter(later)]
+  }, [data, skipped, failed, seed])
   const card = queue[0]
 
   const title = project

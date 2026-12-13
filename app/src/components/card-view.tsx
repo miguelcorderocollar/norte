@@ -24,6 +24,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { toast } from "@/components/ui/toast"
 import { useCardActions } from "@/lib/api"
+import { clearDraft, useDraft, type Draft } from "@/lib/drafts"
 import { ago, snoozeOptions, when } from "@/lib/time"
 import { cn } from "@/lib/utils"
 import { Icon, KIND_ICON } from "./icons"
@@ -82,10 +83,16 @@ const MODES = {
 type Mode = keyof typeof MODES
 
 /** One card, answerable in seconds: the agent's pick in one tap, a choice, a few words, or a voice note. */
-export function CardView({ card, onDone }: Props) {
+export function CardView(props: Props) {
+  // A failed send leaves a draft for this card. A new draft remounts the form with it filled in.
+  const draft = useDraft(props.card.id)
+  return <CardForm key={draft?.n ?? 0} draft={draft} {...props} />
+}
+
+function CardForm({ card, onDone, draft }: Props & { draft?: Draft }) {
   const actions = useCardActions()
-  const [picked, setPicked] = useState<string | null>(null)
-  const [mode, setMode] = useState<Mode>("reply")
+  const [picked, setPicked] = useState<string | null>(draft?.picked ?? null)
+  const [mode, setMode] = useState<Mode>(draft?.mode ?? "reply")
   const [declineOpen, setDeclineOpen] = useState(false)
   const [reason, setReason] = useState("")
   const [changing, setChanging] = useState(false)
@@ -95,6 +102,7 @@ export function CardView({ card, onDone }: Props) {
   const answer = (choice?: string, text?: string, via: "tap" | "text" | "voice" = "tap") => {
     // For offers, "No" is a decline, so it's remembered.
     if (card.type === "offer" && choice === "No" && !text) return setDeclineOpen(true)
+    clearDraft(card.id)
     actions.answer.mutate({
       id: card.id,
       answer: { choice: choice ?? undefined, text, via },
@@ -105,6 +113,7 @@ export function CardView({ card, onDone }: Props) {
   }
 
   const decline = () => {
+    clearDraft(card.id)
     actions.decline.mutate({ id: card.id, reason: reason.trim() || undefined })
     setDeclineOpen(false)
     setReason("")
@@ -116,6 +125,7 @@ export function CardView({ card, onDone }: Props) {
   }
 
   const defer = (until: number, label: string) => {
+    clearDraft(card.id)
     actions.defer.mutate({ id: card.id, until })
     toast.add({
       title: `Back ${label.toLowerCase()}`,
@@ -125,6 +135,7 @@ export function CardView({ card, onDone }: Props) {
   }
 
   const send = (text: string, via: "text" | "voice") => {
+    clearDraft(card.id)
     if (mode === "ask") {
       actions.moreInfo.mutate({ id: card.id, question: text, via })
       onDone?.("asked")
@@ -235,6 +246,7 @@ export function CardView({ card, onDone }: Props) {
                 mode === "reply" ? (picked ? `Add a note to "${picked}" (optional)` : card.choices.length ? "Or say it in your own words" : m.placeholder) : m.placeholder
               }
               submitLabel={mode === "reply" && picked ? "Send with note" : m.send}
+              initialText={draft?.text}
               onSubmit={send}
             />
             {m.hint && <p className="text-xs text-muted-foreground">{m.hint}</p>}

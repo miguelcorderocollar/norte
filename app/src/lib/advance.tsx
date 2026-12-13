@@ -1,7 +1,9 @@
+import { useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "react-router"
 import { Button } from "@/components/ui/button"
 import { toast } from "@/components/ui/toast"
-import { useCards, useSaveSettings, useSettings, type CardQuery } from "./api"
+import { api, qs, useCards, useSaveSettings, useSettings, type CardQuery } from "./api"
+import type { Card } from "@shared/model"
 
 /** The queue "Waiting on you" shows: the next card to move on to when none is chosen. */
 export const WAITING_QUERY: CardQuery = {
@@ -14,12 +16,14 @@ export const WAITING_QUERY: CardQuery = {
  * What happens after you answer a card: move on to the next waiting one (a setting, on by default).
  * The first time, a short notice says so and offers both ways out.
  */
-export function useAutoAdvance() {
+export function useAutoAdvance({ prefetch = false }: { prefetch?: boolean } = {}) {
   const settings = useSettings()
   const save = useSaveSettings()
   const navigate = useNavigate()
-  const waiting = useCards(WAITING_QUERY)
+  const qc = useQueryClient()
   const enabled = settings.data?.autoAdvance ?? true
+  // Pages that move on from a single card (not focus, which has its own queue) warm the list so moving on is instant.
+  useCards(WAITING_QUERY, { enabled: prefetch && enabled })
 
   /** Explain the move once. Call it right after the card moves on. */
   const explain = (answeredId: number) => {
@@ -60,16 +64,16 @@ export function useAutoAdvance() {
   }
 
   /** From a single card's page: open the next waiting card, or go home when that was the last. */
-  const goNext = (currentId: number) => {
-    const next = waiting.data?.find((c) => c.id !== currentId)
+  const goNext = async (currentId: number) => {
+    // The cached list already has this card taken out (optimistic). If it isn't there yet, fetch it rather than guess.
+    const key = ["cards", WAITING_QUERY]
+    const list = qc.getQueryData<Card[]>(key) ?? (await qc.fetchQuery({ queryKey: key, queryFn: () => api<Card[]>(`/cards?${qs(WAITING_QUERY)}`) }).catch(() => undefined))
+    const next = list?.find((c) => c.id !== currentId)
     if (next) navigate(`/cards/${next.id}`, { replace: true })
-    else {
-      toast.add({
-        title: "That was the last one",
-        description: "Nothing else is waiting on you.",
-      })
+    else if (list) {
+      toast.add({ title: "That was the last one", description: "Nothing else is waiting on you." })
       navigate("/", { replace: true })
-    }
+    } else navigate("/focus", { replace: true }) // couldn't load the list: focus loads it itself
     explain(currentId)
   }
 
