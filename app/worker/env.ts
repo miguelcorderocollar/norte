@@ -4,6 +4,8 @@ export interface Env {
   DEV_MODE: string
   DEV_MCP_TOKEN?: string
   OPENROUTER_API_KEY?: string
+  /** "true" lets /api/dev/backfill-titles run outside dev mode. Leave unset. */
+  TITLE_BACKFILL?: string
   /** Voice calls: only ever used here to mint short-lived client secrets. */
   OPENAI_API_KEY?: string
   VAPID_PUBLIC_KEY?: string

@@ -145,6 +145,9 @@ export type FeedbackItem = {
   author: "me" | "agent"
   authorName: string | null
   body: string
+  /** Short title: first words at once, then a model title; "manual" once Miguel edits it. */
+  title: string
+  titleSource: "fallback" | "auto" | "manual"
   status: FeedbackStatus
   seenByAgentAt: number | null
   seenByMeAt: number | null

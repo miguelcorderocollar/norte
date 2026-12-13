@@ -1,53 +1,10 @@
 import { readdirSync, readFileSync } from "node:fs"
-import { DatabaseSync } from "node:sqlite"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import type { Env } from "./env"
 import { runScheduler } from "./notify"
 
-/** A minimal D1 stand-in over node:sqlite that counts every query (a batch of n counts as n, like D1 subrequests). */
-function fakeD1() {
-  const db = new DatabaseSync(":memory:")
-  const counter = { queries: 0 }
-  const stmt = (sql: string, args: unknown[] = []) => ({
-    sql,
-    args,
-    bind: (...a: unknown[]) => stmt(sql, a),
-    run: async () => {
-      counter.queries++
-      return exec(sql, args)
-    },
-    all: async () => {
-      counter.queries++
-      return { results: db.prepare(sql).all(...(args as never[])) }
-    },
-    first: async () => {
-      counter.queries++
-      return db.prepare(sql).get(...(args as never[])) ?? null
-    },
-  })
-  const exec = (sql: string, args: unknown[]) => {
-    const r = db.prepare(sql).run(...(args as never[]))
-    return { success: true, results: [], meta: { changes: Number(r.changes), last_row_id: Number(r.lastInsertRowid) } }
-  }
-  const DB = {
-    prepare: (sql: string) => stmt(sql),
-    batch: async (stmts: ReturnType<typeof stmt>[]) => {
-      counter.queries += stmts.length
-      const out = []
-      db.exec("BEGIN")
-      try {
-        for (const s of stmts) out.push(exec(s.sql, s.args))
-        db.exec("COMMIT")
-      } catch (e) {
-        db.exec("ROLLBACK")
-        throw e
-      }
-      return out
-    },
-  }
-  return { db, counter, DB: DB as unknown as D1Database }
-}
+import { fakeD1 } from "./test/fake-d1"
 
 describe("runScheduler", () => {
   it("handles 100 expiring cards in a bounded number of queries", async () => {

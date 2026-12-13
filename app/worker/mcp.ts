@@ -568,7 +568,7 @@ If Miguel already declined or answered something similar, you get that back inst
             .map((m) => `    ${m.author === "me" && !m.seenByAgentAt ? "[NEW] " : ""}${m.author === "me" ? "Miguel" : (m.authorName ?? "agent")}: ${m.body}`)
             .join("\n")
           const links = i.links.map((l) => `    link ${linkText(l)}`).join("\n")
-          return `- ${isNew ? "[NEW] " : ""}item ${i.id} (${i.status}) ${i.author === "me" ? "Miguel" : (i.authorName ?? "agent")}: ${i.body}${links ? `\n${links}` : ""}${comments ? `\n${comments}` : ""}`
+          return `- ${isNew ? "[NEW] " : ""}item ${i.id} "${i.title}" (${i.status}) ${i.author === "me" ? "Miguel" : (i.authorName ?? "agent")}: ${i.body}${links ? `\n${links}` : ""}${comments ? `\n${comments}` : ""}`
         })
         .join("\n")
       if (mark_seen) await markSeenByAgent(env, thread_id)

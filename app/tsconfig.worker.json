@@ -17,5 +17,5 @@
     "paths": { "@shared/*": ["./shared/*"] }
   },
   "include": ["worker", "shared"],
-  "exclude": ["worker/**/*.test.ts"]
+  "exclude": ["worker/**/*.test.ts", "worker/test/**"]
 }

@@ -65,7 +65,9 @@ export async function search(env: Env, f: SearchFilter): Promise<SearchResults> 
   for (const h of hits) {
     const type = kindType[h.kind]
     let hit: SearchHit | null = null
-    const base = { type, snippet: h.snip.trim(), threadId: null, itemId: null }
+    // An item's own title is indexed too: show it in front of the snippet.
+    const snippet = h.kind === "item" && h.title ? `${h.title} · ${h.snip.trim()}` : h.snip.trim()
+    const base = { type, snippet, threadId: null, itemId: null }
     if (h.kind === "project") {
       const r = projects.get(h.ref)
       if (r) hit = { ...base, kind: "project", id: h.ref, title: h.title, projectId: h.ref, projectName: r.name as string, status: null, updatedAt: r.at as number }
