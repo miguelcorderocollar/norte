@@ -2,7 +2,7 @@ import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "react-router"
 import { Add01Icon, ArrowRight01Icon, ChartHistogramIcon, Copy01Icon, Delete02Icon, Key01Icon, PlugSocketIcon } from "@hugeicons/core-free-icons"
-import { MCP_SCOPES, shortAppName, type Connection, type Settings, type TimeWindow } from "@shared/model"
+import { formatPerHour, MCP_SCOPES, shortAppName, TRANSCRIPTION_MODELS, type Connection, type Settings, type TimeWindow } from "@shared/model"
 import { PageHeader } from "@/components/app-shell"
 import { Icon } from "@/components/icons"
 import { useTheme } from "@/components/theme-provider"
@@ -311,6 +311,8 @@ function CardsCard({ s, set }: CardProps) {
   )
 }
 
+const modelItems = TRANSCRIPTION_MODELS.map((m) => ({ value: m.id, label: `${m.label} · ${formatPerHour(m.perHour)}` }))
+
 function VoiceCard({ s, set }: CardProps) {
   const me = useMe()
   return (
@@ -328,9 +330,24 @@ function VoiceCard({ s, set }: CardProps) {
             </Alert>
           )}
           <Field>
-            <FieldLabel htmlFor="model">Model</FieldLabel>
-            <Input id="model" defaultValue={s.transcriptionModel} onBlur={(e) => e.target.value !== s.transcriptionModel && set({ transcriptionModel: e.target.value })} />
-            <FieldDescription>Whisper Large v3 Turbo costs about $0.0002 a minute.</FieldDescription>
+            <FieldLabel htmlFor="model">
+              Model <Badge variant="secondary">Admin</Badge>
+            </FieldLabel>
+            <Select items={modelItems} value={s.transcriptionModel} onValueChange={(v) => v && v !== s.transcriptionModel && set({ transcriptionModel: v })}>
+              <SelectTrigger id="model" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  {TRANSCRIPTION_MODELS.map((m) => (
+                    <SelectItem key={m.id} value={m.id}>
+                      {m.label} · {formatPerHour(m.perHour)}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+            <FieldDescription>Prices are per hour of audio. A ten-second note costs a fraction of a cent on any of them.</FieldDescription>
           </Field>
           <Field>
             <FieldLabel htmlFor="lang">Language</FieldLabel>
