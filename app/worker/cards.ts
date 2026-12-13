@@ -657,29 +657,43 @@ export async function listCards(env: Env, f: CardFilter) {
 
 export async function homeSummary(env: Env): Promise<HomeSummary> {
   const t = now()
-  const waiting = await listCards(env, { status: ["waiting"], limit: 500 })
-  const answeredRow = await env.DB.prepare(`SELECT COUNT(*) AS n FROM cards WHERE person = ? AND status = 'answered'`)
-    .bind(PERSON)
-    .first<{ n: number }>()
-  const projects = await listProjects(env)
-  const kinds = new Map<Kind, number>()
-  for (const c of waiting) kinds.set(c.kind, (kinds.get(c.kind) ?? 0) + 1)
-  const fb = await env.DB.prepare(
-    `SELECT
+  // Independent reads run together: one round trip of waiting instead of five.
+  const [waitingRows, answeredRow, projects, fb, recent] = await Promise.all([
+    // Counts only: no need to load and map up to 500 whole cards.
+    env.DB.prepare(
+      `SELECT c.kind AS kind, COUNT(*) AS n, SUM(c.effort = 'tap') AS quick, SUM(c.blocking = 1) AS blocking
+       FROM cards c WHERE c.person = ? AND c.status = 'waiting' AND (c.deferred_until IS NULL OR c.deferred_until <= ?)
+       GROUP BY c.kind`,
+    )
+      .bind(PERSON, t)
+      .all<{ kind: string; n: number; quick: number; blocking: number }>(),
+    env.DB.prepare(`SELECT COUNT(*) AS n FROM cards WHERE person = ? AND status = 'answered'`).bind(PERSON).first<{ n: number }>(),
+    listProjects(env),
+    env.DB.prepare(
+      `SELECT
       (SELECT COUNT(*) FROM feedback_items i JOIN feedback_threads t ON t.id = i.thread_id WHERE t.person = ? AND i.author = 'agent' AND i.seen_by_me_at IS NULL) +
       (SELECT COUNT(*) FROM feedback_comments m JOIN feedback_items i ON i.id = m.item_id JOIN feedback_threads t ON t.id = i.thread_id WHERE t.person = ? AND m.author = 'agent' AND m.seen_by_me_at IS NULL) AS n`,
-  )
-    .bind(PERSON, PERSON)
-    .first<{ n: number }>()
-  const recent = await env.DB.prepare(
-    `${CARD_SELECT} WHERE c.person = ? AND c.status = 'picked_up' AND c.picked_up_at > ? ORDER BY c.picked_up_at DESC LIMIT 5`,
-  )
-    .bind(PERSON, t - 3 * DAY)
-    .all()
+    )
+      .bind(PERSON, PERSON)
+      .first<{ n: number }>(),
+    env.DB.prepare(`${CARD_SELECT} WHERE c.person = ? AND c.status = 'picked_up' AND c.picked_up_at > ? ORDER BY c.picked_up_at DESC LIMIT 5`)
+      .bind(PERSON, t - 3 * DAY)
+      .all(),
+  ])
+  const kinds = new Map<Kind, number>()
+  let waiting = 0
+  let quick = 0
+  let blocking = 0
+  for (const r of waitingRows.results) {
+    kinds.set(r.kind as Kind, r.n)
+    waiting += r.n
+    quick += r.quick ?? 0
+    blocking += r.blocking ?? 0
+  }
   return {
-    waiting: waiting.length,
-    quick: waiting.filter((c) => c.effort === "tap").length,
-    blocking: waiting.filter((c) => c.blocking).length,
+    waiting,
+    quick,
+    blocking,
     answeredNotPickedUp: answeredRow?.n ?? 0,
     projects: projects
       .filter((p) => p.waiting > 0)

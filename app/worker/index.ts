@@ -35,7 +35,7 @@ import {
 } from "./feedback"
 import { handleMcp } from "./mcp"
 import { getStats } from "./stats"
-import { ensureMigrated } from "./migrate"
+import { ensureMigrated, isMigrated } from "./migrate"
 import {
   countSubscriptions,
   latestNotification,
@@ -56,11 +56,12 @@ import { createVoiceSession, endVoiceCall, listVoiceCalls, recordVoiceAction, re
 /** What the voice agent can say when a card isn't open any more. */
 const notOpenMessage = (status: string) => `That card is already ${status.replace("_", " ")}.`
 
-type App = { Bindings: Env }
+type Session = Awaited<ReturnType<ReturnType<typeof getAuth>["api"]["getSession"]>>
+type App = { Bindings: Env; Variables: { session: Session } }
 const app = new Hono<App>()
 
 app.use("*", async (c, next) => {
-  await ensureMigrated(c.env)
+  if (!isMigrated()) await ensureMigrated(c.env)
   return next()
 })
 
@@ -72,6 +73,7 @@ app.use("*", async (c, next) => {
  */
 async function requireMe(c: Context<App>, next: Next) {
   const session = await getAuth(c.env, new URL(c.req.url).origin).api.getSession({ headers: c.req.raw.headers })
+  c.set("session", session)
   if (session || isDev(c.env)) return next()
   return c.json({ error: "Not signed in." }, 401)
 }
@@ -87,7 +89,7 @@ app.on(["GET", "POST"], "/api/auth/*", (c) => getAuth(c.env, new URL(c.req.url).
 app.all("/mcp", async (c) => {
   const auth = c.req.header("Authorization") ?? ""
   const token = auth.replace(/^Bearer\s+/i, "")
-  const machine = token ? await verifyToken(c.env, token) : null
+  const machine = token ? await verifyToken(c.env, token, c.executionCtx) : null
   if (!machine) {
     return c.json({ jsonrpc: "2.0", error: { code: -32001, message: "Missing or invalid Norte token" }, id: null }, 401, {
       "WWW-Authenticate": 'Bearer realm="norte"',
@@ -105,7 +107,7 @@ const id = (c: Context<App>) => Number(c.req.param("id"))
 const list = (v?: string) => (v ? v.split(",").filter(Boolean) : undefined)
 
 api.get("/me", async (c) => {
-  const session = await getAuth(c.env, new URL(c.req.url).origin).api.getSession({ headers: c.req.raw.headers })
+  const session = c.get("session") // already looked up by requireMe
   return c.json({
     user: session ? { name: session.user.name, email: session.user.email, image: session.user.image ?? null } : null,
     signIn: { github: !!(c.env.GITHUB_CLIENT_ID && c.env.GITHUB_CLIENT_SECRET), email: true },
