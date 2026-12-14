@@ -92,7 +92,7 @@ export function DesktopCards() {
   const snooze = (card: Card | undefined) => {
     if (!card || (card.status !== "waiting" && card.status !== "needs_info")) return
     const d = snoozeDefault()
-    actions.defer.mutate({ id: card.id, until: d.until })
+    actions.defer.mutate({ id: card.id, until: d.until, from: "list" })
     toast.add({ title: `Snoozed until ${d.label}`, description: "Out of sight until then." })
     sent("snooze", "Snoozed")
     moveOn(card.id)

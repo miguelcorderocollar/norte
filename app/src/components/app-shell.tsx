@@ -6,6 +6,7 @@ import { Icon } from "./icons"
 import { Logo } from "./logo"
 import { Kbd } from "./ui/kbd"
 import { useSearchDialog } from "./search"
+import { usePageViews } from "@/lib/use-page-views"
 import { Feel } from "./feel"
 import { QuickFeedback } from "./quick-feedback"
 import { MoveFeedback } from "./move-feedback"
@@ -27,6 +28,7 @@ export function AppShell() {
   const feedbackDot = (home.data?.feedbackUnseenByMe ?? 0) > 0
   const focus = pathname.startsWith("/focus") || pathname.startsWith("/call")
   const search = useSearchDialog()
+  usePageViews()
   // From 1024px the desktop frame takes over (design/desktop/README.md). Below it, nothing changes.
   const desktop = useIsDesktop()
   if (desktop) return <DesktopShell />

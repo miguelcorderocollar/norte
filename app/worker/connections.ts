@@ -96,6 +96,33 @@ export async function verifyConnection(env: Env, clientId: string, userId: strin
   return { name: r.name?.trim() || "An app", scopes: list(r.scopes) }
 }
 
+/** Ever approved: Miguel consented, it holds a refresh token, or it has a `mcp_client_use` row (first call or revoke). */
+const APPROVED = `(EXISTS (SELECT 1 FROM oauthConsent WHERE clientId = o.clientId)
+  OR EXISTS (SELECT 1 FROM oauthRefreshToken WHERE clientId = o.clientId)
+  OR EXISTS (SELECT 1 FROM mcp_client_use WHERE client_id = o.clientId))`
+
+/**
+ * Registration is open and each one is a D1 write, so a script could spend the free plan's daily writes (#116).
+ * Past this many unapproved clients from the last 24 hours, registration refuses until the sweep clears them.
+ * Claude.ai, Claude Code and ChatGPT register once per connection, so normal use stays far below it.
+ */
+export const MAX_UNAPPROVED_CLIENTS = 200
+
+/** Exported for the query-plan test. */
+export const RECENT_UNAPPROVED_SQL = `SELECT COUNT(*) AS n FROM (SELECT 1 FROM oauthClient o WHERE o.createdAt >= ? AND NOT ${APPROVED} LIMIT ?)`
+
+/**
+ * Whether one more client may register. It reads at most `MAX_UNAPPROVED_CLIENTS` entries of the `createdAt`
+ * index (0022), each with three indexed lookups, so the check stays cheap even under a flood.
+ */
+export async function registrationOpen(env: Env): Promise<boolean> {
+  const since = new Date(now() - 24 * 60 * 60 * 1000).toISOString()
+  const r = await env.DB.prepare(RECENT_UNAPPROVED_SQL)
+    .bind(since, MAX_UNAPPROVED_CLIENTS)
+    .first<{ n: number }>()
+  return (r?.n ?? 0) < MAX_UNAPPROVED_CLIENTS
+}
+
 /**
  * Clients that registered themselves but were never approved only fill the table.
  * Registration is open (that's how Claude.ai and ChatGPT connect), so the scheduler sweeps them after a day.

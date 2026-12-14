@@ -41,6 +41,16 @@ cloudflared tunnel --url http://localhost:5173    # prints https://<random>.tryc
 
 Open that URL on the Android phone in Chrome, then **Add to Home screen**, then Settings → **Notify this device**. The tunnel URL changes every time, and anyone with it can open the app while it runs, because dev mode has no login. Use it for short tests only.
 
+## Sharing into Norte
+
+**Android:** with Norte installed as an app (Add to Home screen), it shows in the share sheet. Share text or a link from any app and Norte opens the quick-note sheet with it filled in. Edit it if you like, tap **File it**, and an AI routes it to a project. Images aren't supported yet; they come with attachments (#91). This runs on `share_target` in `public/manifest.webmanifest` (a GET to `/share` with `title`, `text` and `url`). If you're signed out you sign in first and land back on the share. You may need to reinstall the app once for Android to pick up the new manifest.
+
+**iPhone:** Safari has no share targets, so use an Apple Shortcut:
+1. Shortcuts → **+** → name it "Send to Norte". Open its settings and turn on **Show in Share Sheet**; set it to accept URLs and Text.
+2. Add **URL Encode** (Encode) on *Shortcut Input*.
+3. Add **Open URLs** with `https://norte.mcc-apps.workers.dev/share?text=` followed by the **Encoded Text** variable.
+4. Share from any app, then pick "Send to Norte". Norte opens with the note ready. (Untested here; no iPhone.)
+
 ## Deploying to Cloudflare
 
 **Live:** https://norte.mcc-apps.workers.dev. The account's workers.dev subdomain is `mcc-apps` (changeable in the dashboard).
@@ -59,6 +69,17 @@ Open that URL on the Android phone in Chrome, then **Add to Home screen**, then 
 
 The `cf` CLI and `cloudflare.config.ts` are new (late 2026) and replace `wrangler.jsonc`. If a step above has drifted, `npx cf --help` is the source of truth.
 
+## Usage analytics (PostHog)
+
+Norte can count which features get used, with PostHog (EU cloud, `eu.i.posthog.com`). It is **off until a key is set**: with no key the build never loads PostHog and sends nothing.
+
+- **The key:** the PostHog project's API key (starts `phc_`; it's public by design, not a secret). It is a build-time variable, so set it where the production build runs: `cd app && VITE_POSTHOG_KEY=phc_... npm run deploy`, or put the line `VITE_POSTHOG_KEY=phc_...` in `app/.env.production.local` (git-ignored). Optional: `VITE_POSTHOG_HOST` to change the host.
+- **Locally** it stays off unless you put the same variable in `app/.env.local`.
+- **Dashboards:** https://eu.posthog.com, project "Norte" (Miguel creates it). Events are `page_view`, `card_answer`, `card_more_info`, `card_snooze` (with `from`: card, swipe or list), `card_decline`, `card_note`, `card_priority`, `swipe`, `quick_note`, `feedback_added`, `search`, `call_start`, `call_end`, `call_action` and `settings_changed`.
+- **Privacy:** properties are ids, kinds and counts only. No card or note text, emails or names. Anonymous (no person profiles, no identify), autocapture and session recording are off.
+- **Off switch:** Settings → Usage analytics. It is stored on the device (localStorage `norte.analytics`), and when off nothing loads or is sent.
+- **Code:** everything goes through `track(event, props)` in `app/src/lib/analytics.ts`. `posthog-js` is a dynamic import, so the main chunk doesn't carry it.
+
 ## Connecting Claude.ai, ChatGPT and other remote MCP clients (OAuth, #85)
 
 Bearer keys (Settings → Agents) still work for CLI agents. Web apps that can't send a header sign in with OAuth instead.
@@ -75,7 +96,7 @@ A tool without its scope answers with an error that names the scope. Feedback st
 
 **Disconnect:** Settings → Connected apps → Revoke. It deletes the app's consent and tokens, and `/mcp` checks the consent on every call, so the app stops at once, not when its access token (1 hour) expires. Each call also uses only the scopes in both the token and the current consent, so reconnecting with fewer scopes narrows tokens issued before. Without `read`, write tools confirm with the card number and don't print the card. Last used is written at most once a minute.
 
-**How it works:** Better Auth's `mcp` plugin (`@better-auth/mcp`, on `@better-auth/oauth-provider` and the `jwt` plugin) in `worker/auth.ts`. OAuth 2.1 with PKCE (S256 only) and open dynamic client registration; tokens are ES256 JWTs bound to `<origin>/mcp`, refresh tokens last 90 days and the app always gets `offline_access` so it doesn't sign in hourly. Discovery: `/.well-known/oauth-protected-resource/mcp` and `/.well-known/oauth-authorization-server/api/auth` (both reach the Worker first: `runWorkerFirst` in `cloudflare.config.ts`). The signing keys live in D1 (`jwks`), encrypted with `BETTER_AUTH_SECRET`, so there's no new secret. Tables are in `migrations/0019_mcp_oauth.sql`. Registration is open because that's how these apps connect; a registered app can do nothing until the signed-in person approves it, and the scheduler deletes clients nobody approved after a day (never one that was approved and later revoked). A client name over 200 characters is refused, and names are cut to 60 on screen. Better Auth is built once per isolate (the signing keys are cached with it), so a token check doesn't read D1 for keys.
+**How it works:** Better Auth's `mcp` plugin (`@better-auth/mcp`, on `@better-auth/oauth-provider` and the `jwt` plugin) in `worker/auth.ts`. OAuth 2.1 with PKCE (S256 only) and open dynamic client registration; tokens are ES256 JWTs bound to `<origin>/mcp`, refresh tokens last 90 days and the app always gets `offline_access` so it doesn't sign in hourly. Discovery: `/.well-known/oauth-protected-resource/mcp` and `/.well-known/oauth-authorization-server/api/auth` (both reach the Worker first: `runWorkerFirst` in `cloudflare.config.ts`). The signing keys live in D1 (`jwks`), encrypted with `BETTER_AUTH_SECRET`, so there's no new secret. Tables are in `migrations/0019_mcp_oauth.sql`. Registration is open because that's how these apps connect; a registered app can do nothing until the signed-in person approves it, and the scheduler deletes clients nobody approved after a day (never one that was approved and later revoked). To keep a script from spending the free plan's daily D1 writes, registration answers 429 once 200 unapproved clients registered in the last 24 hours (`MAX_UNAPPROVED_CLIENTS` in `worker/connections.ts`); an isolate that saw it full refuses for 15 minutes without asking D1 again. If Claude.ai ever can't connect with a 429, that cap is why: it clears as the sweep removes day-old clients. A client name over 200 characters is refused, and names are cut to 60 on screen. Better Auth is built once per isolate (the signing keys are cached with it), so a token check doesn't read D1 for keys.
 
 **Things to know:**
 - Removing someone from `ALLOWED_GITHUB` or `ALLOWED_EMAILS` stops new sign-ins but **doesn't cut OAuth connections that already exist**. Revoke them in Settings → Connected apps (or delete the person's `oauthConsent` rows).

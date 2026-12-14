@@ -14,7 +14,7 @@ import { Icon } from "./icons"
 export function useSnooze(card: Card) {
   const { defer } = useCardActions()
   return (until: number, label: string) => {
-    defer.mutate({ id: card.id, until })
+    defer.mutate({ id: card.id, until, from: "list" })
     toast.add({ title: `Snoozed until ${label}`, description: "Out of sight until then." })
   }
 }

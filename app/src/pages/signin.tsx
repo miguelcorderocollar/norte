@@ -10,6 +10,9 @@ import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { afterSignIn, authClient, oauthQuery } from "@/lib/auth"
 
+/** A share survives sign-in: come back to /share with its text. Everything else lands on the home page. */
+const returnTo = () => (oauthQuery() || location.pathname !== "/share" ? afterSignIn() : location.pathname + location.search)
+
 /** Shown when the API says nobody is signed in. Only allow-listed people get past it. */
 export function SignInPage() {
   const options = useQuery({
@@ -23,7 +26,7 @@ export function SignInPage() {
 
   const github = async () => {
     setState("github")
-    const { error } = await authClient.signIn.social({ provider: "github", callbackURL: afterSignIn(), errorCallbackURL: "/" })
+    const { error } = await authClient.signIn.social({ provider: "github", callbackURL: returnTo(), errorCallbackURL: "/" })
     if (error) {
       setError(error.message ?? "GitHub sign-in failed.")
       setState("idle")
@@ -34,7 +37,7 @@ export function SignInPage() {
     e.preventDefault()
     setState("sending")
     setError(null)
-    const { error } = await authClient.signIn.magicLink({ email: email.trim(), callbackURL: afterSignIn(), errorCallbackURL: "/" })
+    const { error } = await authClient.signIn.magicLink({ email: email.trim(), callbackURL: returnTo(), errorCallbackURL: "/" })
     if (error) {
       setError(error.message ?? "Couldn't send the link.")
       setState("idle")

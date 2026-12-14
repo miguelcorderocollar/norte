@@ -166,6 +166,8 @@ export type Project = {
   accent: ProjectAccent | null
   /** Markdown, optional: how autonomous agents can be here, what is a card and what is not. */
   guidelines: string | null
+  /** When Miguel last saved stage or guidelines in the app. null: agents may still propose them (`set_project`). */
+  settingsOwnerAt: number | null
   /** What agents may do without asking first. Off means: ask with a card. */
   allowMerge: boolean
   allowDeploy: boolean
@@ -295,10 +297,11 @@ export type Settings = {
 /**
  * Transcription models Norte offers (OpenRouter ids). `perHour` is USD per hour of audio.
  * Sources, checked 2026-12-13: openrouter.ai/openai/<model> (per-second prices x 3600) and
+ * Turbo is from billed usage (a 3.6 s note cost $0.0000402 on 2026-12-13): its listed price was lower than what OpenRouter charged.
  * developers.openai.com/api/docs/pricing (gpt-4o-* estimated per-minute prices x 60).
  */
 export const TRANSCRIPTION_MODELS = [
-  { id: "openai/whisper-large-v3-turbo", label: "Whisper Large v3 Turbo", note: "Fast and cheap. The default.", perHour: 0.0108 },
+  { id: "openai/whisper-large-v3-turbo", label: "Whisper Large v3 Turbo", note: "Fast. The default.", perHour: 0.04 },
   { id: "openai/whisper-large-v3", label: "Whisper Large v3", note: "A little more accurate.", perHour: 0.0288 },
   { id: "openai/gpt-4o-mini-transcribe", label: "GPT-4o mini Transcribe", note: "Better with accents and noise.", perHour: 0.18 },
   { id: "openai/gpt-4o-transcribe", label: "GPT-4o Transcribe", note: "Most accurate.", perHour: 0.36 },

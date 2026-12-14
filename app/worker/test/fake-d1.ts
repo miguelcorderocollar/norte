@@ -14,7 +14,9 @@ export function fakeD1() {
     },
     all: async () => {
       counter.queries++
-      return { results: db.prepare(sql).all(...(args as never[])) }
+      const results = db.prepare(sql).all(...(args as never[]))
+      const { changes, id } = db.prepare(`SELECT changes() AS changes, last_insert_rowid() AS id`).get() as { changes: number; id: number }
+      return { results, meta: { changes, last_row_id: id } }
     },
     first: async () => {
       counter.queries++
@@ -22,11 +24,18 @@ export function fakeD1() {
     },
   })
   const exec = (sql: string, args: unknown[]) => {
-    const r = db.prepare(sql).run(...(args as never[]))
+    const st = db.prepare(sql)
+    // Reads in a batch return their rows, like D1 (Better Auth reads its schema this way).
+    if (st.columns().length) return { success: true, results: st.all(...(args as never[])), meta: { changes: 0, last_row_id: 0 } }
+    const r = st.run(...(args as never[]))
     return { success: true, results: [], meta: { changes: Number(r.changes), last_row_id: Number(r.lastInsertRowid) } }
   }
   const DB = {
     prepare: (sql: string) => stmt(sql),
+    exec: async (sql: string) => {
+      db.exec(sql)
+      return { count: 0, duration: 0 }
+    },
     batch: async (stmts: ReturnType<typeof stmt>[]) => {
       counter.queries += stmts.length
       const out = []

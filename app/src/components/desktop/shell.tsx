@@ -2,7 +2,6 @@ import { useState } from "react"
 import { Link, NavLink, Outlet, useLocation, useSearchParams } from "react-router"
 import { BubbleChatIcon, Folder01Icon, Home01Icon, InboxIcon, KeyboardIcon, PencilEdit02Icon, Search01Icon, Settings01Icon, Target02Icon } from "@hugeicons/core-free-icons"
 import type { HugeiconsIconProps } from "@hugeicons/react"
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Kbd } from "@/components/ui/kbd"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { useHome, useProjects } from "@/lib/api"
@@ -14,8 +13,8 @@ import { Logo, Mark } from "../logo"
 import { MoveFeedback } from "../move-feedback"
 import { OfflineChip } from "../offline-chip"
 import { ProjectMark } from "../project-icon"
+import { TypedNoteDialog } from "../quick-feedback"
 import { useSearchDialog } from "../search"
-import { VoiceInput } from "../voice-input"
 import { focusReply, ShortcutsOverlay, useKeys } from "./keys"
 
 const NAV = [
@@ -158,24 +157,8 @@ export function DesktopShell() {
       <OfflineChip />
       <ShortcutsOverlay open={keysOpen} onOpenChange={setKeysOpen} />
 
-      <Dialog open={noteOpen} onOpenChange={setNoteOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Note</DialogTitle>
-            <DialogDescription>Norte files it in the right project. You can move it after.</DialogDescription>
-          </DialogHeader>
-          <VoiceInput
-            autoFocus
-            rows={4}
-            placeholder="What did you notice, like or want changed?"
-            submitLabel="File it"
-            onSubmit={(text, _via, v) => {
-              setNoteOpen(false)
-              quick(v ? { voice: v } : { text })
-            }}
-          />
-        </DialogContent>
-      </Dialog>
+      {/* The same typed quick note as the phone's pencil button. */}
+      <TypedNoteDialog open={noteOpen} onOpenChange={setNoteOpen} onSend={quick} />
     </div>
   )
 }

@@ -15,6 +15,7 @@ import { CardsScreen, NotesScreen, prefetchDesktop } from "@/components/desktop/
 import { DESKTOP_QUERY } from "@/lib/use-desktop"
 import { FocusPage } from "@/pages/focus"
 import { HomePage } from "@/pages/home"
+import { SharePage } from "@/pages/share"
 import { OAuthConsentPage } from "@/pages/oauth-consent"
 import { SignInPage } from "@/pages/signin"
 import {
@@ -69,6 +70,7 @@ createRoot(document.getElementById("root")!).render(
                     <Route path="oauth/consent" element={<OAuthConsentPage />} />
                     <Route element={<AppShell />}>
                       <Route index element={<HomePage />} />
+                      <Route path="share" element={<SharePage />} />
                       <Route path="focus" element={<FocusPage />} />
                       <Route path="call" element={<CallRoute />} />
                       <Route

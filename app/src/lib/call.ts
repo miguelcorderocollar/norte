@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { countActions, emptyUsage, type VoiceAction, type VoiceCall, type VoiceSession, type VoiceUsage } from "@shared/voice"
 import { toast } from "@/components/ui/toast"
+import { track } from "./analytics"
 import { api } from "./api"
 import { CallTools } from "./call-tools"
 import { playSound, primeSounds } from "./sounds"
@@ -86,6 +87,7 @@ export function useVoiceCall() {
       r.ending = true
       r.cleanup?.()
       const secs = r.startedAt ? Math.round((Date.now() - r.startedAt) / 1000) : 0
+      track("call_end", { seconds: secs, actions: r.actions.length })
       setState("ended")
       setDoing(null)
       const text = summary?.trim() || (r.actions.length ? r.actions.map((a) => a.text).join(". ") + "." : "Nothing was changed.")
@@ -214,6 +216,7 @@ export function useVoiceCall() {
     setMuted(false)
     setSeconds(0)
     setState("connecting")
+    track("call_start")
     const t0 = performance.now()
     primeSounds() // a tap is what lets the phone play sounds
     r.tools = new CallTools({
@@ -221,6 +224,7 @@ export function useVoiceCall() {
       chime: playSound,
       log: (a, undo) => {
         r.actions.push(a)
+        track("call_action", { tool: a.tool })
         setActions((as) => [...as, { ...a, undo }])
         // Record it server-side too, so the summary counts what really happened, even if the tab dies.
         const id = r.callId

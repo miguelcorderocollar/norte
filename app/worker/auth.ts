@@ -3,6 +3,7 @@ import { APIError, createAuthMiddleware } from "better-auth/api"
 import { jwt, magicLink } from "better-auth/plugins"
 import { mcp } from "@better-auth/mcp"
 import { MCP_SCOPE_IDS } from "@shared/model"
+import { MAX_UNAPPROVED_CLIENTS, registrationOpen } from "./connections"
 import type { Env } from "./env"
 
 const list = (v?: string) =>
@@ -42,34 +43,51 @@ const REFRESH_TOKEN_SECONDS = 60 * 60 * 24 * 90
 const MAX_CLIENT_NAME = 200
 
 /**
+ * Once registration is full, this isolate refuses without asking D1 again for this long (the sweep's interval),
+ * so a flood of refused requests can't spend the daily D1 reads instead of the writes.
+ */
+const REGISTRATION_SHUT_MS = 15 * 60 * 1000
+
+/**
  * Two small rules for the OAuth endpoints.
- * - Registration refuses an absurd `client_name`.
+ * - Registration refuses an absurd `client_name`, and answers 429 once too many unapproved clients
+ *   registered in the last day (#116): anyone can register, and each one is a D1 write.
  * - Refresh tokens are only issued when the app asks for `offline_access`, and Claude.ai and ChatGPT
  *   don't always. Without one the app would have to sign in again every hour, so every request gets it.
  */
-const oauthRules = {
-  id: "norte-oauth-rules",
-  hooks: {
-    before: [
-      {
-        matcher: (ctx: { path?: string }) => ctx.path === "/oauth2/register",
-        handler: createAuthMiddleware(async (ctx) => {
-          const name = (ctx.body as { client_name?: unknown } | undefined)?.client_name
-          if (typeof name === "string" && name.length > MAX_CLIENT_NAME)
-            throw new APIError("BAD_REQUEST", { error: "invalid_client_metadata", error_description: `client_name is longer than ${MAX_CLIENT_NAME} characters` })
-        }),
-      },
-      {
-        matcher: (ctx: { path?: string }) => ctx.path === "/oauth2/authorize",
-        handler: createAuthMiddleware(async (ctx) => {
-          const scope = typeof ctx.query?.scope === "string" ? ctx.query.scope : ""
-          if (!scope || scope.split(/\s+/).includes("offline_access")) return
-          return { context: { query: { ...ctx.query, scope: `${scope} offline_access` } } }
-        }),
-      },
-    ],
-  },
-} satisfies BetterAuthPlugin
+const oauthRules = (env: Env) => {
+  let shutUntil = 0
+  const full = () =>
+    new APIError("TOO_MANY_REQUESTS", { error: "too_many_registrations", error_description: `More than ${MAX_UNAPPROVED_CLIENTS} unapproved apps registered in the last day. Try again later.` })
+  return {
+    id: "norte-oauth-rules",
+    hooks: {
+      before: [
+        {
+          matcher: (ctx: { path?: string }) => ctx.path === "/oauth2/register",
+          handler: createAuthMiddleware(async (ctx) => {
+            const name = (ctx.body as { client_name?: unknown } | undefined)?.client_name
+            if (typeof name === "string" && name.length > MAX_CLIENT_NAME)
+              throw new APIError("BAD_REQUEST", { error: "invalid_client_metadata", error_description: `client_name is longer than ${MAX_CLIENT_NAME} characters` })
+            if (Date.now() < shutUntil) throw full()
+            if (!(await registrationOpen(env))) {
+              shutUntil = Date.now() + REGISTRATION_SHUT_MS
+              throw full()
+            }
+          }),
+        },
+        {
+          matcher: (ctx: { path?: string }) => ctx.path === "/oauth2/authorize",
+          handler: createAuthMiddleware(async (ctx) => {
+            const scope = typeof ctx.query?.scope === "string" ? ctx.query.scope : ""
+            if (!scope || scope.split(/\s+/).includes("offline_access")) return
+            return { context: { query: { ...ctx.query, scope: `${scope} offline_access` } } }
+          }),
+        },
+      ],
+    },
+  } satisfies BetterAuthPlugin
+}
 
 /**
  * Better Auth, one instance per isolate and configuration.
@@ -140,7 +158,7 @@ function buildAuth(env: Env, origin: string) {
         accessTokenExpiresIn: ACCESS_TOKEN_SECONDS,
         refreshTokenExpiresIn: REFRESH_TOKEN_SECONDS,
       }),
-      oauthRules,
+      oauthRules(env),
       magicLink({
         expiresIn: 600,
         sendMagicLink: async ({ email, url }) => {
