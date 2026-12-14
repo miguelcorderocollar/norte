@@ -8,7 +8,7 @@ import { PageHeader } from "@/components/app-shell"
 import { PeopleCard, UsageCard as AdminUsageCard } from "@/components/people"
 import { ProfileCard, ProfileRow } from "@/components/profile"
 import { Icon } from "@/components/icons"
-import { McpAddress } from "@/components/mcp-address"
+import { McpAddress, mcpUrl } from "@/components/mcp-address"
 import { openWelcome } from "@/lib/welcome"
 import { useTheme } from "@/components/theme-provider"
 import { VoicePicker } from "@/components/voice-picker"
@@ -92,8 +92,8 @@ export function SettingsPage({ section }: { section: SettingsSection }) {
   if (section === "agents")
     return (
       <>
-        <AgentsCard />
         <ConnectedAppsCard />
+        <AgentsCard />
       </>
     )
   if (isLoading || !s) return <Skeleton className="h-96 w-full rounded-3xl" />
@@ -634,7 +634,8 @@ function AgentsCard() {
   return (
     <Card>
       <CardHeader>
-        <CardDescription>One key per machine. Agents connect to {origin}/mcp with it.</CardDescription>
+        <CardTitle>Keys</CardTitle>
+        <CardDescription>For agents that can't sign in. One key per machine, sent as a bearer header.</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         <div className="flex gap-2">
@@ -674,7 +675,16 @@ function AgentsCard() {
   )
 }
 
-/** Apps signed in with OAuth, like Claude.ai and ChatGPT (#85). Revoking is instant: the row goes first, the server catches up. */
+/** How to add Norte to an agent by sign-in: the address goes in, the agent opens Norte's consent page, you tap Allow. */
+const SIGN_IN_COMMANDS = (url: string) => [
+  { label: "Claude Code", text: `claude mcp add --scope user --transport http norte ${url}`, then: "Then /mcp, norte, Authenticate." },
+  { label: "Codex", text: `codex mcp add norte --url ${url}`, then: "Then codex mcp login norte." },
+]
+
+/**
+ * The main way in (#210): agents and apps that sign in with OAuth, like Claude Code, Claude.ai and ChatGPT (#85).
+ * Revoking is instant: the row goes first, the server catches up.
+ */
 function ConnectedAppsCard() {
   const qc = useQueryClient()
   const key = ["connections"]
@@ -698,14 +708,34 @@ function ConnectedAppsCard() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Connected apps</CardTitle>
-        <CardDescription>
-          Apps you signed in to Norte with, like Claude.ai or ChatGPT. In the app, add a custom connector with this address, then approve it here:
-        </CardDescription>
+        <CardTitle>Connect an agent</CardTitle>
+        <CardDescription>Add this address as an MCP server. The agent opens Norte in your browser; tap Allow. No key to copy.</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         <McpAddress />
-        {apps.data?.length === 0 && <p className="text-sm text-muted-foreground">No apps connected yet.</p>}
+        <details className="group/cmd">
+          <summary className="flex h-8 w-fit cursor-pointer list-none items-center gap-1 rounded-md text-sm font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden">
+            Commands
+            <Icon icon={ArrowRight01Icon} size={16} className="transition-transform duration-150 group-open/cmd:rotate-90" />
+          </summary>
+          <div className="flex flex-col gap-3 pt-2">
+            {SIGN_IN_COMMANDS(mcpUrl()).map((s) => (
+              <div key={s.label} className="flex flex-col gap-1">
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-medium">{s.label}</span>
+                  <Button variant="ghost" size="sm" onClick={() => navigator.clipboard.writeText(s.text).then(() => toast.add({ title: "Copied" }))}>
+                    <Icon icon={Copy01Icon} data-icon="inline-start" />
+                    Copy
+                  </Button>
+                </div>
+                <pre className="rounded-lg bg-muted p-2 font-mono text-xs break-all whitespace-pre-wrap">{s.text}</pre>
+                <p className="text-xs text-muted-foreground">{s.then}</p>
+              </div>
+            ))}
+            <p className="text-xs text-muted-foreground">Claude.ai and ChatGPT: add a custom connector with the address.</p>
+          </div>
+        </details>
+        {apps.data?.length === 0 && <p className="text-sm text-muted-foreground">Nothing connected yet.</p>}
         <div className="flex flex-col gap-2">
           {apps.data?.map((c) => {
             const scopes = c.scopes.map(scopeLabel).filter(Boolean)

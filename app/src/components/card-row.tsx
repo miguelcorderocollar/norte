@@ -1,6 +1,6 @@
 import { useRef, useState } from "react"
 import { Link, useNavigate } from "react-router"
-import { ArrowRight01Icon, CheckmarkCircle02Icon, Clock01Icon } from "@hugeicons/core-free-icons"
+import { ArrowRight01Icon, Clock01Icon } from "@hugeicons/core-free-icons"
 import { STATUS_LABEL, TYPE_LABEL, type Card } from "@shared/model"
 import { Button } from "@/components/ui/button"
 import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@/components/ui/item"
@@ -10,6 +10,7 @@ import { Icon } from "./icons"
 import { ProjectMark } from "./project-icon"
 import type { CardQueue } from "@/lib/advance"
 import { pickAnswer, useQuickAnswer } from "@/lib/quick-answer"
+import { AGENT_PICK_ICON } from "./agent-pick"
 import { SnoozeMenu, snoozeDefault, useSnooze } from "./snooze-menu"
 import { SwipeRow } from "./swipe-row"
 
@@ -74,7 +75,7 @@ export function cardRowMeta(card: Card) {
 /**
  * `quickSnooze` (Browse): a clock button snoozes for a day in one tap; long-press or right-click gives the choices.
  * On a phone the row also swipes (#177): left a little opens the snooze choices, all the way snoozes for a day;
- * right all the way goes with the agent's pick (Undo on the toast), or opens the card when there is no pick.
+ * right all the way goes with the agent's pick, shown as the robot (Undo on the toast), or opens the card when there is no pick.
  * `hideProject`: the list is already under that project, so the row gives its width to the title.
  */
 export function CardRow({
@@ -113,7 +114,7 @@ export function CardRow({
       left={{ icon: Clock01Icon, label: "Snooze", fullLabel: "Until tomorrow", onRelease: () => setMenu(true), onFull: snoozeDay }}
       right={
         pick
-          ? { icon: CheckmarkCircle02Icon, label: `Go with: ${card.recommended}`, onFull: () => quickAnswer(pick, "Went with the pick", card.recommended ?? undefined), leaves: true }
+          ? { icon: AGENT_PICK_ICON, label: card.recommended ?? "", onFull: () => quickAnswer(pick, card.recommended ?? "Sent", card.ask), leaves: true }
           : { icon: ArrowRight01Icon, label: "Open", onRelease: () => navigate(`/cards/${card.id}`, { state: queue }) }
       }
     >

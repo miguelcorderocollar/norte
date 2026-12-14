@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useRef } from "react"
+import { AgentPick } from "@/components/agent-pick"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Kbd } from "@/components/ui/kbd"
 import { resolveKey, SEQUENCE_MS } from "@/lib/keymap"
@@ -134,7 +135,8 @@ export function Keys({ keys, className }: { keys: string; className?: string }) 
 }
 
 /** Every shortcut, by screen. `keys`: alternatives, each a key, a chord ("⌘ K") or a sequence ("G H"). */
-const GROUPS: { title: string; keys: [string[], string][] }[] = [
+/** Keys, what they do, and (where an icon says it better) how that is drawn. */
+const GROUPS: { title: string; keys: [string[], string, React.ReactNode?][] }[] = [
   {
     title: "Anywhere",
     keys: [
@@ -188,7 +190,7 @@ const GROUPS: { title: string; keys: [string[], string][] }[] = [
     keys: [
       [["1–4"], "Pick a choice. On a task: done, can't do (with a note)"],
       [["Enter"], "Send the picked choice"],
-      [["Y"], "Go with the agent's pick"],
+      [["Y"], "Go with the agent's pick", <>Go with <AgentPick size={16} className="align-[-3px]" /></>],
       [["E"], "Write an answer"],
       [["A"], "Ask for more"],
       [["D"], "Decline"],
@@ -232,9 +234,9 @@ export function ShortcutsOverlay({ open, onOpenChange }: { open: boolean; onOpen
             <section key={g.title} className="mb-5 flex break-inside-avoid flex-col gap-2">
               <h3 className="text-xs font-semibold text-muted-foreground">{g.title}</h3>
               <dl className="flex flex-col gap-1.5">
-                {g.keys.map(([keys, label]) => (
+                {g.keys.map(([keys, label, shown]) => (
                   <div key={label} className="flex items-center justify-between gap-4 text-sm">
-                    <dt>{label}</dt>
+                    <dt>{shown ?? label}</dt>
                     <dd className="flex shrink-0 items-center gap-1.5">
                       {keys.map((k, i) => (
                         <Fragment key={k}>

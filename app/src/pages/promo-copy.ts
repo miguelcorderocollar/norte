@@ -9,14 +9,14 @@ export const COPY = {
     ask: "Your agents ask.",
     answer: "You answer, wherever you are.",
     text: "Norte is where your coding agents' questions wait for you, on your phone or at your desk. Tap an answer and it goes back to the work.",
-    alt: "A card in Norte: a question from an agent, three choices and the agent's pick.",
+    alt: "A card in Norte: a question from an agent, three choices, and a robot on the one the agent would choose.",
   },
   worksWith: { lead: "Works with", names: ["Claude Code", "Codex", "Claude", "ChatGPT"], tail: "and any agent that speaks MCP." },
   how: {
     heading: "How it works",
     steps: [
-      { title: "An agent asks.", text: "It sends a card: the question, why it matters, its pick, and what it will do if you don't answer." },
-      { title: "You answer.", text: "One tap for the agent's pick. Or choose another, type, or talk." },
+      { title: "An agent asks.", text: "It sends a card: the question, why it matters, what it would choose, and what it will do if you don't answer." },
+      { title: "You answer.", text: "One tap to agree. Or choose another, type, or talk." },
       { title: "The work carries on.", text: "The agent picks up your answer at its next check. Nothing sits in a terminal waiting for you." },
     ],
   },

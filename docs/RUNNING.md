@@ -129,7 +129,7 @@ Norte can count which features get used, with PostHog (EU cloud, `eu.i.posthog.c
 
 ## Connecting Claude.ai, ChatGPT and other remote MCP clients (OAuth, #85)
 
-Bearer keys (Settings → Agents) still work for CLI agents. Web apps that can't send a header sign in with OAuth instead.
+Sign-in (OAuth) is the main way to connect an agent, and the one the welcome tour and Settings → Agents show first (#210). Claude Code: `claude mcp add --scope user --transport http norte https://<your-worker>/mcp`, then `/mcp` → norte → Authenticate. Codex: `codex mcp add norte --url https://<your-worker>/mcp`, then `codex mcp login norte`. Bearer keys (Settings → Agents → Keys) still work, for agents that can't sign in.
 
 **Connect:** in the app, add a custom connector with `https://<your-worker>/mcp` (no key). The app discovers the rest, registers itself, and opens Norte's sign-in (the same GitHub or magic-link sign-in, so `ALLOWED_GITHUB` and `ALLOWED_EMAILS` still decide who gets in). Then a consent screen asks which of three scopes to grant:
 

@@ -17,7 +17,7 @@ Status: **reviewed by Miguel** (card 84). His two changes are in: the headline i
 - The phone is the main place, not the only one: the words name it first and every picture is a phone.
 - **Button:** Sign in (signed out) · Open app (signed in)
 - **Under the button, signed out only:** Access is by invite.
-- **Picture:** one card on the phone, with the agent's pick and what happens if nobody answers.
+- **Picture:** one card on the phone, with the robot on the agent's pick and what happens if nobody answers.
 
 ### Works with
 
@@ -25,8 +25,8 @@ Status: **reviewed by Miguel** (card 84). His two changes are in: the headline i
 
 ### How it works
 
-1. **An agent asks.** It sends a card: the question, why it matters, its pick, and what it will do if you don't answer.
-2. **You answer.** One tap for the agent's pick. Or choose another, type, or talk.
+1. **An agent asks.** It sends a card: the question, why it matters, what it would choose, and what it will do if you don't answer.
+2. **You answer.** One tap to agree. Or choose another, type, or talk.
 3. **The work carries on.** The agent picks up your answer at its next check. Nothing sits in a terminal waiting for you.
 
 ### Cards
