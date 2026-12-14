@@ -1,3 +1,4 @@
+import { useState } from "react"
 import { Link, NavLink, Outlet, useLocation } from "react-router"
 import { ArrowLeft01Icon, Home01Icon, InboxIcon, BubbleChatIcon, Settings01Icon, Folder01Icon, Search01Icon } from "@hugeicons/core-free-icons"
 import { cn } from "@/lib/utils"
@@ -19,6 +20,7 @@ import { useIsDesktop, useIsPhone } from "@/lib/use-desktop"
 import { ScrollMemory } from "@/lib/scroll"
 import { RouteBoundary } from "./route-boundary"
 import { prefetchRoutes } from "@/lib/lazy-routes"
+import { lastInputWasKey } from "@/lib/motion"
 
 const NAV = [
   { to: "/", label: "Home", icon: Home01Icon, end: true },
@@ -111,34 +113,7 @@ function PhoneShell({ focus }: { focus: boolean }) {
       <MoveFeedback />
       <OfflineChip />
 
-      {/* Phone tab bar: icons only; the place you are sits in a wider pill (docs/brand.md). */}
-      {!focus && (
-        <nav onPointerDown={prefetchRoutes} className="pb-safe fixed inset-x-0 bottom-0 z-40 border-t bg-background md:hidden" aria-label="Main">
-          <div className="mx-auto flex max-w-md items-center justify-between px-4 pt-2">
-            {NAV.map((n) => (
-              <NavLink
-                key={n.to}
-                to={n.to}
-                end={n.end}
-                aria-label={n.label}
-                className={({ isActive }) =>
-                  cn(
-                    "relative flex h-11 w-12 items-center justify-center rounded-[10px] text-muted-foreground transition-[background-color,color] duration-150 ease-out active:bg-muted",
-                    isActive && "w-[72px] bg-primary text-primary-foreground active:bg-primary",
-                  )
-                }
-              >
-                {({ isActive }) => (
-                  <>
-                    <Icon icon={n.icon} size={24} strokeWidth={isActive ? 2 : 1.7} />
-                    {n.to === "/notes" && feedbackDot && !isActive && <span className="absolute top-2 right-2.5 size-2 rounded-full bg-brand ring-2 ring-background" />}
-                  </>
-                )}
-              </NavLink>
-            ))}
-          </div>
-        </nav>
-      )}
+      {!focus && <TabBar notesDot={feedbackDot} />}
     </div>
   )
 }
@@ -215,5 +190,63 @@ export function PageHeader({
         {action}
       </div>
     </header>
+  )
+}
+
+/** Which tab holds this path: Home only for "/", the others for their whole section. -1 when none does. */
+function tabIndex(pathname: string) {
+  return NAV.findIndex((n) => (n.end ? pathname === n.to : pathname === n.to || pathname.startsWith(n.to + "/")))
+}
+
+/**
+ * Phone tab bar: icons only; the place you are sits in a wider pill (docs/brand.md).
+ * Five equal slots, so no icon moves when the tab changes. One pill sits behind them and slides to the active
+ * slot with a transform (#203). The page changes at once; the pill only catches up.
+ */
+function TabBar({ notesDot }: { notesDot: boolean }) {
+  const { pathname } = useLocation()
+  const index = tabIndex(pathname)
+  // `at` is where the pill is (it stays put while no tab is active). `moved` is true once a tap changed the tab:
+  // nothing animates on first paint, and a tab changed from the keyboard jumps (docs/brand.md "Keys don't animate").
+  const [pill, setPill] = useState({ at: Math.max(index, 0), moved: false })
+  if (index >= 0 && index !== pill.at) setPill({ at: index, moved: !lastInputWasKey() })
+
+  return (
+    <nav onPointerDown={prefetchRoutes} className="pb-safe fixed inset-x-0 bottom-0 z-40 border-t bg-background md:hidden" aria-label="Main">
+      <div className="relative mx-auto flex max-w-md px-4 pt-2">
+        <div className="pointer-events-none absolute inset-x-4 top-2 h-11" aria-hidden>
+          <div
+            data-tab-pill
+            className={cn(
+              "flex h-full w-1/5 justify-center transition-opacity duration-150 ease-out",
+              pill.moved && "motion-safe:transition-[translate,opacity] motion-safe:duration-[280ms] motion-safe:ease-spring",
+              index < 0 && "opacity-0",
+            )}
+            style={{ translate: `${pill.at * 100}%` }}
+          >
+            <div className="h-full w-[72px] max-w-full rounded-[10px] bg-primary" />
+          </div>
+        </div>
+        {NAV.map((n, i) => {
+          const active = i === index
+          return (
+            <NavLink key={n.to} to={n.to} end={n.end} aria-label={n.label} className="group relative flex h-11 flex-1 justify-center">
+              <span
+                className={cn(
+                  "relative flex h-11 w-12 items-center justify-center rounded-[10px] text-muted-foreground transition-[background-color,color] duration-150 ease-out",
+                  // The new icon turns to the pill's text colour as the pill lands, not before.
+                  active ? cn("text-primary-foreground", pill.moved && "motion-safe:delay-75") : "group-active:bg-muted",
+                )}
+              >
+                <span className={cn("flex", active && pill.moved && "motion-safe:animate-tab-pop")}>
+                  <Icon icon={n.icon} size={24} strokeWidth={active ? 2 : 1.7} />
+                </span>
+                {n.to === "/notes" && notesDot && !active && <span className="absolute top-2 right-2.5 size-2 rounded-full bg-brand ring-2 ring-background" />}
+              </span>
+            </NavLink>
+          )
+        })}
+      </div>
+    </nav>
   )
 }

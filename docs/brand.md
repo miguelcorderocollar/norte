@@ -208,6 +208,7 @@ How it's built (#86):
 - **Budgets.** Actions 150 to 200 ms, exits shorter than entrances. Sheets 250 ms in, 200 ms out. Toasts 400 ms.
 - **Lists.** Wrap a list in `FlipList` (`app/src/components/flip-list.tsx`): new rows fade in, rows that leave fade out of the flow, and the rest slide into place. The screen still changes at once.
 - **Keys don't animate.** Every shortcut (J, K, X, the number keys, N, ?, Enter, the go-to keys like G then C, and the rest of the `?` list) changes the screen instantly; the same change by tap animates.
+- **Spring.** `ease-spring` (`cubic-bezier(0.3, 1.2, 0.5, 1)`) overshoots a little and settles. Only for a thing that travels to where you tapped: the bottom bar's pill.
 - **Reduced motion.** Settings → Motion (system, reduced, full) sets `<html data-motion>`. Reduced fades instead of sliding or scaling. `motion-safe:` follows it.
 
 ## Layout rules for the app
@@ -216,7 +217,7 @@ These came from Miguel's feedback on rounds 2 and 3 and are part of the brand.
 
 - **One thing per screen.** One main block, one main button.
 - **Little by little.** Extra detail opens on tap ("More context"). Rare actions (Not now, Ask for more, Decline) sit in a sheet behind the three dots.
-- **Bottom bar:** icons only, no labels. The active icon sits in a wider pill (84 × 44 px, 10 px corners) filled with `primary`. Other icons are `muted-foreground`.
+- **Bottom bar:** icons only, no labels, in five equal slots so no icon moves. The active icon sits in a wider pill (72 × 44 px, 10 px corners) filled with `primary`. Other icons are `muted-foreground`. On a tap the pill slides to the new tab (280 ms, `ease-spring`, transform only) and the icon gives a small pop; the page itself changes at once (#203).
 - **Lists:** a title and one line under it. No icon tile per row.
 - **Switch:** a 40 × 24 px track with a 20 px thumb. Off track is `input`, on track is `primary`.
 - **Icons** only where they speed up reading: the bottom bar, the mic, project tiles.
