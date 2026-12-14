@@ -158,7 +158,7 @@ const relationText = (r: Relation) => {
 const linkText = (l: Link) => l.invalid ? `[not a web link] ${l.title ? `${l.title}: ` : ""}${l.url}` : `[${l.provider === "url" ? l.kind : `${l.provider} ${l.kind}`}] ${linkLabel(l)}${l.state ? ` (${l.state})` : ""}${l.title && l.key ? ` ${l.title}` : ""}: ${l.url}`
 
 const LINKS_HELP =
-  "Each link is a URL string (best) or { url, title?, state? }. Norte recognises GitHub issues, PRs and commits and Linear issues from the URL and shows a chip with the key (norte#12, ENG-42). state is open | merged | closed, only if you know it."
+  "Each link is a URL string (best) or { url, title?, state? }. Norte recognises GitHub issues, PRs and commits and Linear issues from the URL and shows a chip with the key (norte#12, ENG-42). state is open | draft | merged | closed (draft: a PR not ready for review), only if you know it."
 const linkInput = z
   .union([
     z.string().describe("A URL"),
@@ -913,7 +913,7 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
         note: z.string().optional(),
         link: z.string().optional().describe("Issue or PR URL this item led to. Same as the `link` tool, in one call."),
         link_title: z.string().max(120).optional().describe("Short title for the link, e.g. the PR title"),
-        link_state: z.enum(LINK_STATES).optional().describe("open | merged | closed, if you know it"),
+        link_state: z.enum(LINK_STATES).optional().describe("open | draft | merged | closed, if you know it"),
         items: z
           .array(
             z.object({

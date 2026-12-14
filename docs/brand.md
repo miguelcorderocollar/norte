@@ -84,6 +84,7 @@ How to use them:
 - **`primary` / `brand`**: the mark, the main button, the active tab pill, the agent's pick, links and focus rings. One main button per screen.
 - **`accent` / `brand-soft`**: a selected or highlighted row, a soft status chip.
 - **`destructive`**: what is holding work up, errors, and the Decline button. Nothing else is red.
+- **`state-open`, `state-merged`, `state-closed`**: the icon and state word on PR and issue link chips (green, violet, rose). A draft PR is `muted-foreground`; no known state stays neutral. They sit apart from `destructive`: a closed PR is not holding anything up.
 - **`secondary` / `muted`**: quiet fills: secondary buttons, segmented controls, avatars, neutral chips.
 - **`border`**: hairlines: dividers and the edge of cards and lists. Decorative.
 - **`input`**: the outline of anything you type in or toggle: fields, checkboxes, the switch's off track. It passes 3:1.

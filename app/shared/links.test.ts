@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { linkIdentity, linkLabel, mergeLinks, normalizeLink, normalizeLinks, parseLink, readLinks } from "./links"
+import { linkIdentity, linkLabel, mergeLinks, normalizeLink, linkTone, linkChipLabel, linkChipTitle, normalizeLinks, parseLink, readLinks } from "./links"
 
 describe("parseLink", () => {
   it("GitHub issue", () => {
@@ -153,5 +153,31 @@ describe("follow-ups (#35)", () => {
     const id = (u: string) => linkIdentity(parseLink(u)!)
     expect(id("https://github.com/a/norte/pull/1")).not.toBe(id("https://github.com/b/norte/pull/1"))
     expect(id("https://github.com/A/Norte/pull/1")).toBe(id("https://github.com/a/norte/pull/1/files"))
+  })
+})
+
+describe("link state", () => {
+  it("accepts draft and keeps it", () => {
+    expect(normalizeLink({ url: "https://github.com/o/r/pull/1", state: "draft" })?.state).toBe("draft")
+  })
+  it("linkTone: no state is neutral; merged and draft only mean something on a PR", () => {
+    expect(linkTone({ kind: "pr" })).toBeUndefined()
+    expect(linkTone({ kind: "pr", state: "draft" })).toBe("draft")
+    expect(linkTone({ kind: "pr", state: "merged" })).toBe("merged")
+    expect(linkTone({ kind: "issue", state: "merged" })).toBe("closed")
+    expect(linkTone({ kind: "issue", state: "draft" })).toBe("open")
+    expect(linkTone({ kind: "issue", state: "closed" })).toBe("closed")
+  })
+})
+
+describe("chip text", () => {
+  it("drops the repo name and keeps other providers' keys", () => {
+    expect(linkChipLabel(parseLink("https://github.com/o/norte/pull/12")!)).toBe("#12")
+    expect(linkChipLabel(parseLink("https://github.com/o/norte/commit/1a2b3c4d5e")!)).toBe("1a2b3c4")
+    expect(linkChipLabel(parseLink("https://linear.app/a/issue/eng-42/x")!)).toBe("ENG-42")
+    expect(linkChipLabel(parseLink("https://example.com/x")!)).toBe("example.com")
+  })
+  it("keeps the state in the hover text", () => {
+    expect(linkChipTitle({ ...parseLink("https://github.com/o/norte/pull/12")!, state: "draft" })).toContain("draft")
   })
 })

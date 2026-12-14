@@ -8,8 +8,16 @@ export type LinkProvider = (typeof LINK_PROVIDERS)[number]
 export const LINK_KINDS = ["issue", "pr", "commit", "other"] as const
 export type LinkKind = (typeof LINK_KINDS)[number]
 
-export const LINK_STATES = ["open", "merged", "closed"] as const
+export const LINK_STATES = ["open", "draft", "merged", "closed"] as const
 export type LinkState = (typeof LINK_STATES)[number]
+
+/** `merged` only makes sense for a PR; on anything else it reads as closed. `draft` is for a PR that isn't ready. */
+export function linkTone(l: Pick<Link, "kind" | "state">): LinkState | undefined {
+  if (!l.state) return undefined
+  if (l.state === "merged" && l.kind !== "pr") return "closed"
+  if (l.state === "draft" && l.kind !== "pr") return "open"
+  return l.state
+}
 
 export type Link = {
   provider: LinkProvider
@@ -184,4 +192,19 @@ export function linkLabel(l: Link): string {
   } catch {
     return l.url
   }
+}
+
+/** The shortest chip text: no repo name, no state word (the colour says it). `norte#12` → `#12`, `norte@1a2b3c4` → `1a2b3c4`, `ENG-42` stays. */
+export function linkChipLabel(l: Link): string {
+  if (l.provider === "github" && l.key) {
+    const m = /^[^#@]+([#@])(.+)$/.exec(l.key)
+    if (m) return m[1] === "#" ? `#${m[2]}` : m[2]
+  }
+  return linkLabel(l)
+}
+
+/** Hover and screen-reader text: the full label and the state. */
+export function linkChipTitle(l: Link): string {
+  const tone = linkTone(l)
+  return [l.key ? linkLabel(l) : null, tone, l.title, l.url].filter(Boolean).join(" · ")
 }
