@@ -301,16 +301,23 @@ export function useThreadVisit(id: number, data: { items: FeedbackItem[] } | und
   const seen = actions.seen.mutate
   const hasNew = (newForMe.current?.size ?? 0) > 0
   /* eslint-enable react-hooks/refs */
+  // Once per thread: `seen` is a new function on every render, and each settled call refetches, so without this it repeats until the refetch lands.
+  const marked = useRef<number | null>(null)
   useEffect(() => {
-    if (hasNew) seen(id)
+    if (!hasNew || marked.current === id) return
+    marked.current = id
+    seen(id)
   }, [hasNew, id, seen])
 
   // Coming from search: scroll to the comment and flash it.
+  // Once per address: later changes to the data (an optimistic update, a refetch) must not scroll and flash again.
   const { hash } = useLocation()
+  const flashed = useRef<string | null>(null)
   useEffect(() => {
-    if (!data || !hash) return
+    if (!data || !hash || flashed.current === hash) return
     const el = document.getElementById(hash.slice(1))
     if (!el) return
+    flashed.current = hash
     el.scrollIntoView({ block: "center" })
     el.animate([{ outline: "2px solid var(--brand)", outlineOffset: "2px" }, { outline: "2px solid transparent", outlineOffset: "2px" }], { duration: 1800, easing: "ease-out" })
   }, [data, hash])

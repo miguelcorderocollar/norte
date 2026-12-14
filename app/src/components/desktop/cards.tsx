@@ -97,7 +97,9 @@ export function DesktopCards() {
     if (!selectedId || order.some((c) => c.id === selectedId)) orderRef.current = order
   })
   const moveOn = (from: number) => {
-    const list = orderRef.current
+    // Never land on a card hidden in a folded group: the open card's own group may have been folded since.
+    const hidden = new Set(groups.flatMap((g) => (folded(g.key) ? g.cards.map((c) => c.id) : [])))
+    const list = orderRef.current.filter((c) => c.id === from || !hidden.has(c.id))
     const i = list.findIndex((c) => c.id === from)
     const next = i < 0 ? list[0] : (list[i + 1] ?? list[i - 1])
     open(next && next.id !== from ? next.id : null)
