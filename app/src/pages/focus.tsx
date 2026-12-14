@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react"
+import { useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Link, useNavigate, useSearchParams } from "react-router"
 import { ArrowLeft01Icon, ArrowRight01Icon, CheckmarkCircle02Icon } from "@hugeicons/core-free-icons"
 import { kindLabel, type Card } from "@shared/model"
@@ -16,6 +16,7 @@ import { useAutoAdvance } from "@/lib/advance"
 import { useCardActions, useCards, useSaveSettings, useSettings } from "@/lib/api"
 import { useFailedIds } from "@/lib/drafts"
 import { ghostOut, playSound } from "@/lib/sounds"
+import { toTop } from "@/lib/motion"
 import { Arrive } from "@/components/feel"
 import { cardKeys, useKeys } from "@/components/desktop/keys"
 
@@ -61,6 +62,12 @@ export function FocusPage() {
     return [...list.filter((c) => !later(c)), ...list.filter(later)]
   }, [data, skipped, failed, seed])
   const card = queue[0]
+  // Each new card starts at the top, not halfway down under the top bar where the last one was left.
+  const shownId = useRef<number | undefined>(undefined)
+  useLayoutEffect(() => {
+    if (shownId.current !== undefined && card && shownId.current !== card.id) toTop(leaveRef.current)
+    shownId.current = card?.id
+  }, [card])
 
   const title = project
     ? (data?.[0]?.projectName ?? project)

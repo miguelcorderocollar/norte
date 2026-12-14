@@ -200,14 +200,14 @@ All pairs with a minimum pass. `border` has no minimum: see Open items.
 
 **Elevation.** Flat. Surfaces are told apart by fill and a hairline. One soft shadow (`0 8px 24px -12px rgb(0 0 0 / 0.35)`) only under things that float: toasts, menus, sheets.
 
-**Motion.** 150 ms ease-out for presses and colour changes; 250 ms for sheets. Nothing moves unless you touched something. Honour `prefers-reduced-motion`.
+**Motion.** 150 ms ease-out for presses and colour changes; 250 ms for sheets. Nothing moves unless you touched something or something new arrived. Honour `prefers-reduced-motion`.
 
 How it's built (#86):
 
 - **Curves.** `ease-out` (`cubic-bezier(0.23, 1, 0.32, 1)`) for things entering or leaving, `ease-drawer` for sheets. Never `ease-in`. Tokens live in `app/src/index.css`; `app/src/lib/motion.ts` mirrors them for `element.animate()`.
 - **Budgets.** Actions 150 to 200 ms, exits shorter than entrances. Sheets 250 ms in, 200 ms out. Toasts 400 ms.
 - **Lists.** Wrap a list in `FlipList` (`app/src/components/flip-list.tsx`): new rows fade in, rows that leave fade out of the flow, and the rest slide into place. The screen still changes at once.
-- **Keys don't animate.** J, K, X and the number keys change the screen instantly; the same change by tap animates.
+- **Keys don't animate.** J, K, X, the number keys, N, ? and Enter change the screen instantly; the same change by tap animates.
 - **Reduced motion.** Settings → Motion (system, reduced, full) sets `<html data-motion>`. Reduced fades instead of sliding or scaling. `motion-safe:` follows it.
 
 ## Layout rules for the app

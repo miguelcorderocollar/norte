@@ -36,7 +36,7 @@ function ProjectTile({ p }: { p: HomeSummary["projects"][number] }) {
   return (
     <Link
       to={`/focus?project=${p.id}`}
-      className="flex min-h-[5.5rem] min-w-0 flex-col justify-between gap-3 rounded-xl border bg-card p-3 transition-colors outline-none hover:bg-muted/60 focus-visible:ring-[3px] focus-visible:ring-ring/50 active:bg-muted"
+      className="flex min-h-[5.5rem] min-w-0 flex-col justify-between gap-3 rounded-xl border bg-card p-3 transition-[background-color,scale] duration-150 ease-out outline-none motion-safe:active:scale-[0.98] hover:bg-muted/60 focus-visible:ring-[3px] focus-visible:ring-ring/50 active:bg-muted"
     >
       <ProjectMark name={p.name} icon={p.icon} accent={p.accent} imageUrl={p.iconUrl} size="md" className="rounded-xl" />
       <span className="flex min-w-0 flex-col">
@@ -76,9 +76,9 @@ function Latest({ blocking, projects }: { blocking: number; projects: { id: stri
           ))}
         </ToggleGroup>
       )}
-      {/* A filter keeps the rows that stay and slides them into place; the rest fade in or out. */}
+      {/* A filter swaps the list at once (the chip is the feedback); within one filter, new cards come in. */}
       {rows.length > 0 && (
-        <FlipList className="flex flex-col gap-2">
+        <FlipList key={active} className="flex flex-col gap-2">
           {rows.map((c) => (
             <CardRow key={c.id} card={c} />
           ))}

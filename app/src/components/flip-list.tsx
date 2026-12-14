@@ -18,6 +18,8 @@ type Props = HTMLAttributes<HTMLElement> & {
 /** More changes than this at once is a different list (a filter swap), not an edit: rows just fade in. */
 const BIG_CHANGE = 12
 const GHOST = "data-flip-ghost"
+/** Put this on a row whose element can be replaced by an equal one (an optimistic row and its saved copy). */
+export const FLIP_KEY = "data-flip-key"
 const running = new WeakMap<HTMLElement, Animation>()
 
 function rows(container: HTMLElement, selector?: string) {
@@ -60,24 +62,30 @@ export class FlipList extends Component<Props> {
     const left = snap.order.filter((el) => !present.has(el))
     const sameOrder = !entered.length && !left.length && kept.every((el, i) => snap.order[i] === el)
     if (sameOrder) return
-    // Typing in a filter or search box changes the list on every key: it just changes, without motion.
-    if (lastInputWasKey() && document.activeElement instanceof HTMLInputElement) return
+    // Keyboard actions (1 then Enter, S, typing in a filter) change the list without motion: they repeat all day.
+    if (lastInputWasKey()) return
 
     const fade = reducedMotion()
     const big = entered.length + left.length > BIG_CHANGE
     const box = c.getBoundingClientRect()
     const vh = window.innerHeight
 
-    // An optimistic row swapped for the saved one (a temporary id becomes the real one) is a new element in the
-    // same place with the same text. It is the same row: it neither leaves nor arrives.
+    // An optimistic row swapped for the saved one (a temporary id becomes the real one) is a new element, but the
+    // same row: rows that can be swapped carry the same `data-flip-key` before and after. It neither leaves nor
+    // arrives; it only moves, if it has to.
     const swapped = new Set<HTMLElement>()
-    if (!big)
-      for (const el of entered) {
-        const r = el.getBoundingClientRect()
-        const text = el.textContent?.slice(0, 80)
-        const twin = left.find((o) => !swapped.has(o) && Math.abs(snap.boxes.get(o)!.y - (r.top - box.top)) < 2 && o.textContent?.slice(0, 80) === text)
-        if (twin) swapped.add(twin).add(el)
+    const twinOf = new Map<HTMLElement, HTMLElement>()
+    for (const el of entered) {
+      const key = el.getAttribute(FLIP_KEY)
+      const twin = key && left.find((o) => !swapped.has(o) && o.getAttribute(FLIP_KEY) === key)
+      if (twin) {
+        swapped.add(twin).add(el)
+        twinOf.set(el, twin)
       }
+    }
+    // Nothing but swaps (the saved copy replacing the optimistic one): nothing really changed for the reader, and
+    // the saved row's extra controls shouldn't nudge the rows below a second time.
+    if (twinOf.size && twinOf.size === entered.length && twinOf.size === left.length) return
 
     // Rows that left: a copy fades out where the row was, out of the flow, so the gap closes at once.
     if (!big)
@@ -110,8 +118,8 @@ export class FlipList extends Component<Props> {
 
     // Rows that stayed: start where they were and slide to where they are.
     if (!fade && !big)
-      for (const el of kept) {
-        const was = snap.boxes.get(el)!
+      for (const el of [...kept, ...twinOf.keys()]) {
+        const was = snap.boxes.get(twinOf.get(el) ?? el)!
         running.get(el)?.cancel()
         const r = el.getBoundingClientRect()
         const dx = was.x - (r.left - box.left)

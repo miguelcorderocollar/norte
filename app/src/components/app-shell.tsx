@@ -71,7 +71,7 @@ export function AppShell() {
 
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Phone top bar: search is one tap away on every screen. */}
-        <div className="sticky top-0 z-30 flex h-13 items-center justify-between bg-background px-5 md:hidden">
+        <div data-app-bar className="sticky top-0 z-30 flex h-13 items-center justify-between bg-background px-5 md:hidden">
           <NavLink to="/" className="flex items-center gap-2" aria-label="Norte home">
             <Logo className="h-[26px] text-foreground" />
           </NavLink>
@@ -102,7 +102,7 @@ export function AppShell() {
                 aria-label={n.label}
                 className={({ isActive }) =>
                   cn(
-                    "relative flex h-11 w-12 items-center justify-center rounded-[10px] text-muted-foreground transition-[width,background-color,color] duration-150 ease-out active:bg-muted",
+                    "relative flex h-11 w-12 items-center justify-center rounded-[10px] text-muted-foreground transition-[background-color,color] duration-150 ease-out active:bg-muted",
                     isActive && "w-[72px] bg-primary text-primary-foreground active:bg-primary",
                   )
                 }

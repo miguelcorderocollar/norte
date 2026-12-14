@@ -394,8 +394,8 @@ export function ThreadPage() {
         {[...items].reverse().map((item) => (
           <FeedbackItemView key={item.id} item={item} inbox={thread.isInbox} isNew={isNew} expanded={expandedId === item.id} onExpand={(open) => setExpandedId(open ? item.id : null)} />
         ))}
-        {!items.length && <p className="py-6 text-center text-sm text-muted-foreground">{text.trim() ? `Nothing matches “${text.trim()}”.` : "Nothing here."}</p>}
       </FlipList>
+      {!items.length && <p className="-mt-5 py-6 text-center text-sm text-muted-foreground">{text.trim() ? `Nothing matches “${text.trim()}”.` : "Nothing here."}</p>}
     </div>
   )
 }
@@ -551,6 +551,8 @@ export function FeedbackItemView({
   // Old items start folded. Anything new for me, or not yet read by agents, stays open, as does anything you tap open.
   const [opened, setOpened] = useState<boolean | null>(null)
   const done = item.status === "addressed" || item.status === "wont_do"
+  // The same note before and after it's saved (its temporary id becomes the real one), so FlipList doesn't animate it twice.
+  const flipKey = `${item.author}:${item.body.trim()}`
   const statusItems = FEEDBACK_STATUSES.map((s) => ({
     value: s,
     label: FEEDBACK_STATUS_LABEL[s],
@@ -590,7 +592,7 @@ export function FeedbackItemView({
 
   if (folded)
     return (
-      <article id={`i${item.id}`} className={cn("scroll-mt-16 rounded-2xl border bg-card", done && "opacity-80")}>
+      <article id={`i${item.id}`} data-flip-key={flipKey} className={cn("scroll-mt-16 rounded-2xl border bg-card", done && "opacity-80")}>
         <button type="button" onClick={() => setOpened(true)} aria-expanded={false} className="flex w-full items-start gap-2 rounded-2xl p-4 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring">
           <span className="flex min-w-0 flex-1 flex-col gap-2">
             <span className={cn(TITLE_CLASS, "line-clamp-1", done && "text-muted-foreground")}>{item.title || item.body}</span>
@@ -603,7 +605,7 @@ export function FeedbackItemView({
     )
 
   return (
-    <article id={`i${item.id}`} className={cn("flex scroll-mt-16 flex-col gap-3 rounded-2xl border bg-card p-4", highlight && "border-brand/50 bg-brand-soft/40", done && "opacity-80")}>
+    <article id={`i${item.id}`} data-flip-key={flipKey} className={cn("flex scroll-mt-16 flex-col gap-3 rounded-2xl border bg-card p-4", highlight && "border-brand/50 bg-brand-soft/40", done && "opacity-80")}>
       <div className="flex items-start gap-2">
         <ItemHeading item={item} />
         <NoteMenu item={item} />

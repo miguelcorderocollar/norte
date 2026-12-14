@@ -1,6 +1,8 @@
 import { useEffect, useRef } from "react"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Kbd } from "@/components/ui/kbd"
+import { useByKey } from "@/lib/motion"
+import { cn } from "@/lib/utils"
 
 type Handler = (e: KeyboardEvent) => void
 
@@ -93,9 +95,11 @@ const GROUPS: { title: string; keys: [string[], string][] }[] = [
 
 /** The `?` overlay: every shortcut on one small sheet. */
 export function ShortcutsOverlay({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+  // Opened with ?, it appears at once; opened by a click, it animates.
+  const byKey = useByKey(open)
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className={cn("sm:max-w-md", byKey && "animate-none!")} overlayClassName={byKey ? "animate-none!" : undefined}>
         <DialogHeader>
           <DialogTitle>Keyboard</DialogTitle>
         </DialogHeader>

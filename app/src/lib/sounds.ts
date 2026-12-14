@@ -132,11 +132,20 @@ export function ghostOut(el: HTMLElement | null) {
   if (!el || typeof el.animate !== "function" || lastInputWasKey()) return
   const r = el.getBoundingClientRect()
   if (!r.width) return
+  // Scrolled so the card runs under the top bar: the page goes back to the top for the next card, and a copy left
+  // where the old one was would float in the wrong place. The next card's arrival is enough.
+  const bar = document.querySelector("[data-app-bar]")?.getBoundingClientRect()
+  if (r.top < (bar && bar.height ? bar.bottom : 0)) return
   const g = el.cloneNode(true) as HTMLElement
-  Object.assign(g.style, { position: "fixed", left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px`, margin: "0", pointerEvents: "none", zIndex: "40", overflow: "hidden" })
+  // z-20 keeps the copy under the sticky top bar (z-30). data-ghost stops the copy replaying its own entrance (index.css).
+  Object.assign(g.style, { position: "fixed", left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px`, margin: "0", pointerEvents: "none", zIndex: "20", overflow: "hidden" })
+  g.setAttribute("data-ghost", "")
   g.setAttribute("aria-hidden", "true")
   g.inert = true
   document.body.appendChild(g)
-  const move = reducedMotion() ? "none" : "translateX(-28px)"
-  g.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: move }], { duration: 150, easing: EASE_OUT, fill: "forwards" }).finished.then(() => g.remove(), () => g.remove())
+  const reduce = reducedMotion()
+  // A light blur on the way out blends the two cards into one movement instead of two overlapping ones.
+  const end = reduce ? { opacity: 0 } : { opacity: 0, transform: "translateX(-28px)", filter: "blur(2px)" }
+  const start = reduce ? { opacity: 1 } : { opacity: 1, transform: "none", filter: "blur(0px)" }
+  g.animate([start, end], { duration: 150, easing: EASE_OUT, fill: "forwards" }).finished.then(() => g.remove(), () => g.remove())
 }

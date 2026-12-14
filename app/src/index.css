@@ -164,6 +164,15 @@
   }
 }
 
+/* Copies of a row or card that is leaving (FlipList, ghostOut) only fade: they never replay the original's entrance. */
+[data-ghost],
+[data-ghost] *,
+[data-flip-ghost],
+[data-flip-ghost] * {
+  animation: none !important;
+  transition: none !important;
+}
+
 /*
  * Reduced motion: fewer and gentler, never nothing. Things still fade, but nothing slides, scales or spins.
  * Unlayered, so it beats every utility.
