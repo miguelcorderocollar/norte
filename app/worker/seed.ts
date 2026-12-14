@@ -1,7 +1,9 @@
 import { ACTION_KIND } from "@shared/voice"
-import { ackCard, addContext, answerCard, askCard, requestMoreInfo, upsertProject, type AskInput } from "./cards"
+import { ackCard, addContext, addMyNote, answerCard, askCard, declineCard, deferCard, ensureGeneralThread, requestMoreInfo, updateProjectSettings, upsertProject, withdrawCard, type AskInput } from "./cards"
 import { PERSON, type Env } from "./env"
-import { addItem, addItemLink, createThread } from "./feedback"
+import { addComment, addItem, addItemLink, createThread, markSeenByAgent, setItemStatus, setItemTag, updateThread } from "./feedback"
+import { setIconFromApp } from "./project-icon"
+import { inboxThreadId } from "./routing"
 
 const NORTE_BASE = {
   project: "norte",
@@ -10,11 +12,22 @@ const NORTE_BASE = {
   force: true,
 } satisfies Partial<AskInput>
 
-/** Loads Norte's own open questions (round 2), round 1's decisions as history, and a feedback thread. Local dev only. */
-const TABLES = ["voice_call_actions", "voice_calls", "card_events", "cards", "feedback_comments", "feedback_items", "feedback_threads", "notifications", "projects"]
+const TABLES = ["voice_call_actions", "voice_calls", "card_events", "relations", "cards", "feedback_comments", "feedback_items", "feedback_threads", "notifications", "project_icons", "projects"]
 
+/**
+ * Demo data for every state the screens show: Norte's own questions (round 2), round 1's decisions as history,
+ * an Examples project, and `seedStates` (more projects, every card state, note threads, the Inbox, calls).
+ * Deterministic: after `reset` the ids start at 1 again, so `/cards/1` is always the same card. Local dev only.
+ */
 export async function seed(env: Env, reset = false) {
-  if (reset) await env.DB.batch(TABLES.map((t) => env.DB.prepare(`DELETE FROM ${t}`)))
+  if (reset) {
+    await env.DB.batch(TABLES.map((t) => env.DB.prepare(`DELETE FROM ${t}`)))
+    // Start ids at 1 again. D1 may refuse sqlite_sequence; then ids just keep counting.
+    await env.DB.prepare(`DELETE FROM sqlite_sequence WHERE name IN (${TABLES.map(() => "?").join(", ")})`)
+      .bind(...TABLES)
+      .run()
+      .catch(() => {})
+  }
   const existing = await env.DB.prepare(`SELECT COUNT(*) AS n FROM cards`).first<{ n: number }>()
   if ((existing?.n ?? 0) > 0) return { skipped: true, reason: "Database already has cards." }
 
@@ -272,7 +285,149 @@ export async function seed(env: Env, reset = false) {
   )
   await addItemLink(env, first, { provider: "github", kind: "pr", key: "norte#1", url: "https://github.com/miguelcorderocollar/norte/pull/1", state: "merged" })
   await addItemLink(env, first, { provider: "github", kind: "issue", key: "norte#3", url: "https://github.com/miguelcorderocollar/norte/issues/3" })
-  return { seeded: true }
+  const paths = await seedStates(env, fb.thread.id)
+  await seedCalls(env)
+  return { seeded: true, paths }
+}
+
+const svgIcon = (bg: string, fg: string, glyph: string) =>
+  new TextEncoder().encode(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="${bg}"/><path d="${glyph}" fill="${fg}"/></svg>`,
+  )
+const COMPASS = "M32 10 40 32 32 54 24 32Z"
+const PEAK = "M8 50 26 22 36 36 42 28 56 50Z"
+
+/**
+ * Everything else a screen can be in: projects with image and built-in icons (one live, one archived),
+ * cards in every status (answered, picked up, declined, defaulted, withdrawn, needs info, snoozed, tasks done
+ * and not), a very long title, a card with Miguel's note and a follow-up, and note threads with tags, every
+ * status, comments, unread agent replies, a closed thread and an Inbox note. Returns paths worth opening.
+ */
+async function seedStates(env: Env, firstThreadId: number) {
+  const DAY = 86_400_000
+  const by = (agent: string, host = "claude-code") => ({ host, agent, machine: "laptop" })
+
+  // Projects: Norte gets an image icon, Trailmap is live with an image, Shop API uses a built-in icon.
+  await setIconFromApp(env, "norte", svgIcon("#1f2937", "#f97316", COMPASS), "image/svg+xml")
+  await updateProjectSettings(env, "norte", { stage: "building", guidelines: "Building: decide what's easy to change later. Ask about money, secrets and taste." })
+  await updateProjectSettings(env, "examples", { icon: "star", accent: "chart-4" })
+  await upsertProject(env, { project: "trailmap", name: "Trailmap", description: "Hiking routes that work offline.", repoUrl: "https://github.com/example/trailmap" })
+  await setIconFromApp(env, "trailmap", svgIcon("#166534", "#dcfce7", PEAK), "image/svg+xml")
+  await updateProjectSettings(env, "trailmap", { stage: "live", guidelines: "Live: ask before anything users can see. Small fixes: just do them.", allowDeploy: false })
+  await upsertProject(env, { project: "shop-api", name: "Shop API", description: "Orders and payments for the store." })
+  await updateProjectSettings(env, "shop-api", { icon: "shopping", accent: "chart-2", allowSpend: true, spendCapUsd: 20 })
+  await upsertProject(env, { project: "old-blog", name: "Old blog", description: "Archived. Kept for its history." })
+  await updateProjectSettings(env, "old-blog", { icon: "book", archived: true })
+
+  const ask = async (input: AskInput) => {
+    const r = await askCard(env, { force: true, ...input })
+    if (r.outcome !== "created") throw new Error(`seed: ${input.ask} was ${r.outcome}`)
+    return r.card.id
+  }
+  const trail = { project: "trailmap", askedBy: by("maps-agent") }
+  const shop = { project: "shop-api", askedBy: by("orders-builder", "codex") }
+
+  // Answered, not picked up yet.
+  const answered = await ask({ ...trail, type: "question", ask: "Metric or imperial by default?", why: "Most early users are in Europe.", choices: ["Metric", "Imperial", "Follow the phone"], recommended: "Follow the phone", defaultAction: "Follow the phone setting.", kind: "design", effort: "tap" })
+  await answerCard(env, answered, { choice: "Follow the phone", via: "text" })
+  // Answered with text and voice, then picked up by an agent.
+  const picked = await ask({ ...trail, type: "approval", ask: "Offline maps are ready. Merge PR #48?", why: "Tests pass and the preview works with no signal.", recommended: "Approve", defaultAction: "Leave the PR open.", kind: "review", effort: "tap", links: [{ url: "https://github.com/example/trailmap/pull/48", title: "Offline maps", state: "merged" }] })
+  await answerCard(env, picked, { choice: "Approve", text: "Looks great on my phone. Ship it.", via: "voice" })
+  await ackCard(env, picked, "Merged #48 and deployed.", "maps-agent @ laptop")
+  // Declined with a reason.
+  const declined = await ask({ ...shop, type: "offer", ask: "Add a loyalty points system?", why: "Customers asked twice. About two days of work.", recommended: "Yes", defaultAction: "Leave it in the backlog.", kind: "ideas", effort: "minute", priority: "low" })
+  await declineCard(env, declined, "Not this year. Payments first.")
+  // Went with the default: the deadline passed.
+  const defaulted = await ask({ ...shop, type: "question", ask: "Round prices to .99?", why: "Common in shops; some find it cheap-looking.", choices: ["Round to .99", "Keep exact prices"], recommended: "Keep exact prices", defaultAction: "Keep exact prices.", kind: "design", effort: "tap" })
+  await env.DB.prepare(`UPDATE cards SET status = 'defaulted', default_at = ?, answered_at = ? WHERE id = ?`).bind(Date.now() - DAY, Date.now() - DAY, defaulted).run()
+  // Withdrawn by the agent.
+  const withdrawn = await ask({ ...shop, type: "question", ask: "Stripe or Paddle?", why: "Both handle EU VAT.", choices: ["Stripe", "Paddle"], recommended: "Stripe", defaultAction: "Use Stripe.", kind: "architecture", effort: "minute" })
+  await withdrawCard(env, withdrawn, "Found the answer in the repo: Stripe is already set up.", "orders-builder @ laptop")
+  // Waiting on the agent: Miguel asked for more and nobody answered yet.
+  const needsInfo = await ask({ ...shop, type: "question", ask: "Send a receipt email after every order?", why: "The provider is set up. It only needs a yes and the wording.", choices: ["Yes, plain text", "Yes, with the logo", "Not yet"], recommended: "Yes, plain text", defaultAction: "Skip receipts for now.", kind: "direction", effort: "tap" })
+  await requestMoreInfo(env, needsInfo, "What does a plain-text receipt look like?")
+  // Snoozed until tomorrow.
+  const snoozed = await ask({ ...trail, type: "question", ask: "Show elevation in feet for US users?", why: "Only matters once the app is in the US store.", choices: ["Yes", "No"], recommended: "Yes", defaultAction: "Follow the phone's units.", kind: "design", effort: "tap" })
+  await deferCard(env, snoozed, Date.now() + DAY)
+  // Tasks: one done, one can't do, one waiting.
+  const taskDone = await ask({ ...shop, type: "task", ask: "Add the payment test key in the dashboard", why: "Only you can sign in there. Checkout tests wait on it.", defaultAction: "Keep checkout tests skipped.", kind: "only_you", effort: "minute" })
+  await answerCard(env, taskDone, { choice: "Done", via: "text" })
+  const taskCant = await ask({ ...trail, type: "task", ask: "Try the offline map on a real walk", why: "GPS drift can't be tested from a desk.", defaultAction: "Ship with simulator tests only.", kind: "only_you", effort: "think" })
+  await answerCard(env, taskCant, { choice: "Can't do", text: "Raining all week. Try next weekend.", via: "text" })
+  // A very long title, a blocking card with Miguel's note, and a second round that follows an earlier card.
+  const long = await ask({
+    ...trail,
+    type: "question",
+    ask: "The route import from GPX, KML and the three popular hiking apps works, but two of them drop waypoints with names longer than 64 characters: truncate the names, or keep them and show a warning?",
+    why: "Truncating is invisible to users but loses text; the warning is honest but adds a screen.",
+    choices: ["Truncate quietly", "Keep and warn", "Keep and wrap the text in the list"],
+    recommended: "Keep and wrap the text in the list",
+    defaultAction: "Keep the names and wrap them.",
+    kind: "design",
+    effort: "think",
+    priority: "high",
+  })
+  const blocking = await ask({ ...shop, type: "question", ask: "Which currency do prices start in?", why: "Checkout can't be finished without it.", choices: ["EUR", "USD", "GBP"], recommended: "EUR", defaultAction: "Use EUR.", kind: "direction", effort: "tap", blocking: true, priority: "high" })
+  await addMyNote(env, blocking, "Ask Ana which one the accountant prefers.")
+  const second = await ask({ ...trail, type: "question", ask: "Imperial: show miles with one decimal?", why: "Follows your answer on units.", choices: ["One decimal", "Whole miles"], recommended: "One decimal", defaultAction: "One decimal.", kind: "design", effort: "tap", follows: answered, priority: "low" })
+
+  // Notes: Miguel's notes in the first thread, with tags, every status, links and comments.
+  const t = firstThreadId
+  const n1 = await addItem(env, t, "The card list jumps when an answer syncs. It should stay where I was.", "me")
+  await setItemTag(env, n1, "bug")
+  await setItemStatus(env, n1, "in_progress", "agent", "Working on it in #12.")
+  await addItemLink(env, n1, { provider: "github", kind: "pr", key: "norte#12", url: "https://github.com/miguelcorderocollar/norte/pull/12", state: "open" })
+  await addComment(env, n1, "Found it: the list re-sorts on every sync. A fix is in the PR.", "agent", "norte-builder @ laptop")
+  const n2 = await addItem(env, t, "Could the home screen show **what changed since yesterday**?\n\n- new cards\n- answers agents picked up\n- notes with replies", "me")
+  await setItemTag(env, n2, "idea")
+  await setItemStatus(env, n2, "addressed", "agent", "Shipped as the Latest widget.")
+  await addComment(env, n2, "Love it, thanks.", "me")
+  const n3 = await addItem(env, t, "Dark mode text on the tab bar is too faint.", "me")
+  await setItemTag(env, n3, "ui")
+  await setItemStatus(env, n3, "wont_do", "agent", "It matches the contrast guideline; changing it breaks the light theme.")
+  const n4 = await addItem(env, t, "Why does the digest come at 8 and not 9?", "me")
+  await setItemTag(env, n4, "question")
+  await markSeenByAgent(env, t, [n4])
+  await addItem(env, t, "Remind me to rename the Examples project.", "me")
+  await addItem(env, t, "I added a short guide on how cards are grouped. Tell me if it reads well.", "agent", "norte-builder @ laptop")
+
+  // A project thread, a closed thread, and an unfiled note in the Inbox.
+  const generalId = await ensureGeneralThread(env, "trailmap")
+  const tn = await addItem(env, generalId, "Route colours are hard to tell apart in sunlight. Try thicker lines.", "me", undefined, { sourceUrl: "https://example.com/trailmap/route/42", sourceTitle: "Ridge loop" })
+  await setItemTag(env, tn, "ui")
+  const closed = await createThread(env, { title: "Launch checklist", description: "Things to check before the store launch.", project: "trailmap" })
+  await addItem(env, closed.thread.id, "Store screenshots in both themes.", "me")
+  await updateThread(env, closed.thread.id, { status: "closed" })
+  const inbox = await inboxThreadId(env)
+  await addItem(env, inbox, "Look into a widget for the lock screen.", "me")
+
+  const rich = await env.DB.prepare(`SELECT id FROM cards WHERE ask = 'Does this plan read well?'`).first<{ id: number }>()
+  return {
+    home: "/",
+    cards: "/cards",
+    cardRich: `/cards/${rich?.id}`,
+    cardBlocking: `/cards/${blocking}`,
+    cardLongTitle: `/cards/${long}`,
+    cardFollowUp: `/cards/${second}`,
+    cardNeedsInfo: `/cards/${needsInfo}`,
+    cardSnoozed: `/cards/${snoozed}`,
+    cardAnswered: `/cards/${answered}`,
+    cardPickedUp: `/cards/${picked}`,
+    cardDeclined: `/cards/${declined}`,
+    cardDefaulted: `/cards/${defaulted}`,
+    cardWithdrawn: `/cards/${withdrawn}`,
+    taskDone: `/cards/${taskDone}`,
+    taskCantDo: `/cards/${taskCant}`,
+    notes: "/notes",
+    notesThread: `/notes/${t}`,
+    notesProject: `/notes/${generalId}`,
+    notesClosed: `/notes/${closed.thread.id}`,
+    notesInbox: `/notes/${inbox}`,
+    projects: "/projects",
+    projectLive: "/projects/trailmap",
+    callHistory: "/call/history",
+    settings: "/settings",
+  }
 }
 
 /** Recorded calls with their actions, for checking the summary and history screens. Local dev only; no OpenAI involved. */

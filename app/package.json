@@ -5,17 +5,23 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:up": "node scripts/dev.mjs up",
+    "dev:down": "node scripts/dev.mjs down",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "format": "prettier --write \"**/*.{ts,tsx}\"",
     "typecheck": "tsc -b --noEmit",
+    "check": "node scripts/check.mjs",
+    "gate": "node scripts/check.mjs --build",
     "preview": "vite preview",
-    "seed": "curl -s -X POST http://localhost:5173/api/dev/seed",
+    "seed": "node scripts/dev.mjs seed",
+    "shot": "node scripts/shot.mjs",
     "tick": "curl -s -X POST http://localhost:5173/api/dev/tick",
     "vapid": "node scripts/vapid.mjs",
     "brand": "node scripts/brand-assets.mjs",
     "deploy": "npm run build && cf deploy",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:quick": "vitest run --changed origin/main --passWithNoTests"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
@@ -60,6 +66,7 @@
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-react-refresh": "^0.5.7",
     "globals": "^17",
+    "playwright-core": "^1.66.0",
     "prettier": "^3.10.1",
     "prettier-plugin-tailwindcss": "^0.8.1",
     "typescript": "~6.0.2",
