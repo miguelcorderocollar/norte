@@ -7,7 +7,7 @@ type Handler = (e: KeyboardEvent) => void
 /** True while the keys belong to something else: a text box, a menu, a dialog. */
 function busy(e: KeyboardEvent) {
   const t = e.target as HTMLElement | null
-  return !!t?.closest("input, textarea, select, [contenteditable], [role='dialog'], [role='menu'], [role='listbox']")
+  return !!t?.closest("input, textarea, select, [contenteditable], [role='dialog'], [role='menu'], [role='listbox'], [role='combobox'], [role='slider'], [role='spinbutton']")
 }
 
 /**
@@ -53,6 +53,14 @@ export function focusReply() {
   box?.scrollIntoView({ block: "nearest" })
 }
 
+/** The keys that act on the card in the detail pane. They press the card's own buttons, so there is one way to answer. */
+export const cardKeys: Record<string, () => void> = {
+  e: focusReply,
+  // 1 to 4 pick a choice; Enter sends the picked one.
+  ...Object.fromEntries([1, 2, 3, 4].map((n) => [String(n), () => detailPane()?.querySelectorAll<HTMLElement>("[data-kbd='choice']")[n - 1]?.click()])),
+  Enter: () => detailPane()?.querySelector<HTMLElement>("[data-kbd='send']")?.click(),
+}
+
 const GROUPS: { title: string; keys: [string[], string][] }[] = [
   {
     title: "Move",
@@ -61,7 +69,7 @@ const GROUPS: { title: string; keys: [string[], string][] }[] = [
       [["K"], "Previous in the list"],
       [["Enter"], "Open, or send the picked choice"],
       [["/"], "Search"],
-      [["⌘", "K"], "Search, even while typing"],
+      [["⌘", "K"], "Search and commands, even while typing"],
     ],
   },
   {

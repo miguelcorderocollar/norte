@@ -8,6 +8,9 @@ import { Kbd } from "@/components/ui/kbd"
 import { track } from "@/lib/analytics"
 import { MIN_SEARCH_CHARS, useSearch } from "@/lib/api"
 import { useDebounced } from "@/lib/use-debounced"
+import { useIsDesktop } from "@/lib/use-desktop"
+import { matchesAll } from "@shared/match"
+import { useCommands, type Command } from "./desktop/commands"
 import { ago } from "@/lib/time"
 import { cn } from "@/lib/utils"
 
@@ -120,7 +123,16 @@ function SearchDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (op
 
   const fresh = typed && data?.q === q.trim() // results are for what's in the box, not the last thing
   const hits = useMemo(() => (typed && data ? [...data.projects, ...data.cards, ...data.feedback] : []), [typed, data])
-  const at = Math.min(active, Math.max(hits.length - 1, 0))
+  // Desktop: the same box runs commands (go to a page or a project, new note, theme). They sit above the results.
+  const desktop = useIsDesktop()
+  const allCommands = useCommands(desktop && open)
+  const commands = useMemo(() => (some ? allCommands.filter((c) => matchesAll(`${c.label} ${c.words ?? ""}`, text)).slice(0, 6) : allCommands.filter((c) => c.pinned)), [allCommands, some, text])
+  const total = commands.length + hits.length
+  const at = Math.min(active, Math.max(total - 1, 0))
+  const run = (c: Command) => {
+    setOpen(false)
+    c.run()
+  }
   const groups = useMemo(
     () =>
       typed && data
@@ -150,7 +162,7 @@ function SearchDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (op
     [text, recent, hits.length, navigate, onOpenChange], // eslint-disable-line react-hooks/exhaustive-deps
   )
 
-  let index = -1
+  let index = commands.length - 1
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent
@@ -170,16 +182,19 @@ function SearchDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (op
             onKeyDown={(e) => {
               if (e.key === "ArrowDown") {
                 e.preventDefault()
-                setActive((a) => Math.min(a + 1, hits.length - 1))
+                setActive((a) => Math.min(a + 1, total - 1))
               } else if (e.key === "ArrowUp") {
                 e.preventDefault()
                 setActive((a) => Math.max(a - 1, 0))
-              } else if (e.key === "Enter" && hits[at]) {
+              } else if (e.key === "Enter" && at < commands.length && commands[at]) {
                 e.preventDefault()
-                choose(hits[at])
+                run(commands[at])
+              } else if (e.key === "Enter" && hits[at - commands.length]) {
+                e.preventDefault()
+                choose(hits[at - commands.length])
               }
             }}
-            placeholder="Search cards, notes, projects"
+            placeholder={desktop ? "Search, or run a command" : "Search cards, notes, projects"}
             aria-label="Search"
             enterKeyHint="search"
             autoComplete="off"
@@ -200,9 +215,21 @@ function SearchDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (op
         </div>
 
         <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2">
+          {commands.length > 0 && (
+            <section className="flex flex-col pb-1">
+              <h3 className="px-3 pt-1 pb-1 text-xs font-medium text-muted-foreground">{some ? "Commands" : "Go to"}</h3>
+              {commands.map((c, i) => (
+                <button key={c.id} type="button" data-index={i} onMouseMove={() => setActive(i)} onClick={() => run(c)} className={cn("flex items-center gap-3 rounded-xl px-3 py-2 text-left text-sm", i === at && "bg-muted")}>
+                  <Icon icon={c.icon} size={18} className="shrink-0 text-muted-foreground" />
+                  <span className="min-w-0 flex-1 truncate font-medium">{c.label}</span>
+                  {c.keys && <Kbd>{c.keys}</Kbd>}
+                </button>
+              ))}
+            </section>
+          )}
           {!typed ? (
             some ? (
-              <p className="px-3 py-8 text-center text-sm text-muted-foreground">Keep typing…</p>
+              commands.length ? null : <p className="px-3 py-8 text-center text-sm text-muted-foreground">Keep typing…</p>
             ) : recent.length ? (
               <section className="flex flex-col">
                 <div className="flex items-center justify-between px-3 pt-1 pb-1">
@@ -226,7 +253,7 @@ function SearchDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (op
                 ))}
               </section>
             ) : (
-              <p className="px-3 py-8 text-center text-sm text-muted-foreground">Find a card, a note, or a project.</p>
+              commands.length ? null : <p className="px-3 py-8 text-center text-sm text-muted-foreground">Find a card, a note, or a project.</p>
             )
           ) : groups.length ? (
             <div className={cn("flex flex-col gap-2 transition-opacity", !fresh && "opacity-60")}>
@@ -240,7 +267,7 @@ function SearchDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (op
                 </section>
               ))}
             </div>
-          ) : fresh ? (
+          ) : fresh && !commands.length ? (
             <p className="px-3 py-8 text-center text-sm text-muted-foreground">Nothing found for “{text.trim()}”.</p>
           ) : null}
         </div>

@@ -21,7 +21,7 @@ import { Icon } from "../icons"
 import { PriorityMark } from "../priority"
 import { ProjectMark } from "../project-icon"
 import { snoozeDefault } from "../snooze-menu"
-import { detailPane, focusReply, useKeys } from "./keys"
+import { cardKeys, useKeys } from "./keys"
 import { EmptyDetail, GroupLabel, ListPane, PaneTitle, rowClass, TwoPane, useRowInView } from "./panes"
 
 /**
@@ -105,11 +105,8 @@ export function DesktopCards() {
     k: () => move(-1),
     ArrowUp: () => move(-1),
     x: () => move(1),
-    e: focusReply,
     s: () => snooze(selected),
-    // 1 to 4 pick a choice; Enter sends the picked one. Both press the card's own buttons.
-    ...Object.fromEntries([1, 2, 3, 4].map((n) => [String(n), () => detailPane()?.querySelectorAll<HTMLElement>("[data-kbd='choice']")[n - 1]?.click()])),
-    Enter: () => detailPane()?.querySelector<HTMLElement>("[data-kbd='send']")?.click(),
+    ...cardKeys,
   })
 
   const projectName = project ? (projects.data?.find((p) => p.id === project)?.name ?? project) : null

@@ -305,8 +305,10 @@ function ProjectSettings({ p }: { p: Project }) {
   )
 }
 
-export function ProjectPage() {
-  const id = useParams().id!
+/** `id`: the desktop layout shows the project beside the list and says which one; the phone reads it from the address. */
+export function ProjectPage({ id: idProp }: { id?: string } = {}) {
+  const fromRoute = useParams().id
+  const id = idProp ?? fromRoute!
   const project = useProject(id)
   const waiting = useCards({ project: id, status: ["waiting"], order: "focus", deferred: true })
   const decided = useCards({ project: id, status: ["answered", "picked_up", "declined", "defaulted"], order: "recent" })
@@ -317,7 +319,7 @@ export function ProjectPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <Button variant="ghost" size="sm" className="-ml-2 self-start" nativeButton={false} render={<Link to="/projects" />}>
+      <Button variant="ghost" size="sm" className="-ml-2 self-start lg:hidden" nativeButton={false} render={<Link to="/projects" />}>
         <Icon icon={ArrowLeft01Icon} data-icon="inline-start" />
         Projects
       </Button>
