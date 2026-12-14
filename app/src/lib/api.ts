@@ -1,4 +1,4 @@
-import { useRef } from "react"
+import { useState } from "react"
 import { keepPreviousData, onlineManager, useMutation, useQuery, useQueryClient, type QueryClient, type QueryKey, type UseMutationResult } from "@tanstack/react-query"
 import type { Answer, Card, CardEvent, FeedbackItem, FeedbackStatus, FeedbackThread, HomeSummary, NoteTag, Priority, Project, ProjectAccent, ProjectIcon, ProjectStage, SearchResults, SearchType, Settings } from "@shared/model"
 import { useNavigate } from "react-router"
@@ -20,6 +20,41 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * A phone can say "online" with no connection (a train tunnel, bad wifi). When a request can't reach the server,
+ * treat the app as offline so the next taps wait in the queue, and check every few seconds for the way back.
+ */
+let probing = false
+let probeTimer: ReturnType<typeof setInterval> | undefined
+const reconnected = new Set<() => void>()
+/** Called when the way back is found (the probe got through), so waiting sends can go out. */
+export const onReconnect = (cb: () => void) => void reconnected.add(cb)
+
+function probe() {
+  fetch("/api/signin-options", { cache: "no-store" })
+    .then(() => {
+      clearInterval(probeTimer)
+      probing = false
+      onlineManager.setOnline(navigator.onLine)
+      reconnected.forEach((cb) => cb())
+    })
+    .catch(() => {})
+}
+/** Check now, e.g. when the app comes back to the front. */
+export const probeNow = () => {
+  if (probing) probe()
+}
+
+function wentOffline() {
+  onlineManager.setOnline(false)
+  if (probing) return
+  probing = true
+  // No point waking the radio while the app is in the background.
+  probeTimer = setInterval(() => {
+    if (!document.hidden) probe()
+  }, 4000)
+}
+
 export async function api<T>(path: string, init?: RequestInit & { json?: unknown }): Promise<T> {
   const { json, ...rest } = init ?? {}
   const res = await fetch(`/api${path}`, {
@@ -29,6 +64,9 @@ export async function api<T>(path: string, init?: RequestInit & { json?: unknown
       ...rest.headers,
     },
     body: json !== undefined ? JSON.stringify(json) : rest.body,
+  }).catch((e) => {
+    if (e instanceof TypeError) wentOffline()
+    throw e
   })
   const data = await res.json().catch(() => null)
   if (!res.ok) throw new ApiError(res.status, (data as { error?: string } | null)?.error ?? res.statusText)
@@ -205,6 +243,8 @@ type OptimisticOptions<V, R> = {
   onOk?: (v: V) => void
   /** A button on the failure toast, e.g. "Open". */
   failAction?: (v: V) => { label: string; onClick: () => void } | undefined
+  /** Gets a request id the server files the write under once, however often it is sent (see worker/once.ts). */
+  idempotent?: boolean
   /** For variables that can carry a `voice` note: put the real transcript where the placeholder text is. The server write waits for it. */
   fill?: (v: V, text: string) => V
 }
@@ -215,10 +255,12 @@ const keysOf = <V>(k: QueryKey[] | ((v: V) => QueryKey[]), v: V) => (typeof k ==
 export function useOptimistic<V, R = unknown>(o: OptimisticOptions<V, R>) {
   const qc = useQueryClient()
   // Variables after a voice note's transcript was filled in, so failure handlers see the real text, not the placeholder.
-  const filled = useRef(new WeakMap<object, V>()).current
-  const m: UseMutationResult<R, Error, V, { undo: Undo }> = useMutation<R, Error, V, { undo: Undo }>({
-    mutationKey: o.mutationKey,
-    scope: o.mutationKey ? { id: "card-actions" } : undefined,
+  const [filled] = useState(() => new WeakMap<object, V>())
+  // A voice note waits for its transcript inside the mutation, so it must not hold the serial queue that card actions
+  // and saved sends share: it gets its own, unscoped and unsaved copy (the recording can't be replayed after a reload).
+  const useVariant = (queued: boolean): UseMutationResult<R, Error, V, { undo: Undo }> => useMutation<R, Error, V, { undo: Undo }>({
+    mutationKey: queued ? o.mutationKey : undefined,
+    scope: queued && o.mutationKey ? { id: "card-actions" } : undefined,
     mutationFn: async (v) => {
       const voice = (v as { voice?: VoiceNote }).voice
       if (!voice || !o.fill) return o.mutationFn(v)
@@ -233,6 +275,7 @@ export function useOptimistic<V, R = unknown>(o: OptimisticOptions<V, R>) {
       return o.mutationFn(f)
     },
     onMutate: async (v) => {
+      if (o.idempotent) (v as { clientId?: string }).clientId ??= crypto.randomUUID()
       if (o.mutationKey && !onlineManager.isOnline()) queuedOffline.add(v as object)
       const touches = keysOf(o.touches, v)
       await Promise.all(touches.map((queryKey) => qc.cancelQueries({ queryKey })))
@@ -257,13 +300,13 @@ export function useOptimistic<V, R = unknown>(o: OptimisticOptions<V, R>) {
           description: `${e.message.replace(/\.?$/, ".")} Your recording is kept.`,
           type: "error",
           timeout: 0,
-          actionProps: { children: "Retry", onClick: () => m.mutate({ ...sent, voice: transcribeNote(voice.blob, voice.prefix) }) },
+          actionProps: { children: "Retry", onClick: () => send.mutate({ ...sent, voice: transcribeNote(voice.blob, voice.prefix) }) },
         })
         return
       }
       const v = filled.get(sent as object) ?? sent
       // The transcript is in but the write failed: unless the action has its own way back, offer a resend of the text so it isn't lost.
-      const action = o.failAction?.(v) ?? (voice ? { label: "Retry", onClick: () => m.mutate({ ...v, voice: undefined }) } : undefined)
+      const action = o.failAction?.(v) ?? (voice ? { label: "Retry", onClick: () => send.mutate({ ...v, voice: undefined }) } : undefined)
       toast.add({
         title: o.failTitle,
         description: e.message,
@@ -275,7 +318,14 @@ export function useOptimistic<V, R = unknown>(o: OptimisticOptions<V, R>) {
     },
     onSettled: (_d, _e, v) => Promise.all(keysOf(o.refresh ?? o.touches, v).map((queryKey) => qc.invalidateQueries({ queryKey }))),
   })
-  return m
+  const m = useVariant(true)
+  const mv = useVariant(false)
+  const pick = (v: V) => ((v as { voice?: unknown }).voice ? mv : m)
+  const send = {
+    mutate: (v: V, opts?: Parameters<typeof m.mutate>[1]) => pick(v).mutate(v, opts),
+    mutateAsync: (v: V, opts?: Parameters<typeof m.mutateAsync>[1]) => pick(v).mutateAsync(v, opts),
+  }
+  return { ...m, ...send }
 }
 
 let tempId = -1
@@ -396,8 +446,31 @@ export const CARD_BODIES: Record<string, (v: any) => unknown> = {
   defer: (v) => ({ until: v.until }),
   "more-info": (v) => ({ question: v.question, via: v.via }),
   priority: (v) => ({ priority: v.priority }),
-  note: (v) => ({ body: v.body }),
+  note: (v) => ({ body: v.body, clientId: v.clientId }),
 }
+
+/** Notes and status changes that wait offline the same way, replayed by lib/offline.ts after a reload. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const FEEDBACK_SENDS: Record<string, (v: any) => Promise<unknown>> = {
+  addItem: async (v: { threadId: number; body: string; clientId?: string; tempId?: number }) => {
+    const r = await api<{ itemId: number }>(`/feedback/${v.threadId}/items`, { method: "POST", json: { body: v.body, clientId: v.clientId } })
+    if (v.tempId) realIds.set(v.tempId, r.itemId)
+    return r
+  },
+  comment: (v: { itemId: number; body: string; clientId?: string }) => {
+    const id = realId(v.itemId)
+    return id ? api(`/feedback/items/${id}/comments`, { method: "POST", json: { body: v.body, clientId: v.clientId } }) : Promise.reject(unsaved())
+  },
+  updateItem: (v: { id: number }) => {
+    const id = realId(v.id)
+    return id ? api(`/feedback/items/${id}`, { method: "PATCH", json: { ...v, id } }) : Promise.reject(unsaved())
+  },
+}
+
+/** A note added offline has a temporary id on the phone; once it is sent, later sends about it use the real one. */
+const realIds = new Map<number, number>()
+const realId = (id: number) => (id > 0 ? id : realIds.get(id))
+const unsaved = () => new ApiError(404, "The note it belongs to wasn't saved.")
 
 const startedAt = new WeakMap<object, number>()
 const succeededAt = new Map<number, number>()
@@ -416,6 +489,7 @@ function useCardMutation<V extends { id: number }>(
   return useOptimistic<V, Card>({
     failTitle,
     mutationKey: ["card", path],
+    idempotent: path === "note",
     touches: (v) => cardKeys(v.id),
     fill,
     mutationFn: (v) => api<Card>(`/cards/${v.id}/${path}`, { method: "POST", json: withReplay(body(v), queuedOffline.has(v)) }),
@@ -596,17 +670,17 @@ export function useFeedbackActions() {
     addItem: useOptimistic<{ threadId: number; body: string; voice?: VoiceNote }>({
       fill: (v, text) => ({ ...v, body: text }),
       failTitle: "Your note didn't go through",
+      mutationKey: ["feedback", "addItem"],
+      idempotent: true,
       touches: FB,
-      mutationFn: (v) =>
-        api(`/feedback/${v.threadId}/items`, {
-          method: "POST",
-          json: { body: v.body },
-        }),
+      mutationFn: FEEDBACK_SENDS["addItem"],
       apply: (qc, v) => {
         track("feedback_added", { threadId: v.threadId, via: v.voice ? "voice" : "text" })
         const t = Date.now()
+        const temp = nextTempId()
+        ;(v as { tempId?: number }).tempId = temp
         const item: FeedbackItem = {
-          id: nextTempId(),
+          id: temp,
           threadId: v.threadId,
           author: "me",
           authorName: null,
@@ -674,8 +748,9 @@ export function useFeedbackActions() {
       note?: string
     }>({
       failTitle: "Couldn't save that change",
+      mutationKey: ["feedback", "updateItem"],
       touches: FB,
-      mutationFn: (v) => api(`/feedback/items/${v.id}`, { method: "PATCH", json: v }),
+      mutationFn: FEEDBACK_SENDS["updateItem"],
       apply: (qc, v) => {
         patchItem(qc, v.id, (i) => ({
           ...i,
@@ -689,12 +764,10 @@ export function useFeedbackActions() {
     comment: useOptimistic<{ itemId: number; body: string; voice?: VoiceNote }>({
       fill: (v, text) => ({ ...v, body: text }),
       failTitle: "Your comment didn't go through",
+      mutationKey: ["feedback", "comment"],
+      idempotent: true,
       touches: FB,
-      mutationFn: (v) =>
-        api(`/feedback/items/${v.itemId}/comments`, {
-          method: "POST",
-          json: { body: v.body },
-        }),
+      mutationFn: FEEDBACK_SENDS["comment"],
       apply: (qc, v) => {
         const t = Date.now()
         patchItem(qc, v.itemId, (i) => ({

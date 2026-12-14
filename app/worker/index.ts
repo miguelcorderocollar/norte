@@ -57,6 +57,7 @@ import { readSession, type SignedIn } from "./session"
 import { seed, seedCalls } from "./seed"
 import { createToken, getSettings, listTokens, revokeToken, saveSettings, verifyToken } from "./settings"
 import { transcribe } from "./transcribe"
+import { once } from "./once"
 import { addQuickItem, itemPlacement, moveItem, routeQuickItem } from "./routing"
 import { autoTitleItem, autoTitleThread, backfillTitles } from "./titles"
 import { autoTagItem, backfillTags } from "./tags"
@@ -64,6 +65,23 @@ import { createVoiceSession, endVoiceCall, listVoiceCalls, recordVoiceAction, re
 
 /** What the voice agent can say when a card isn't open any more. */
 const notOpenMessage = (status: string) => `That card is already ${status.replace("_", " ")}.`
+
+/**
+ * Why the app's answer, decline or snooze must not go through, or null.
+ * - An agent already acted (withdrawn, picked up): always refused, so a stale screen can't reopen it.
+ * - A replayed offline tap, or a call: refused unless the card is still open (never overwrites a decision).
+ * - A live tap on an answered, declined or defaulted card is "Change answer": allowed.
+ * Agent and MCP paths don't use these routes.
+ */
+async function refuseClosed(env: Env, id: number, o: { replay?: boolean; call?: boolean; infoOk?: boolean }): Promise<string | null> {
+  const cur = await getCard(env, id)
+  if (!cur) return null
+  if (cur.status === "withdrawn" || cur.status === "picked_up") return notOpenMessage(cur.status)
+  if (o.replay) return replayConflict(env, id)
+  const open = cur.status === "waiting" || (o.infoOk && cur.status === "needs_info")
+  if (o.call && !open) return notOpenMessage(cur.status)
+  return null
+}
 
 /**
  * Better Auth (and its OAuth and MCP plugins) is a large part of the bundle. It's loaded only by the
@@ -202,26 +220,14 @@ api.post("/cards/:id/answer", async (c) => {
   const body = await c.req.json<Answer & { replay?: boolean }>()
   if (!body.choice && !body.text) return c.json({ error: "Empty answer" }, 400)
   // A call acts without a read-back, so it never overwrites a decision that was already made.
-  if (body.replay) {
-    const conflict = await replayConflict(c.env, id(c))
-    if (conflict) return c.json({ error: conflict }, 409)
-  }
-  if (body.via === "call") {
-    const cur = await getCard(c.env, id(c))
-    if (cur && cur.status !== "waiting" && cur.status !== "needs_info") return c.json({ error: notOpenMessage(cur.status) }, 409)
-  }
+  const refused = await refuseClosed(c.env, id(c), { replay: body.replay, call: body.via === "call", infoOk: true })
+  if (refused) return c.json({ error: refused }, 409)
   return c.json(await answerCard(c.env, id(c), { choice: body.choice, text: body.text?.trim() || undefined, via: body.via ?? "text" }))
 })
 api.post("/cards/:id/decline", async (c) => {
   const { reason, via, replay } = await c.req.json<{ reason?: string; via?: "call"; replay?: boolean }>()
-  if (replay) {
-    const conflict = await replayConflict(c.env, id(c))
-    if (conflict) return c.json({ error: conflict }, 409)
-  }
-  if (via === "call") {
-    const cur = await getCard(c.env, id(c))
-    if (cur && cur.status !== "waiting") return c.json({ error: notOpenMessage(cur.status) }, 409)
-  }
+  const refused = await refuseClosed(c.env, id(c), { replay, call: via === "call" })
+  if (refused) return c.json({ error: refused }, 409)
   return c.json(await declineCard(c.env, id(c), reason))
 })
 api.post("/cards/:id/undo-answer", async (c) => {
@@ -231,10 +237,8 @@ api.post("/cards/:id/undo-answer", async (c) => {
 })
 api.post("/cards/:id/defer", async (c) => {
   const { until, replay } = await c.req.json<{ until: number | null; replay?: boolean }>()
-  if (replay) {
-    const conflict = await replayConflict(c.env, id(c))
-    if (conflict) return c.json({ error: conflict }, 409)
-  }
+  const refused = await refuseClosed(c.env, id(c), { replay })
+  if (refused) return c.json({ error: refused }, 409)
   return c.json(await deferCard(c.env, id(c), until))
 })
 api.post("/cards/:id/priority", async (c) => {
@@ -254,9 +258,13 @@ api.post("/cards/:id/more-info", async (c) => {
   }
 })
 api.post("/cards/:id/note", async (c) => {
-  const { body } = await c.req.json<{ body: string }>()
-  const note = await addMyNote(c.env, id(c), body)
-  return c.json(note ? { ...note.card, eventId: note.eventId } : null)
+  const { body, clientId } = await c.req.json<{ body: string; clientId?: string }>()
+  return c.json(
+    await once(c.env, clientId && `card-note:${clientId}`, async () => {
+      const note = await addMyNote(c.env, id(c), body)
+      return note ? { ...note.card, eventId: note.eventId } : null
+    }),
+  )
 })
 api.delete("/cards/:id/notes/:eventId", async (c) => c.json({ ok: await removeMyNote(c.env, id(c), Number(c.req.param("eventId"))) }))
 
@@ -355,11 +363,15 @@ api.patch("/feedback/:id", async (c) =>
   c.json(await updateThread(c.env, id(c), await c.req.json<Parameters<typeof updateThread>[2]>())),
 )
 api.post("/feedback/:id/items", async (c) => {
-  const { body } = await c.req.json<{ body: string }>()
-  const itemId = await addItem(c.env, id(c), body, "me")
-  c.executionCtx.waitUntil(autoTitleItem(c.env, itemId))
-  c.executionCtx.waitUntil(autoTagItem(c.env, itemId).catch(() => {}))
-  return c.json({ ...(await getThread(c.env, id(c))), itemId })
+  const { body, clientId } = await c.req.json<{ body: string; clientId?: string }>()
+  return c.json(
+    await once(c.env, clientId && `item:${clientId}`, async () => {
+      const itemId = await addItem(c.env, id(c), body, "me")
+      c.executionCtx.waitUntil(autoTitleItem(c.env, itemId))
+      c.executionCtx.waitUntil(autoTagItem(c.env, itemId).catch(() => {}))
+      return { ...(await getThread(c.env, id(c))), itemId }
+    }),
+  )
 })
 api.delete("/feedback/items/:id", async (c) => c.json({ ok: await deleteItem(c.env, id(c)) }))
 api.post("/feedback/items/:id/restore", async (c) => c.json({ ok: await restoreItem(c.env, id(c)) }))
@@ -384,9 +396,17 @@ api.patch("/feedback/items/:id", async (c) => {
   return c.json({ ok: true })
 })
 api.post("/feedback/items/:id/comments", async (c) => {
-  const { body } = await c.req.json<{ body: string }>()
-  await addComment(c.env, id(c), body, "me")
-  return c.json({ ok: true })
+  const { body, clientId } = await c.req.json<{ body: string; clientId?: string }>()
+  try {
+    return c.json(
+      await once(c.env, clientId && `comment:${clientId}`, async () => {
+        if (!(await addComment(c.env, id(c), body, "me"))) throw new Error("Not found")
+        return { ok: true }
+      }),
+    )
+  } catch {
+    return c.json({ error: "That note isn't there any more." }, 404)
+  }
 })
 
 // Voice calls (#15). The phone gets a short-lived secret; the OpenAI key stays here.
