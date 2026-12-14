@@ -5,6 +5,7 @@ import { STATUS_LABEL, TYPE_LABEL, type Card } from "@shared/model"
 import { Button } from "@/components/ui/button"
 import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@/components/ui/item"
 import { usePrefetchCard } from "@/lib/api"
+import { agoShort } from "@/lib/time"
 import { PriorityMark } from "./priority"
 import { Icon } from "./icons"
 import { ProjectMark } from "./project-icon"
@@ -54,13 +55,18 @@ function useLongPress(onOpen: () => void) {
   }
 }
 
-/** The quiet line under a row's title: type (unless it's a plain question) and one word of state at most. Often nothing, and then the title has the row. No chips: they squeezed the title. */
+/** The quiet line under a row's title: type (unless it's a plain question) and one word of state at most. No chips: they squeezed the title. */
 export function cardRowBits(card: Card) {
   const deferred = card.deferredUntil && card.deferredUntil > Date.now()
   const waiting = card.status === "waiting"
   const state =
     card.status === "needs_info" ? "Asked for more" : !waiting ? STATUS_LABEL[card.status] : card.followups.at(-1)?.a ? "New context" : deferred ? "Later" : null
   return [card.type !== "question" && TYPE_LABEL[card.type], state].filter(Boolean) as string[]
+}
+
+/** The same line, never empty: it ends with the card's age, so every row has it and rows are one height (#186). */
+export function cardRowMeta(card: Card) {
+  return [...cardRowBits(card), agoShort(card.createdAt)].join(" · ")
 }
 
 /**
@@ -92,7 +98,7 @@ export function CardRow({
   const press = useLongPress(() => quickSnooze && setMenu(true))
   const canSnooze = quickSnooze && (card.status === "waiting" || card.status === "needs_info")
   const waiting = card.status === "waiting"
-  const bits = cardRowBits(card)
+  const meta = cardRowMeta(card)
   const blocking = card.blocking && waiting
   const pick = pickAnswer(card)
   const snoozeDay = () => {
@@ -111,7 +117,7 @@ export function CardRow({
     >
     <div className="flex flex-col rounded-xl border bg-card">
       <div className="flex items-center">
-        <Item render={(props) => <Link {...props} to={`/cards/${card.id}`} state={queue} onPointerEnter={(e) => e.pointerType === "mouse" && prefetch(card.id)} />} className="min-w-0 flex-1 flex-nowrap gap-3 rounded-xl px-3.5 py-3 select-none [-webkit-touch-callout:none]" {...(canSnooze ? press : {})}>
+        <Item render={(props) => <Link {...props} to={`/cards/${card.id}`} state={queue} onPointerEnter={(e) => e.pointerType === "mouse" && prefetch(card.id)} />} className="min-h-21 min-w-0 flex-1 flex-nowrap gap-3 rounded-xl px-3.5 py-3 select-none [-webkit-touch-callout:none]" {...(canSnooze ? press : {})}>
           {!hideProject && (
             <ItemMedia variant="icon" title={card.projectName}>
               <span className="sr-only">{card.projectName}</span>
@@ -119,13 +125,12 @@ export function CardRow({
             </ItemMedia>
           )}
           <ItemContent className="gap-0.5">
-            <ItemTitle className="line-clamp-3">{card.ask}</ItemTitle>
-            {(blocking || bits.length > 0) && (
-              <ItemDescription className="flex items-center gap-x-1.5 truncate">
-                {blocking && <span className="font-semibold text-destructive">Blocking{bits.length > 0 && " ·"}</span>}
-                <span className="truncate">{bits.join(" · ")}</span>
-              </ItemDescription>
-            )}
+            {/* Two lines at most, and the quiet line always: every row is the same height (#186). */}
+            <ItemTitle className="line-clamp-2 leading-5">{card.ask}</ItemTitle>
+            <ItemDescription className="flex items-center gap-x-1.5 truncate text-xs">
+              {blocking && <span className="font-semibold text-destructive">Blocking ·</span>}
+              <span className="truncate">{meta}</span>
+            </ItemDescription>
           </ItemContent>
           <ItemActions className="gap-1">
             {waiting && !hidePriority && <PriorityMark priority={card.priority} />}

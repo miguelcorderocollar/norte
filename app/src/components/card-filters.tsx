@@ -26,6 +26,11 @@ export function readCardFilters(params: URLSearchParams): CardFilterState {
 /** How many filters narrow the list. Grouping isn't one: it hides nothing. */
 export const filterCount = (f: CardFilterState, withProject = true) => (withProject && f.project ? 1 : 0) + f.priorities.length + f.kinds.length + f.efforts.length
 
+/** How many filters are on, as a filled badge on the Filters button: easy to see from the list (#186). */
+export function FilterCount({ n }: { n: number }) {
+  return <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-xs leading-none font-bold text-primary-foreground tabular-nums">{n}</span>
+}
+
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="flex flex-col gap-1.5">

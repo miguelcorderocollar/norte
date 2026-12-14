@@ -7,6 +7,7 @@ import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } f
 import { Input } from "@/components/ui/input"
 import { toast } from "@/components/ui/toast"
 import { useCardActions } from "@/lib/api"
+import { haptic } from "@/lib/haptics"
 import { DEFAULT_SNOOZE_MS, snoozeOptions, snoozeQuick, toLocalInput, when } from "@/lib/time"
 import { Icon } from "./icons"
 
@@ -15,6 +16,7 @@ export function useSnooze(card: Card) {
   const { defer } = useCardActions()
   return (until: number, label: string) => {
     defer.mutate({ id: card.id, until, from: "list" })
+    haptic("snooze")
     toast.add({ title: `Snoozed until ${label}`, description: "Out of sight until then." })
   }
 }

@@ -27,6 +27,7 @@ import { DEFAULT_VOICE_MODEL, VOICE_MODELS, voiceModelOf } from "@shared/voice"
 import { analyticsConfigured, analyticsOn, setAnalyticsOn } from "@/lib/analytics"
 import { authClient } from "@/lib/auth"
 import { currentSubscription, disablePush, enablePush, pushSupported } from "@/lib/push"
+import { HAPTICS, hapticsSupported } from "@/lib/haptics"
 import { ago } from "@/lib/time"
 import { StatsPage } from "@/pages/stats"
 
@@ -349,6 +350,24 @@ function CardsCard({ s, set }: CardProps) {
             </FieldContent>
             <Switch id="sounds" checked={s.sounds} onCheckedChange={(v) => set({ sounds: v })} />
           </Field>
+          {/* Only where the phone can vibrate (Android): iOS Safari has no vibration, and a switch that does nothing is noise. */}
+          {hapticsSupported() && (
+            <Field orientation="horizontal">
+              <FieldContent>
+                <FieldLabel htmlFor="haptics">Haptics</FieldLabel>
+                <FieldDescription>A short vibration when you swipe, answer or snooze.</FieldDescription>
+              </FieldContent>
+              <Switch
+                id="haptics"
+                checked={s.haptics}
+                onCheckedChange={(v) => {
+                  set({ haptics: v })
+                  // Felt at once: the setting itself reaches <Feel /> a moment later.
+                  if (v) navigator.vibrate?.(HAPTICS.done)
+                }}
+              />
+            </Field>
+          )}
           <Field orientation="horizontal">
             <FieldContent>
               <FieldLabel>Motion</FieldLabel>

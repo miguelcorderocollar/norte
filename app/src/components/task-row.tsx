@@ -6,7 +6,8 @@ import { Button } from "@/components/ui/button"
 import { toast } from "@/components/ui/toast"
 import type { CardQueue } from "@/lib/advance"
 import { useCardActions, usePrefetchCard } from "@/lib/api"
-import { ago } from "@/lib/time"
+import { haptic } from "@/lib/haptics"
+import { ago, agoShort } from "@/lib/time"
 import { Icon } from "./icons"
 import { ProjectMark } from "./project-icon"
 import { useQuickAnswer } from "@/lib/quick-answer"
@@ -28,10 +29,12 @@ export function TaskRow({ card, hideProject = false, queue, swipe = false }: { c
   const later = !!card.deferredUntil && card.deferredUntil > Date.now()
   const open = card.status === "waiting" || card.status === "needs_info"
 
-  const bits = [card.blocking && open && "Blocking", later && "Later"].filter(Boolean)
+  // One quiet line, always there, so task rows are one height (#186).
+  const bits = [card.blocking && open && "Blocking", later && "Later", open ? `Defaults ${ago(card.defaultAt)}` : agoShort(card.createdAt)].filter(Boolean)
 
   const finish = (choice: string) => {
     answer.mutate({ id: card.id, answer: { choice, via: "tap" } })
+    haptic("done")
     toast.add({ title: choice === TASK_DONE ? "Marked done" : "Marked can't do" })
   }
 
@@ -47,7 +50,7 @@ export function TaskRow({ card, hideProject = false, queue, swipe = false }: { c
       right={{ icon: CheckmarkCircle02Icon, label: "Done", onFull: () => quickAnswer({ choice: TASK_DONE }, "Marked done", card.ask), leaves: true }}
     >
     <div className="flex flex-col gap-2 rounded-xl border bg-card px-3.5 py-3">
-      <Link to={`/cards/${card.id}`} state={queue} onPointerEnter={(e) => e.pointerType === "mouse" && prefetch(card.id)} className="flex min-w-0 items-center gap-3">
+      <Link to={`/cards/${card.id}`} state={queue} onPointerEnter={(e) => e.pointerType === "mouse" && prefetch(card.id)} className="flex min-h-14.5 min-w-0 items-center gap-3">
         {!hideProject && (
           <span title={card.projectName}>
             <span className="sr-only">{card.projectName}</span>
@@ -55,11 +58,10 @@ export function TaskRow({ card, hideProject = false, queue, swipe = false }: { c
           </span>
         )}
         <span className="flex min-w-0 flex-col gap-0.5">
-          <span className="line-clamp-3 text-sm font-medium">{card.ask}</span>
-          {bits.length > 0 && <span className="truncate text-xs text-muted-foreground">{bits.join(" · ")}</span>}
+          <span className="line-clamp-2 text-sm leading-5 font-medium">{card.ask}</span>
+          <span className="truncate text-xs text-muted-foreground">{bits.join(" · ")}</span>
         </span>
       </Link>
-      {open && <p className="truncate text-xs text-muted-foreground">Defaults {ago(card.defaultAt)}</p>}
       {open && (
         <div className="flex items-center gap-2">
           <Button size="sm" className="flex-1" onClick={() => finish(TASK_DONE)}>

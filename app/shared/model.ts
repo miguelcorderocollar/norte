@@ -366,6 +366,8 @@ export type Settings = {
   swipeHintSeen: boolean
   /** Short sounds when something is sent, answered or snoozed. */
   sounds: boolean
+  /** Short vibrations on swipes, answers and snoozes. Android only: iOS Safari has no vibration. */
+  haptics: boolean
   /** Slide the cards, or cross-fade only. "system" follows the phone. */
   motion: "system" | "reduced" | "full"
 }
@@ -404,6 +406,7 @@ export const DEFAULT_SETTINGS: Settings = {
   swipeGestures: true,
   swipeHintSeen: false,
   sounds: true,
+  haptics: true,
   motion: "system",
 }
 

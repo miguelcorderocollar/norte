@@ -13,9 +13,9 @@ import { sent } from "@/lib/sounds"
 import { cn } from "@/lib/utils"
 import { useCollapsed } from "@/lib/collapsed"
 import { groupCards, STATUS_TABS, type Tab } from "@/pages/browse"
-import { CardFilterFields, filterCount, readCardFilters } from "../card-filters"
+import { CardFilterFields, FilterCount, filterCount, readCardFilters } from "../card-filters"
 import { CardHistory } from "@/pages/card"
-import { cardRowBits } from "../card-row"
+import { cardRowMeta } from "../card-row"
 import { CardContext, CardView } from "../card-view"
 import { Icon } from "../icons"
 import { PriorityMark } from "../priority"
@@ -161,12 +161,12 @@ export function DesktopCards() {
                       <TooltipTrigger
                         render={
                           <PopoverTrigger
-                            render={<Button variant="ghost" size={active ? "sm" : "icon-sm"} data-kbd="filter" className={cn("text-muted-foreground", active && "text-brand")} aria-label={active ? `Filters: ${active} on` : "Filters"} />}
+                            render={<Button variant="ghost" size={active ? "sm" : "icon-sm"} data-kbd="filter" className={cn("text-muted-foreground", active && "bg-accent text-accent-foreground hover:bg-accent")} aria-label={active ? `Filters: ${active} on` : "Filters"} />}
                           />
                         }
                       >
                         <Icon icon={FilterHorizontalIcon} size={18} />
-                        {active > 0 && active}
+                        {active > 0 && <FilterCount n={active} />}
                       </TooltipTrigger>
                       <TooltipContent>
                         Filter and group
@@ -258,20 +258,18 @@ export function DesktopCards() {
 function Row({ card, selected, to, hideProject, hidePriority, onSnooze }: { card: Card; selected: boolean; to: string; hideProject: boolean; hidePriority: boolean; onSnooze: () => void }) {
   const waiting = card.status === "waiting"
   const canSnooze = waiting || card.status === "needs_info"
-  const bits = cardRowBits(card)
+  const meta = cardRowMeta(card)
   const blocking = card.blocking && waiting
   return (
     <div className="group/wrap relative">
-      <Link to={to} replace aria-current={selected ? "true" : undefined} className={rowClass(selected)}>
+      <Link to={to} replace aria-current={selected ? "true" : undefined} className={cn(rowClass(selected), "min-h-20")}>
         {!hideProject && <ProjectMark name={card.projectName} icon={card.projectIcon} accent={card.projectAccent} imageUrl={card.projectIconUrl} />}
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className={cn("line-clamp-3 text-sm leading-snug", waiting ? "font-semibold" : "font-medium")}>{card.ask}</span>
-          {(blocking || bits.length > 0) && (
-            <span className={cn("flex items-center gap-x-1.5 truncate text-xs", selected ? "text-accent-foreground/80" : "text-muted-foreground")}>
-              {blocking && <span className="font-semibold text-destructive">Blocking{bits.length > 0 && " ·"}</span>}
-              <span className="truncate">{bits.join(" · ")}</span>
-            </span>
-          )}
+          <span className={cn("line-clamp-2 text-sm leading-5", waiting ? "font-semibold" : "font-medium")}>{card.ask}</span>
+          <span className={cn("flex items-center gap-x-1.5 truncate text-xs", selected ? "text-accent-foreground/80" : "text-muted-foreground")}>
+            {blocking && <span className="font-semibold text-destructive">Blocking ·</span>}
+            <span className="truncate">{meta}</span>
+          </span>
         </span>
         {waiting && !hidePriority && <PriorityMark priority={card.priority} className={cn(canSnooze && "group-hover/wrap:invisible")} />}
       </Link>

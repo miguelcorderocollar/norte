@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "
 import type { HugeiconsIconProps } from "@hugeicons/react"
 import { cn } from "@/lib/utils"
 import { EASE_OUT } from "@/lib/motion"
+import { haptic } from "@/lib/haptics"
 import { reducedMotion } from "@/lib/sounds"
 import { Icon } from "./icons"
 
@@ -119,7 +120,10 @@ export function SwipeRow({ children, enabled = true, right, left, className }: P
     const next = (mx > 0 ? right : left) ? mx : mx * 0.15
     // Crossing back over the middle changes side: nothing is held there.
     if (Math.sign(next) !== Math.sign(dx)) level.current = "none"
-    level.current = swipeLevel(mx > 0 ? right : left, Math.abs(next), s.width, level.current)
+    const now = swipeLevel(mx > 0 ? right : left, Math.abs(next), s.width, level.current)
+    // One pulse as a threshold is crossed (either way), never on every move.
+    if (now !== level.current) haptic("tick")
+    level.current = now
     setShownLevel(level.current)
     setDx(next)
   }
