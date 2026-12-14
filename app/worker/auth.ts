@@ -6,7 +6,7 @@ import { MCP_SCOPE_IDS } from "@shared/model"
 import { MAX_UNAPPROVED_CLIENTS, registrationOpen } from "./connections"
 import type { Env } from "./env"
 import { mcpResource } from "./mcp-resource"
-import { SESSION_EXPIRES_IN, SESSION_UPDATE_AGE } from "./session"
+import { SESSION_EXPIRES_IN, SESSION_UPDATE_AGE, readSession } from "./session"
 
 const list = (v?: string) =>
   (v ?? "")
@@ -51,13 +51,24 @@ const MAX_CLIENT_NAME = 200
 const REGISTRATION_SHUT_MS = 15 * 60 * 1000
 
 /**
+ * Whether the request carries a live session. Same check as the app's API (`requireMe`): the fast cookie read,
+ * then Better Auth only for the cases it hands over, without its cookie cache so a signed-out session stays out.
+ */
+async function signedIn(env: Env, origin: string, headers: Headers): Promise<boolean> {
+  const fast = await readSession(env, headers, env.BETTER_AUTH_URL || origin)
+  if (fast !== undefined) return fast !== null
+  return !!(await getAuth(env, origin).api.getSession({ headers, query: { disableCookieCache: true } }))
+}
+
+/**
  * Two small rules for the OAuth endpoints.
  * - Registration refuses an absurd `client_name`, and answers 429 once too many unapproved clients
- *   registered in the last day (#116): anyone can register, and each one is a D1 write.
+ *   registered in the last day (#116): anyone can register, and each one is a D1 write. A signed-in
+ *   request still registers past the cap (#148).
  * - Refresh tokens are only issued when the app asks for `offline_access`, and Claude.ai and ChatGPT
  *   don't always. Without one the app would have to sign in again every hour, so every request gets it.
  */
-const oauthRules = (env: Env) => {
+const oauthRules = (env: Env, origin: string) => {
   let shutUntil = 0
   const full = () =>
     new APIError("TOO_MANY_REQUESTS", { error: "too_many_registrations", error_description: `More than ${MAX_UNAPPROVED_CLIENTS} unapproved apps registered in the last day. Try again later.` })
@@ -71,11 +82,14 @@ const oauthRules = (env: Env) => {
             const name = (ctx.body as { client_name?: unknown } | undefined)?.client_name
             if (typeof name === "string" && name.length > MAX_CLIENT_NAME)
               throw new APIError("BAD_REQUEST", { error: "invalid_client_metadata", error_description: `client_name is longer than ${MAX_CLIENT_NAME} characters` })
-            if (Date.now() < shutUntil) throw full()
-            if (!(await registrationOpen(env))) {
+            if (Date.now() >= shutUntil) {
+              if (await registrationOpen(env)) return
               shutUntil = Date.now() + REGISTRATION_SHUT_MS
-              throw full()
             }
+            // Full. Miguel, signed in, still gets through (#148). The session is checked only here, once the cap is
+            // hit, and a request without a session cookie costs one header read, so the anonymous path stays as cheap.
+            if (ctx.headers && (await signedIn(env, origin, ctx.headers))) return
+            throw full()
           }),
         },
         {
@@ -164,7 +178,7 @@ function buildAuth(env: Env, origin: string) {
         accessTokenExpiresIn: ACCESS_TOKEN_SECONDS,
         refreshTokenExpiresIn: REFRESH_TOKEN_SECONDS,
       }),
-      oauthRules(env),
+      oauthRules(env, origin),
       magicLink({
         expiresIn: 600,
         sendMagicLink: async ({ email, url }) => {

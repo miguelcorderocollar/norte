@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from "react-router"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { TypedNoteDialog } from "@/components/quick-feedback"
 import { useQuickFeedback } from "@/lib/quick-feedback"
-import { parseShare } from "@/lib/share"
+import { dropShare, readShare } from "@/lib/share"
 import { HomePage } from "./home"
 
 /**
@@ -14,11 +14,14 @@ export function SharePage() {
   const { search } = useLocation()
   const navigate = useNavigate()
   const send = useQuickFeedback()
-  const [shared] = useState(() => parseShare(search))
+  const [shared] = useState(() => readShare(search))
   const [open, setOpen] = useState(true)
   const close = (o: boolean) => {
     setOpen(o)
-    if (!o) navigate("/", { replace: true })
+    if (!o) {
+      dropShare(search)
+      navigate("/", { replace: true })
+    }
   }
   return (
     <>
