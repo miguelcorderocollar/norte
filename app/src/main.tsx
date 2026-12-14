@@ -11,7 +11,8 @@ import { ThemeProvider } from "@/components/theme-provider"
 import { Toaster } from "@/components/ui/toast"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { registerServiceWorker } from "@/lib/push"
-import { CardPage } from "@/pages/card"
+import { CardsScreen, NotesScreen, prefetchDesktop } from "@/components/desktop/routes"
+import { DESKTOP_QUERY } from "@/lib/use-desktop"
 import { FocusPage } from "@/pages/focus"
 import { HomePage } from "@/pages/home"
 import { SharePage } from "@/pages/share"
@@ -20,14 +21,11 @@ import { SignInPage } from "@/pages/signin"
 import {
   CallHistoryRoute,
   CallRoute,
-  CardsRoute,
-  NotesRoute,
   prefetchRoutes,
   ProjectRoute,
   ProjectsRoute,
   SettingsRoute,
   StatsRoute,
-  ThreadRoute,
 } from "@/lib/lazy-routes"
 import { ApiError, useMe } from "@/lib/api"
 import { OFFLINE_GC_TIME, persistOptions, registerOfflineMutations } from "@/lib/offline"
@@ -57,6 +55,7 @@ const queryClient = new QueryClient({
 registerOfflineMutations(queryClient)
 registerServiceWorker()
 prefetchRoutes()
+if (window.matchMedia(DESKTOP_QUERY).matches) prefetchDesktop()
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
@@ -78,13 +77,11 @@ createRoot(document.getElementById("root")!).render(
                         path="call/history"
                         element={<CallHistoryRoute />}
                       />
-                      <Route path="cards" element={<CardsRoute />} />
-                      <Route path="cards/:id" element={<CardPage />} />
+                      <Route path="cards/:id?" element={<CardsScreen />} />
                       <Route path="browse" element={<Redirect to="/cards" />} />
                       <Route path="projects" element={<ProjectsRoute />} />
                       <Route path="projects/:id" element={<ProjectRoute />} />
-                      <Route path="notes" element={<NotesRoute />} />
-                      <Route path="notes/:id" element={<ThreadRoute />} />
+                      <Route path="notes/:id?" element={<NotesScreen />} />
                       <Route path="feedback" element={<Redirect to="/notes" />} />
                       <Route path="feedback/:id" element={<Redirect to="/notes" withId />} />
                       <Route path="settings" element={<SettingsRoute />} />

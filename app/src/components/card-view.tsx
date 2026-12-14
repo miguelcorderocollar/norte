@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from "@/components/ui/drawer"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
+import { Kbd } from "@/components/ui/kbd"
 import { Textarea } from "@/components/ui/textarea"
 import { toast } from "@/components/ui/toast"
 import { useCardActions } from "@/lib/api"
@@ -43,6 +44,8 @@ type Props = {
   /** Called as soon as an action moves the card out of your hands (answer, decline, snooze, ask for more). */
   onDone?: (what: "answered" | "declined" | "deferred" | "asked") => void
   compact?: boolean
+  /** The desktop layout shows the facts (kind, asked by, links) beside the card instead of under it. */
+  hideContext?: boolean
 }
 
 /** What the text box does when you send. One box, several meanings, always labelled. */
@@ -75,7 +78,7 @@ export function CardView(props: Props) {
   return <CardForm draft={draft} {...props} />
 }
 
-function CardForm({ card, onDone, draft }: Props & { draft?: StoredDraft }) {
+function CardForm({ card, onDone, draft, hideContext }: Props & { draft?: StoredDraft }) {
   const actions = useCardActions()
   const [picked, setPicked] = useState<string | null>(draft?.picked ?? null)
   const [mode, setMode] = useState<Mode>(draft?.mode ?? "reply")
@@ -190,13 +193,15 @@ function CardForm({ card, onDone, draft }: Props & { draft?: StoredDraft }) {
 
       {waiting && !isTask && card.choices.length > 0 && (
         <div className="flex flex-col gap-2" role="group" aria-label="Choices">
-          {card.choices.map((c) => {
+          {card.choices.map((c, i) => {
             const isPick = c === card.recommended
             const selected = picked === c
             return (
               <button
                 key={c}
                 type="button"
+                data-kbd="choice"
+                aria-pressed={selected}
                 onClick={() => {
                   setPicked(selected ? null : c)
                   setMode("reply")
@@ -206,7 +211,11 @@ function CardForm({ card, onDone, draft }: Props & { draft?: StoredDraft }) {
                   selected && "border-primary bg-accent text-accent-foreground hover:bg-accent"
                 )}
               >
-                <span className="font-semibold">{c}</span>
+                <span className="flex min-w-0 items-center gap-3">
+                  {/* Desktop: the number key that picks it. */}
+                  {i < 4 && <Kbd className="hidden lg:inline-flex">{i + 1}</Kbd>}
+                  <span className="font-semibold">{c}</span>
+                </span>
                 <span className="flex shrink-0 items-center gap-2">
                   {isPick && <span className="text-xs font-semibold text-brand">Agent's pick</span>}
                   {selected && <Icon icon={Tick02Icon} size={18} />}
@@ -231,7 +240,7 @@ function CardForm({ card, onDone, draft }: Props & { draft?: StoredDraft }) {
                 </Button>
               </>
             ) : picked ? (
-              <Button size="lg" className="h-12 min-w-0 flex-1 text-base" onClick={() => answer(picked)}>
+              <Button size="lg" data-kbd="send" className="h-12 min-w-0 flex-1 text-base" onClick={() => answer(picked)}>
                 <span className="truncate">Send "{picked}"</span>
               </Button>
             ) : hasPick ? (
@@ -341,7 +350,7 @@ function CardForm({ card, onDone, draft }: Props & { draft?: StoredDraft }) {
         </DrawerContent>
       </Drawer>
 
-      <Context card={card} />
+      {!hideContext && <CardContext card={card} />}
 
       <Dialog open={pickOpen} onOpenChange={setPickOpen}>
         <DialogContent>
@@ -494,12 +503,12 @@ function Outcome({ card, onChange }: { card: Card; onChange: () => void }) {
   )
 }
 
-function Context({ card }: { card: Card }) {
+export function CardContext({ card, className }: { card: Card; className?: string }) {
   const r = card.replyTo
   const asked = [card.askedBy.agent, card.askedBy.host, card.askedBy.machine].filter(Boolean).join(" · ")
   if (!card.links.length && !card.relations.length && !r.branch && !r.thread && !r.plan && !asked) return null
   return (
-    <div className="flex flex-col gap-3 border-t pt-4 text-sm">
+    <div className={cn("flex flex-col gap-3 border-t pt-4 text-sm", className)}>
       <RelationChips relations={card.relations} />
       <LinkChips links={card.links} />
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-muted-foreground">

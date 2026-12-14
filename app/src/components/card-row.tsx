@@ -52,6 +52,15 @@ function useLongPress(onOpen: () => void) {
   }
 }
 
+/** The quiet line under a row's title: type (unless it's a plain question), one word of state at most, and when. No chips: they squeezed the title. */
+export function cardRowBits(card: Card) {
+  const deferred = card.deferredUntil && card.deferredUntil > Date.now()
+  const waiting = card.status === "waiting"
+  const state =
+    card.status === "needs_info" ? "Asked for more" : !waiting ? STATUS_LABEL[card.status] : card.followups.at(-1)?.a ? "New context" : deferred ? "Later" : null
+  return [card.type !== "question" && TYPE_LABEL[card.type], state, ago(card.updatedAt)].filter(Boolean) as string[]
+}
+
 /**
  * `quickSnooze` (Browse): a clock button snoozes for a day in one tap; long-press or right-click gives the choices.
  * `hideProject`: the list is already under that project, so the row gives its width to the title.
@@ -72,14 +81,8 @@ export function CardRow({
   const snooze = useSnooze(card)
   const press = useLongPress(() => quickSnooze && setMenu(true))
   const canSnooze = quickSnooze && (card.status === "waiting" || card.status === "needs_info")
-  // Reading the clock in render is fine here: it only decides whether to show "Later".
-  // eslint-disable-next-line react-hooks/purity
-  const deferred = card.deferredUntil && card.deferredUntil > Date.now()
   const waiting = card.status === "waiting"
-  // One word of state at most, in the quiet line. No chips: they squeezed the title.
-  const state =
-    card.status === "needs_info" ? "Asked for more" : !waiting ? STATUS_LABEL[card.status] : card.followups.at(-1)?.a ? "New context" : deferred ? "Later" : null
-  const bits = [card.type !== "question" && TYPE_LABEL[card.type], state, ago(card.updatedAt)].filter(Boolean) as string[]
+  const bits = cardRowBits(card)
   return (
     <div className="flex flex-col rounded-xl border bg-card">
       <div className="flex items-center">
