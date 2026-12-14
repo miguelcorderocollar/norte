@@ -180,6 +180,8 @@ async function run() {
   const out = resolve(o.out)
   mkdirSync(out, { recursive: true })
 
+  // Find the browser before starting a server, so a missing Chromium can't leave a server behind.
+  const executablePath = chromiumPath()
   let base = o.url?.replace(/\/$/, "")
   if (!base) {
     const s = await findServer()
@@ -205,7 +207,7 @@ async function run() {
     args.push(`--use-file-for-fake-audio-capture=${resolve(o["mic-file"])}`)
   // Signals are ours: cleanup closes the browser and then the dev server, in that order.
   browser = await chromium.launch({
-    executablePath: chromiumPath(),
+    executablePath,
     headless: true,
     args,
     handleSIGINT: false,
