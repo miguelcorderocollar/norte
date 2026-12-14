@@ -14,6 +14,7 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group"
+import { NoteMenu } from "@/components/note-menu"
 import { NoteTagChip, TagFilter, type TagFilterValue } from "@/components/note-tag"
 import { LinkChips } from "@/components/link-chips"
 import { RelationChips } from "@/components/relation-chips"
@@ -602,6 +603,7 @@ export function FeedbackItemView({
     <article id={`i${item.id}`} className={cn("flex scroll-mt-16 flex-col gap-3 rounded-2xl border bg-card p-4", highlight && "border-brand/50 bg-brand-soft/40", done && "opacity-80")}>
       <div className="flex items-start gap-2">
         <ItemHeading item={item} />
+        <NoteMenu item={item} />
         {isOld(item) && (
           <Button variant="ghost" size="icon-sm" className="-mt-1 -mr-2 shrink-0" aria-label="Fold" onClick={() => setOpened(false)}>
             <Icon icon={ArrowUp01Icon} size={16} />

@@ -27,7 +27,8 @@ import { isDev, type Env } from "./env"
 import {
   addComment,
   addItem,
-  deleteMyItem,
+  deleteItem,
+  restoreItem,
   createThread,
   editItem,
   getThread,
@@ -360,7 +361,8 @@ api.post("/feedback/:id/items", async (c) => {
   c.executionCtx.waitUntil(autoTagItem(c.env, itemId).catch(() => {}))
   return c.json({ ...(await getThread(c.env, id(c))), itemId })
 })
-api.delete("/feedback/items/:id", async (c) => c.json({ ok: await deleteMyItem(c.env, id(c)) }))
+api.delete("/feedback/items/:id", async (c) => c.json({ ok: await deleteItem(c.env, id(c)) }))
+api.post("/feedback/items/:id/restore", async (c) => c.json({ ok: await restoreItem(c.env, id(c)) }))
 api.post("/feedback/:id/seen", async (c) => {
   await markSeenByMe(c.env, id(c))
   return c.json({ ok: true })

@@ -812,7 +812,7 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
       inputSchema: { item_id: z.number().int(), body: z.string().min(1), agent: z.string().optional() },
     }),
     async ({ item_id, body, agent }) => {
-      await addComment(env, item_id, body, "agent", who(agent))
+      if (!(await addComment(env, item_id, body, "agent", who(agent)))) return text(`Note ${item_id} not found (it may have been deleted).`)
       return text("Comment added.")
     },
   )

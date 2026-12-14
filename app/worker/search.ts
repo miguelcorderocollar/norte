@@ -64,8 +64,8 @@ export async function search(env: Env, f: SearchFilter): Promise<SearchResults> 
       idsOf("card"),
     ),
     byIds(env, THREAD, idsOf("thread")),
-    byIds(env, `${ITEM} WHERE i.id IN (SELECT value FROM json_each(?1)) AND t.person = ?2`, idsOf("item")),
-    byIds(env, `${COMMENT} WHERE m.id IN (SELECT value FROM json_each(?1)) AND t.person = ?2`, idsOf("comment")),
+    byIds(env, `${ITEM} WHERE i.id IN (SELECT value FROM json_each(?1)) AND t.person = ?2 AND i.deleted_at IS NULL`, idsOf("item")),
+    byIds(env, `${COMMENT} WHERE m.id IN (SELECT value FROM json_each(?1)) AND t.person = ?2 AND i.deleted_at IS NULL`, idsOf("comment")),
   ])
 
   for (const h of hits) {

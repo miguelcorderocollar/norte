@@ -900,8 +900,8 @@ export async function homeSummary(env: Env): Promise<HomeSummary> {
     projectsQuery(env),
     env.DB.prepare(
       `SELECT
-      (SELECT COUNT(*) FROM feedback_items i JOIN feedback_threads t ON t.id = i.thread_id WHERE t.person = ? AND i.author = 'agent' AND i.seen_by_me_at IS NULL) +
-      (SELECT COUNT(*) FROM feedback_comments m JOIN feedback_items i ON i.id = m.item_id JOIN feedback_threads t ON t.id = i.thread_id WHERE t.person = ? AND m.author = 'agent' AND m.seen_by_me_at IS NULL) AS n`,
+      (SELECT COUNT(*) FROM feedback_items i JOIN feedback_threads t ON t.id = i.thread_id WHERE t.person = ? AND i.deleted_at IS NULL AND i.author = 'agent' AND i.seen_by_me_at IS NULL) +
+      (SELECT COUNT(*) FROM feedback_comments m JOIN feedback_items i ON i.id = m.item_id JOIN feedback_threads t ON t.id = i.thread_id WHERE t.person = ? AND i.deleted_at IS NULL AND m.author = 'agent' AND m.seen_by_me_at IS NULL) AS n`,
     )
       .bind(PERSON, PERSON),
     env.DB.prepare(`${CARD_SELECT} WHERE c.person = ? AND c.status = 'picked_up' AND c.picked_up_at > ? ORDER BY c.picked_up_at DESC LIMIT 5`)
