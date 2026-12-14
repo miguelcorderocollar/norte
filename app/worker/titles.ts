@@ -37,8 +37,10 @@ export async function generateTitle(env: Env, input: { threadTitle?: string | nu
       headers: { Authorization: `Bearer ${env.OPENROUTER_API_KEY}`, "Content-Type": "application/json", "X-Title": "Norte" },
       body: JSON.stringify({
         model: TITLE_MODEL,
-        max_tokens: 40,
+        max_tokens: 100,
         temperature: 0.2,
+        // Haiku 5.5 thinks by default and a small max_tokens is eaten by the thinking, leaving no answer (content: null). A title needs no thinking.
+        reasoning: { enabled: false },
         messages: [
           { role: "system", content: TITLE_PROMPT },
           { role: "user", content: `Thread: ${input.threadTitle ?? "(none)"}\n\nNote:\n${input.body.slice(0, 4000)}` },
@@ -49,8 +51,10 @@ export async function generateTitle(env: Env, input: { threadTitle?: string | nu
       console.warn(`auto-title failed (${res.status}): ${(await res.text()).slice(0, 200)}`)
       return null
     }
-    const data = (await res.json()) as { choices?: { message?: { content?: string } }[] }
-    return cleanTitle(data.choices?.[0]?.message?.content ?? "")
+    const data = (await res.json()) as { choices?: { message?: { content?: string | null }; finish_reason?: string }[] }
+    const title = cleanTitle(data.choices?.[0]?.message?.content ?? "")
+    if (!title) console.warn(`auto-title: the model sent no text (finish_reason ${data.choices?.[0]?.finish_reason ?? "unknown"})`)
+    return title
   } catch (e) {
     console.warn("auto-title failed:", e instanceof Error ? e.message : e)
     return null
