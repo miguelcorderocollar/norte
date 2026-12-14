@@ -5,6 +5,7 @@ import { useNavigate } from "react-router"
 import { toast } from "@/components/ui/toast"
 import { track, type EventName, type Props } from "./analytics"
 import { clearDraft, setDraft, type Draft } from "./drafts"
+import { devSignedOut } from "./entry"
 import { transcribeNote, VoiceFailed, type VoiceNote } from "./voice-note"
 import type { VoiceCall, VoiceUsageToday } from "@shared/voice"
 import type { Stats } from "@shared/stats"
@@ -122,7 +123,10 @@ export function qs(q: CardQuery) {
 export const useMe = () =>
   useQuery({
     queryKey: ["me"],
-    queryFn: () => api<Me>("/me"),
+    queryFn: () => {
+      if (devSignedOut()) throw new ApiError(401, "Signed out (dev switch).")
+      return api<Me>("/me")
+    },
     staleTime: 60_000,
     retry: (n, e) => !(e instanceof ApiError && e.status === 401) && n < 1,
   })

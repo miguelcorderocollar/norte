@@ -1,0 +1,112 @@
+# Promo page
+
+The page a signed-out visitor sees (#201, Miguel's note 84). This file is the copy and the flow. The page reads its words from `app/src/pages/promo-copy.ts`: change both together.
+
+Status: **draft for Miguel to review** (Norte card linked on #201).
+
+## Copy
+
+### Top bar
+
+- Logo. Button: **Sign in** (signed out) or **Open app** (signed in).
+
+### Hero
+
+- **Headline:** Your agents ask. You answer from your phone.
+- **Text:** Norte is where your coding agents' questions wait for you. Tap an answer and it goes back to the work.
+- **Button:** Sign in (signed out) · Open app (signed in)
+- **Under the button, signed out only:** Access is by invite.
+- **Picture:** one card on the phone, with the agent's pick and what happens if nobody answers.
+
+### Works with
+
+- Works with **Claude Code**, **Codex**, **Claude**, **ChatGPT** and any agent that speaks MCP.
+
+### How it works
+
+1. **An agent asks.** It sends a card: the question, why it matters, its pick, and what it will do if you don't answer.
+2. **You answer.** One tap for the agent's pick. Or choose another, type, or talk.
+3. **The work carries on.** The agent picks up your answer at its next check. Nothing sits in a terminal waiting for you.
+
+### Cards
+
+- **Title:** Everything that waits, in one list.
+- **Text:** Grouped by project, with what's blocking first. Answer now, or snooze what can wait.
+- **Picture:** the Cards list.
+
+### Home
+
+- **Title:** See what is holding work up.
+- **Text:** Home starts with what's blocking. Then each project, with how many decisions wait.
+- **Picture:** Home.
+
+### Notes
+
+- **Title:** Notes go the other way.
+- **Text:** Noticed something? Leave a note. Agents read it, reply, and mark it done.
+- **Picture:** a notes thread.
+
+### Also
+
+- **Talk instead of typing.** Record a voice note and Norte writes it down. Or start a call and go through your cards out loud. Audio is never kept.
+- **Built for agents.** One MCP server. Agents ask, check for answers and read your notes with a few tools.
+- **Quiet by default.** A push for what blocks work. The rest arrives as a digest, at the times you choose.
+- **Share a project.** Invite someone to a project. They see and answer only what is shared with them.
+
+### Closing
+
+- **Title:** Agents get lost. This is the direction.
+- **Button:** Sign in (signed out) · Open app (signed in)
+- **Under the button, signed out only:** Access is by invite. Sign in with the email or GitHub account your invite was sent to.
+
+### Things the page does not say
+
+- No sign-up, no waiting list, no prices.
+- No names, emails or links to a person. The repository is private, so there is no GitHub link.
+
+## Flow
+
+| You open | Signed out | Signed in |
+| --- | --- | --- |
+| `/` | The promo page (the address stays `/`) | Home |
+| `/about` | The promo page, button **Sign in** | The promo page, button **Open app** |
+| `/signin` | Sign-in | Goes to Home |
+| Any other page (`/cards/12`, `/notes/3`, `/share?…`) | Sign-in, on that address | That page |
+| `/oauth/consent?…` or any address with an app's signed request | Sign-in ("Sign in to connect an app") | The Connect screen |
+
+Details:
+
+- **Sign in** on the promo page opens `/signin`. **Open app** opens `/`.
+- **After signing in** you land where you were going: a deep link returns to that page, a share returns to the share, "Connect Norte" returns to the Connect screen, and everything else lands on Home.
+- **`/` still shows sign-in, not the promo page, when** the address carries an app's signed request (OAuth), an invite's `?email=`, or a sign-in error (`?error=`). Invite emails and "Connect Norte" keep working as they did.
+- **The installed app** (opened from the home screen) skips the promo page: signed out, it opens sign-in.
+- **Signing out** lands on the promo page.
+- **Access is by invite.** The page says so next to the button. There is no form. Someone without an invite who tries to sign in sees "This account isn't allowed in Norte."
+- **Signed-in people** find the page at `/about` (Settings → Profile → About Norte).
+
+## How it loads
+
+- The first file is small. It asks the server who you are, then loads either the promo page or the app, not both. The app's code loads in the background a moment later, so **Sign in** opens at once.
+- A device that has signed in before skips the question and loads the app straight away.
+- The pictures are real screens of the seeded demo data, in light and dark. Only the hero picture loads with the page; the rest load as you scroll.
+
+## Remaking the pictures
+
+From `app/`, with the seeded dev server (`npm run dev:up -- --reset`):
+
+```bash
+node scripts/promo-shots.mjs
+```
+
+It takes the four screens (390 px wide, 2x, light and dark) with the toolkit's `shot` and writes WebP files to `app/public/promo/`.
+
+## Seeing it locally
+
+Dev mode has no sign-in, so the app always thinks you are signed in. Add `?signed-out` to any address to see it signed out for that tab (`?signed-out=0` turns it off). Dev only.
+
+```bash
+npm run shot -- "/?signed-out" "/about" --width 390,1280 --full \
+  --do "eval:Promise.all([...document.querySelectorAll('img')].filter(i=>i.offsetParent).map(i=>{i.loading='eager';return i.decode()})).then(a=>a.length)"
+```
+
+The `eval` step loads the pictures below the first screen, which otherwise wait for a scroll.

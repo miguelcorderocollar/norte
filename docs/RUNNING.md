@@ -51,6 +51,8 @@ npm run shot -- /cards/9 --net offline --do "fill:textarea::Answer offline" --do
 - `--welcome`: let the first-visit welcome tour show. Shots turn it off otherwise (`localStorage["norte.welcome"] = "off"`), and `npm run seed` marks it seen. To see it as a new person does: `curl -X PATCH <dev url>/api/settings -H "content-type: application/json" -d '{"welcomeSeen":false}'`, then shoot with `--welcome`. Settings → Welcome tour opens it any time.
 - Also: `--light`/`--dark`, `--height`, `--scale 2`, `--full`, `--seed`/`--reset`, `--url <base>`, `--keep` (leave the server it started running), `--wait <ms|sel>`, `--timeout <s>` (default 120), `--step-timeout <s>` (default 5).
 
+**Signed out, locally:** dev mode has no sign-in. Add `?signed-out` to any address to see the signed-out app in that tab (the promo page on `/`, sign-in elsewhere); `?signed-out=0` turns it off. Dev only. Example: `npm run shot -- "/?signed-out" "/cards/9?signed-out"`. The promo page loads its pictures as you scroll, so a `--full` shot needs them decoded first (see `docs/promo-page.md`).
+
 Widths under 768 are phones (touch, mobile viewport). The script lives in `app/scripts/shot.mjs`; `app/scripts/dev.mjs` has the server helpers.
 
 **Voice notes:** put an OpenRouter key in `.dev.vars` as `OPENROUTER_API_KEY=…` and restart. Until then the mic button explains that it's missing, and typing works. Language is Auto (English or Spanish) by default: Norte sends a hint and retries when the text looks like another language. Pin one in Settings → Voice if you like. Titles and routing use `anthropic/claude-haiku-5.5` with thinking off; with it on, a small `max_tokens` came back empty (#139). Watch failures with `wrangler tail` (no note text is logged).
