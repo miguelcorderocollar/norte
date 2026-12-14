@@ -12,7 +12,7 @@ import { Input } from "@/components/ui/input"
 import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@/components/ui/item"
 import { Skeleton } from "@/components/ui/skeleton"
 import { toast } from "@/components/ui/toast"
-import { api, useMe } from "@/lib/api"
+import { api, useMe, useStorage } from "@/lib/api"
 import { ago, agoShort } from "@/lib/time"
 import { cn } from "@/lib/utils"
 
@@ -294,6 +294,7 @@ export function UsageCard() {
         <Total label="Call minutes today" value={minutes(callSeconds)} />
         <Total label="Model uses today" value={modelCalls} />
       </div>
+      <StorageCard />
       <div className="flex flex-col divide-y overflow-hidden rounded-xl border bg-card">
         {people.map((p) => (
           <div key={p.userId} className="flex items-start gap-3 px-4 py-3">
@@ -311,6 +312,27 @@ export function UsageCard() {
   )
 }
 
+/** Images (#91): storage against the 5 GB cap and this month's uploads. Small and plain; the caps keep R2 free. */
+function StorageCard() {
+  const s = useStorage().data
+  if (!s || s.storedBytes === null || s.monthUploads === null) return null
+  return (
+    <div className="flex flex-col gap-2 rounded-xl border bg-card px-4 py-3">
+      <Meter label="Image storage" used={s.storedBytes} cap={s.capBytes} format={fmtBytes} />
+      <Meter label="Uploads this month" used={s.monthUploads} cap={s.monthCap} />
+      {!s.enabled && <span className="text-sm text-muted-foreground">Uploads are off.</span>}
+    </div>
+  )
+}
+
+/** "120 MB", "1.5 GB", "800 KB". */
+function fmtBytes(n: number) {
+  const MB = 1024 * 1024
+  if (n >= 1024 * MB) return `${+(n / 1024 / MB).toFixed(1)} GB`
+  if (n >= MB) return `${Math.round(n / MB)} MB`
+  return `${Math.round(n / 1024)} KB`
+}
+
 function Total({ label, value }: { label: string; value: number }) {
   return (
     <div className="flex flex-col gap-0.5 rounded-xl border bg-card px-4 py-3">
@@ -321,10 +343,11 @@ function Total({ label, value }: { label: string; value: number }) {
 }
 
 /** One quiet bar: how much of today's limit is used. No limit (the admin's model uses) shows only the number. */
-function Meter({ label, used, cap, unit, off }: { label: string; used: number; cap: number | null; unit?: string; off?: boolean }) {
+function Meter({ label, used, cap, unit, off, format }: { label: string; used: number; cap: number | null; unit?: string; off?: boolean; format?: (n: number) => string }) {
   const share = cap ? Math.min(1, used / cap) : 0
   const u = unit ? ` ${unit}` : ""
-  const value = off ? "Off" : cap === null ? `${used}${u} · no limit` : `${used} of ${cap}${u}`
+  const f = format ?? ((n: number) => n.toLocaleString("en"))
+  const value = off ? "Off" : cap === null ? `${f(used)}${u} · no limit` : `${f(used)} of ${f(cap)}${u}`
   return (
     <div className="flex flex-col gap-1">
       <div className="flex items-baseline justify-between gap-2 text-sm">

@@ -6,6 +6,9 @@ import { toast } from "@/components/ui/toast"
 import { useVoiceNote } from "@/lib/voice"
 import { pendingText, transcribeNote, type VoiceNote } from "@/lib/voice-note"
 import { Icon } from "./icons"
+import { AttachButton, PendingThumbs } from "./attachments"
+import { useMe } from "@/lib/api"
+import type { PendingImage } from "@/lib/attachments"
 
 type Props = {
   placeholder?: string
@@ -13,24 +16,29 @@ type Props = {
   /** Only for things that really have to wait. Optimistic actions don't need it. */
   busy?: boolean
   /** A one-tap voice send passes `voice`: `text` is then only a "Transcribing…" placeholder for the screen. Pass `voice` on to the mutation, which writes the real transcript. */
-  onSubmit: (text: string, via: "text" | "voice", voice?: VoiceNote) => void | Promise<unknown>
+  onSubmit: (text: string, via: "text" | "voice", voice?: VoiceNote, images?: PendingImage[]) => void | Promise<unknown>
   autoFocus?: boolean
   rows?: number
   /** Text to put back, e.g. what you had typed when a send failed. Only fills an empty box; a new `n` is a new draft. */
   seed?: { n: number; text?: string }
   /** Tells the parent whether there is anything typed. */
   onTyped?: (typed: boolean) => void
+  /** Offer a photo button (#91). Hidden when uploads are off on the server. Images alone can be sent. */
+  attach?: boolean
 }
 
 /** Type or talk. A voice note is transcribed into the box so you can check it before sending. */
-export function VoiceInput({ placeholder = "Type, or tap the mic and talk", submitLabel = "Send", busy, onSubmit, autoFocus, rows = 2, seed, onTyped }: Props) {
+export function VoiceInput({ placeholder = "Type, or tap the mic and talk", submitLabel = "Send", busy, onSubmit, autoFocus, rows = 2, seed, onTyped, attach }: Props) {
   const [text, setText] = useState(seed?.text ?? "")
+  const [images, setImages] = useState<PendingImage[]>([])
+  const uploadsOn = !!useMe().data?.attachments
+  const canAttach = !!attach && uploadsOn
   const [appliedSeed, setAppliedSeed] = useState(seed?.n ?? 0)
   if (seed && seed.n !== appliedSeed) {
     setAppliedSeed(seed.n)
     if (!text.trim() && seed.text) setText(seed.text)
   }
-  const hasText = !!text.trim()
+  const hasText = !!text.trim() || images.length > 0
   useEffect(() => onTyped?.(hasText), [hasText, onTyped])
   const [usedVoice, setUsedVoice] = useState(false)
   const onText = useCallback((t: string) => {
@@ -41,22 +49,29 @@ export function VoiceInput({ placeholder = "Type, or tap the mic and talk", subm
   const sendVoice = useCallback(
     (blob: Blob) => {
       const prefix = text.trim()
+      const imgs = images
       setText("")
+      setImages([])
       setUsedVoice(false)
-      Promise.resolve(onSubmit(pendingText(prefix), "voice", transcribeNote(blob, prefix))).catch(() => {}) // failures are reported by the mutation
+      Promise.resolve(onSubmit(pendingText(prefix), "voice", transcribeNote(blob, prefix), imgs.length ? imgs : undefined)).catch(() => {}) // failures are reported by the mutation
     },
-    [text, onSubmit]
+    [text, images, onSubmit]
   )
   const voice = useVoiceNote(onText, onError, sendVoice)
 
   // Clear at once: the action is optimistic. If it fails, the words come back so nothing is lost.
   const submit = () => {
     const t = text.trim()
-    if (!t) return
+    const imgs = images
+    if (!t && !imgs.length) return
     const via = usedVoice ? "voice" : "text"
     setText("")
+    setImages([])
     setUsedVoice(false)
-    Promise.resolve(onSubmit(t, via)).catch(() => setText((cur) => cur || t))
+    Promise.resolve(onSubmit(t, via, undefined, imgs.length ? imgs : undefined)).catch(() => {
+      setText((cur) => cur || t)
+      setImages((cur) => (cur.length ? cur : imgs))
+    })
   }
 
   const recording = voice.state === "recording"
@@ -64,6 +79,20 @@ export function VoiceInput({ placeholder = "Type, or tap the mic and talk", subm
 
   return (
     <InputGroup>
+      {images.length > 0 && (
+        <InputGroupAddon align="block-start" className="p-0">
+          <PendingThumbs
+            images={images}
+            onRemove={(key) =>
+              setImages((cur) => {
+                const gone = cur.find((i) => i.key === key)
+                if (gone) URL.revokeObjectURL(gone.preview)
+                return cur.filter((i) => i.key !== key)
+              })
+            }
+          />
+        </InputGroupAddon>
+      )}
       <InputGroupTextarea
         value={text}
         onChange={(e) => setText(e.target.value)}
@@ -87,6 +116,7 @@ export function VoiceInput({ placeholder = "Type, or tap the mic and talk", subm
             {transcribing ? "Transcribing" : "Talk"}
           </InputGroupButton>
         )}
+        {canAttach && !recording && <AttachButton count={images.length} disabled={transcribing || busy} onAdd={(add) => setImages((cur) => [...cur, ...add])} />}
         {recording && (
           <InputGroupText className="text-xs">
             <button type="button" className="underline-offset-2 hover:underline" onClick={voice.cancel}>
@@ -99,7 +129,7 @@ export function VoiceInput({ placeholder = "Type, or tap the mic and talk", subm
           size="sm"
           className="ml-auto"
           onClick={recording ? voice.stopAndSend : submit}
-          disabled={recording ? false : !text.trim() || busy || transcribing}
+          disabled={recording ? false : !hasText || busy || transcribing}
           aria-label={recording ? `${submitLabel}: stop recording and send` : undefined}
         >
           {busy ? <Spinner data-icon="inline-start" /> : <Icon icon={SentIcon} data-icon="inline-start" />}

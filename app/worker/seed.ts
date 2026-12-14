@@ -3,6 +3,8 @@ import { ackCard, addContext, addMyNote, answerCard, askCard, declineCard, defer
 import { me, type Env } from "./env"
 import { addComment, addItem, addItemLink, createThread, markSeenByAgent, setItemStatus, setItemTag, updateThread } from "./feedback"
 import { setIconFromApp } from "./project-icon"
+import { attachPending, deleteAttachments, uploadAttachment } from "./attachments"
+import type { AttachmentTarget } from "@shared/model"
 import { inboxThreadId } from "./routing"
 import { saveSettings } from "./settings"
 
@@ -20,8 +22,12 @@ const TABLES = ["voice_call_actions", "voice_calls", "card_events", "relations",
  * an Examples project, and `seedStates` (more projects, every card state, note threads, the Inbox, calls).
  * Deterministic: after `reset` the ids start at 1 again, so `/cards/1` is always the same card. Local dev only.
  */
-export async function seed(env: Env, reset = false) {
+/** `origin`: where the app is served, for the demo images (the dev server serves `public/`). */
+export async function seed(env: Env, reset = false, origin?: string) {
   if (reset) {
+    // Images go too (rows and the local bucket's objects): what they belonged to is being wiped.
+    const { results: files } = await env.DB.prepare(`SELECT id, r2_key FROM attachments`).all<{ id: string; r2_key: string }>()
+    await deleteAttachments(env, files).catch(() => {})
     await env.DB.batch(TABLES.map((t) => env.DB.prepare(`DELETE FROM ${t}`)))
     // Start ids at 1 again. D1 may refuse sqlite_sequence; then ids just keep counting.
     await env.DB.prepare(`DELETE FROM sqlite_sequence WHERE name IN (${TABLES.map(() => "?").join(", ")})`)
@@ -293,7 +299,7 @@ export async function seed(env: Env, reset = false) {
   )
   await addItemLink(env, first, { provider: "github", kind: "pr", key: "norte#1", url: "https://github.com/miguelcorderocollar/norte/pull/1", state: "merged" })
   await addItemLink(env, first, { provider: "github", kind: "issue", key: "norte#3", url: "https://github.com/miguelcorderocollar/norte/issues/3" })
-  const paths = await seedStates(env, fb.thread.id)
+  const paths = await seedStates(env, fb.thread.id, origin)
   await seedCalls(env)
   return { seeded: true, paths }
 }
@@ -311,7 +317,7 @@ const PEAK = "M8 50 26 22 36 36 42 28 56 50Z"
  * and not), a very long title, a card with Miguel's note and a follow-up, and note threads with tags, every
  * status, comments, unread agent replies, a closed thread and an Inbox note. Returns paths worth opening.
  */
-async function seedStates(env: Env, firstThreadId: number) {
+async function seedStates(env: Env, firstThreadId: number, origin?: string) {
   const DAY = 86_400_000
   const by = (agent: string, host = "claude-code") => ({ host, agent, machine: "laptop" })
 
@@ -409,6 +415,13 @@ async function seedStates(env: Env, firstThreadId: number) {
   const inbox = await inboxThreadId(env)
   await addItem(env, inbox, "Look into a widget for the lock screen.", "me")
 
+  // Images (#91): an agent's screenshot on a waiting card, a photo with an answer, a photo on a note and on a comment.
+  const withImage = await ask({ ...trail, type: "question", ask: "Is the new map legend clear?", why: "Screenshot from the preview build. The legend moved to the bottom sheet.", choices: ["Clear", "Move it back"], recommended: "Clear", defaultAction: "Keep the bottom sheet.", kind: "design", effort: "tap" })
+  await seedImage(env, origin, "promo/focus-light.webp", { type: "card", id: withImage }, "agent")
+  await seedImage(env, origin, "promo/cards-dark.webp", { type: "card", id: withImage }, "agent")
+  await seedImage(env, origin, "promo/home-light.webp", { type: "card_answer", id: picked }, "me")
+  await seedImage(env, origin, "promo/notes-light.webp", { type: "feedback_item", id: tn }, "me")
+
   const rich = await env.DB.prepare(`SELECT id FROM cards WHERE ask = 'Does this plan read well?'`).first<{ id: number }>()
   return {
     home: "/",
@@ -420,6 +433,7 @@ async function seedStates(env: Env, firstThreadId: number) {
     cardNeedsInfo: `/cards/${needsInfo}`,
     cardSnoozed: `/cards/${snoozed}`,
     cardAnswered: `/cards/${answered}`,
+    cardWithImages: `/cards/${withImage}`,
     cardPickedUp: `/cards/${picked}`,
     cardDeclined: `/cards/${declined}`,
     cardDefaulted: `/cards/${defaulted}`,
@@ -476,4 +490,16 @@ export async function seedCalls(env: Env) {
     }
   }
   return { ok: true, calls: plan.length, second: second.outcome }
+}
+
+/** A demo image from the app's own promo pictures, stored like an upload. Skipped quietly when the bucket or the file isn't there. */
+async function seedImage(env: Env, origin: string | undefined, path: string, target: { type: AttachmentTarget; id: number }, actor: "me" | "agent") {
+  try {
+    const res = origin ? await fetch(`${origin}/${path}`) : await env.ASSETS.fetch(new Request(`http://assets.local/${path}`))
+    if (!res.ok) return
+    const up = await uploadAttachment(env, new Uint8Array(await res.arrayBuffer()), "image/webp", { actor, name: actor === "agent" ? "maps-agent @ laptop" : null, admin: true })
+    if (up.ok) await attachPending(env, [up.attachment.id], target)
+  } catch (e) {
+    console.warn("seed image skipped:", e instanceof Error ? e.message : e)
+  }
 }

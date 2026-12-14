@@ -86,7 +86,7 @@ Open that URL on the Android phone in Chrome, then **Add to Home screen**, then 
 
 ## Sharing into Norte
 
-**Android:** with Norte installed as an app (Add to Home screen), it shows in the share sheet. Share text or a link from any app and Norte opens the quick-note sheet with it filled in. Edit it if you like, tap **File it**, and an AI routes it to a project. Images aren't supported yet; they come with attachments (#91). This runs on `share_target` in `public/manifest.webmanifest` (a GET to `/share` with `title`, `text` and `url`). If you're signed out you sign in first and land back on the share. You may need to reinstall the app once for Android to pick up the new manifest.
+**Android:** with Norte installed as an app (Add to Home screen), it shows in the share sheet. Share text or a link from any app and Norte opens the quick-note sheet with it filled in. Edit it if you like, tap **File it**, and an AI routes it to a project. Sharing images in isn't supported yet; add them from a thread's note box or a comment (the Photo button). This runs on `share_target` in `public/manifest.webmanifest` (a GET to `/share` with `title`, `text` and `url`). If you're signed out you sign in first and land back on the share. You may need to reinstall the app once for Android to pick up the new manifest.
 
 **iPhone:** Safari has no share targets, so use an Apple Shortcut:
 1. Shortcuts → **+** → name it "Send to Norte". Open its settings and turn on **Show in Share Sheet**; set it to accept URLs and Text.
@@ -116,6 +116,35 @@ Open that URL on the Android phone in Chrome, then **Add to Home screen**, then 
 
 The `cf` CLI and `cloudflare.config.ts` are new (late 2026) and replace `wrangler.jsonc`. If a step above has drifted, `npx cf --help` is the source of truth.
 
+## Images (R2, #91)
+
+Images on notes, comments, cards and answers live in the private R2 bucket `norte-attachments` (Standard class, public `r2.dev` access off). The binding is `ATTACHMENTS` in `cloudflare.config.ts` (`bindings.r2({ name: "norte-attachments" })`); locally the dev server simulates the bucket, so nothing needs setting up. The index is the `attachments` table (migration `0030_attachments.sql`); the code is `worker/attachments.ts` and `worker/attachments-quota.ts`.
+
+- **Upload (app):** `POST /api/attachments` with the bytes and their `Content-Type`. The phone resizes first (`src/lib/attachments.ts`). The answer is the image, not yet attached; a note (`POST /api/feedback/:id/items`), comment or answer then passes `attachments: [ids]`. A note can be images only.
+- **Upload (agents):** `ask` and `feedback_reply` take `attachments: [{ data: <base64>, content_type }]`.
+- **Read:** `GET /api/attachments/:id` with the session cookie, an agent key or an OAuth access token (`Authorization: Bearer …`, the same as `/mcp`). It answers 404 for anything the caller can't see. OAuth apps need `read` for card images and `feedback` for note images. `get_card`, `check` and `feedback_read` list each image's id and absolute URL; `get_attachment` returns it as MCP image content.
+
+### Cost guard (images and R2)
+
+Cloudflare has no hard spending cap for R2, so Norte is the cap. Every number is in `worker/attachments-quota.ts`, has a test in `worker/attachments-quota.test.ts` and `worker/attachments.test.ts`, and is checked on the server before anything is written to R2 (the app's checks are only for quick messages).
+
+| Cap | Value | Why it keeps Norte at $0 |
+|---|---|---|
+| Storage | 5 GB in all (`SUM(size)` in D1, never an R2 list) | Free tier is 10 GB-month. Half leaves room for objects waiting to be cleaned up. |
+| Uploads a month | 20,000 across everyone (UTC calendar month) | One upload is one `put` (Class A). Free is 1M a month: this is 2%. |
+| Uploads a day | 200 for the admin, 30 for everyone else | Stops one person or a runaway agent from using the month in a day. |
+| File size | 3 MB after resizing | The phone sends about 1600 px WebP (a few hundred KB). |
+| Per item | 10 images on a note, comment, card or answer | Keeps a single send small. |
+| R2 calls | one `put` per upload, one `get` per read the edge cache misses, `delete` for clean-up | Never `list` or `head` (Class A) or multipart in a request path. Deletes are free. |
+
+- **An upload counts when the `put` is attempted**, even if it fails. Deleting an image never gives an upload back.
+- **At a cap, uploads stop on their own** with a clear message in the app and in the MCP error: the monthly cap until the 1st (UTC), storage until images are deleted, the daily cap until tomorrow (UTC). Viewing keeps working.
+- **Kill switch:** set `ATTACHMENTS_ENABLED` in `cloudflare.config.ts` to anything but `"true"` and deploy. Uploads are refused at once and the app hides the photo button; images already sent still load.
+- **Reads:** the image is sent with `Cache-Control: private, max-age=31536000, immutable` and an `ETag`, so the phone keeps it and never asks twice. After the access check (never before) the Worker looks in the edge cache (`caches.default`, key `https://attachments.internal/<id>`, a host nothing routes to) and reads R2 only on a miss. Cloudflare documents the Cache API as working on custom domains; on `*.workers.dev` it may do nothing, which is fine: reads are already capped below.
+- **Why reads can't run up a bill today:** Workers Free allows 100,000 requests a day, so at most about 3M image reads a month, under R2's 10M free Class B reads. **If Workers moves to the Paid plan, that daily limit goes away**, so add a read cap (per person per day, like uploads) before switching.
+- **Clean-up:** the scheduler deletes uploads never attached after a day, and the images of notes deleted more than 30 days ago (rows and objects).
+- **Alerts:** the account has budget alerts at $1 and $10. Settings → Usage (admin) shows storage used ("120 MB of 5 GB") and this month's uploads.
+
 ## Usage analytics (PostHog)
 
 Norte can count which features get used, with PostHog (EU cloud, `eu.i.posthog.com`). It is **off until a key is set**: with no key the build never loads PostHog and sends nothing.
@@ -135,7 +164,7 @@ Sign-in (OAuth) is the main way to connect an agent, and the one the welcome tou
 
 | Scope | Tools |
 |---|---|
-| `read` | `check`, `get_card`, `list_cards`, `search`, `decisions`, `projects` |
+| `read` | `check`, `get_card`, `list_cards`, `search`, `decisions`, `projects`, `get_attachment` |
 | `write` | `ask`, `ack`, `link`, `update_card`, `add_context`, `withdraw`, `reopen`, `set_project` |
 | `feedback` | `feedback_threads`, `feedback_read`, `feedback_reply`, `feedback_status`, `feedback_update` |
 

@@ -28,6 +28,7 @@ import { Kbd } from "@/components/ui/kbd"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { useFeedbackActions, useProjects, useSearch, useThread, useThreads } from "@/lib/api"
 import { sent } from "@/lib/sounds"
+import { photoText } from "@/lib/attachments"
 import { FlipList } from "@/components/flip-list"
 import { useDebounced } from "@/lib/use-debounced"
 import { cn } from "@/lib/utils"
@@ -381,9 +382,10 @@ export function ThreadPage() {
         <VoiceInput
           placeholder="Add a note: something you noticed, liked, or want changed"
           submitLabel="Add"
-          onSubmit={(body, _via, voice) => {
+          attach
+          onSubmit={(body, _via, voice, images) => {
             sent("feedback", "Added")
-            return actions.addItem.mutateAsync({ threadId: id, body, voice })
+            return actions.addItem.mutateAsync({ threadId: id, body: body || photoText(images), voice, images })
           }}
         />
       )}

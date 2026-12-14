@@ -16,6 +16,11 @@ export default defineConfig({
     env: {
       // D1 database. Provisioned automatically on first deploy if it doesn't exist.
       DB: bindings.d1({ name: "norte" }),
+      // Images on notes, comments, cards and answers (#91). A private bucket: only this Worker reads or writes it.
+      // Local dev simulates it. Caps that keep it free live in worker/attachments-quota.ts (docs/RUNNING.md, "Cost guard").
+      ATTACHMENTS: bindings.r2({ name: "norte-attachments" }),
+      // Kill switch: anything but "true" turns uploads off at once (viewing keeps working). Change it here and deploy.
+      ATTACHMENTS_ENABLED: bindings.text("true"),
       VAPID_SUBJECT: bindings.text("mailto:norte@example.com"),
       // Sign-in. Only these GitHub accounts may sign in; magic links only go to ALLOWED_EMAILS.
       ALLOWED_GITHUB: bindings.text("miguelcorderocollar"),

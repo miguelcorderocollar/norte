@@ -1,6 +1,10 @@
 export interface Env {
   DB: D1Database
   ASSETS: Fetcher
+  /** Private R2 bucket for images on notes, comments, cards and answers (#91). Only this Worker reads or writes it. */
+  ATTACHMENTS?: R2Bucket
+  /** Kill switch for uploads: anything but "true" refuses them. Viewing keeps working. */
+  ATTACHMENTS_ENABLED?: string
   DEV_MODE: string
   DEV_MCP_TOKEN?: string
   OPENROUTER_API_KEY?: string
