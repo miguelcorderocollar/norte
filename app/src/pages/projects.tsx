@@ -4,6 +4,7 @@ import { BubbleChatIcon, LinkSquare02Icon } from "@hugeicons/core-free-icons"
 import { PROJECT_ACCENTS, PROJECT_ICONS, type Project, type ProjectStage } from "@shared/model"
 import { PageHeader } from "@/components/app-shell"
 import { CardRow } from "@/components/card-row"
+import { ThreadChips, Updated } from "@/components/count-chip"
 import { Icon } from "@/components/icons"
 import { ACCENT_CLASS, PROJECT_ICON, ProjectMark } from "@/components/project-icon"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
@@ -12,7 +13,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { ProjectSharing } from "@/components/people"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { Field, FieldContent, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field"
-import { Item, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@/components/ui/item"
+import { Item, ItemContent, ItemMedia, ItemTitle } from "@/components/ui/item"
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Kbd } from "@/components/ui/kbd"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -437,7 +438,10 @@ export function ProjectPage({ id: idProp }: { id?: string } = {}) {
                 </ItemMedia>
                 <ItemContent>
                   <ItemTitle>{t.title}</ItemTitle>
-                  <ItemDescription>{t.itemCount} items</ItemDescription>
+                  <span className="flex items-center justify-between gap-2">
+                    <ThreadChips thread={t} />
+                    <Updated at={t.updatedAt} />
+                  </span>
                 </ItemContent>
               </Item>
             ))
