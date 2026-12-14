@@ -15,8 +15,10 @@
 # - --json prints the whole answer ({ id, url, width, height, size }) instead of the id.
 # Uploads not attached within a day are removed.
 set -euo pipefail
+# Never trace this script: the key passes through variables below.
+{ set +x; } 2>/dev/null
 
-usage() { sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//' >&2; exit "${1:-1}"; }
+usage() { sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//' >&2; exit "${1:-1}"; }
 die() { echo "norte-upload: $*" >&2; exit 1; }
 
 FILES=()
@@ -28,7 +30,8 @@ while [[ $# -gt 0 ]]; do
     --base=*) BASE="${1#--base=}"; shift ;;
     --json) JSON=1; shift ;;
     -h | --help) usage 0 ;;
-    -*) usage ;;
+    --) shift; FILES+=("$@"); break ;;
+    -*) echo "norte-upload: unknown option $1 (for a file name starting with -, put -- before it)" >&2; usage ;;
     *) FILES+=("$1"); shift ;;
   esac
 done
@@ -68,7 +71,8 @@ case "$AUTH" in *$'\n'* | *'"'* | *\\*) die "the key in the config has character
 BASE="${BASE%/}"
 BASE="${BASE%/mcp}"
 [[ -n "$BASE" ]] || die "no address. Pass --base https://<your-norte> or set NORTE_URL."
-case "$BASE" in http://* | https://*) ;; *) die "--base must start with http:// or https://" ;; esac
+# The key travels with the request: plain http only to this machine.
+case "$BASE" in https://* | http://localhost | http://localhost:* | http://127.0.0.1 | http://127.0.0.1:*) ;; *) die "--base must be https:// (http:// only for localhost)" ;; esac
 
 # ---------- one file ----------
 
