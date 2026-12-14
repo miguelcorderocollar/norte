@@ -24,6 +24,7 @@ export const SHORT = 64 // px: far enough to mean it
 const EDGE = 24 // px: both edges are the system's "back" swipe (left on iOS, either side on Android)
 const FLICK_SPEED = 0.5 // px per ms
 const FLICK_MIN = 110
+const HOLD = 24 // px: once a level is reached it holds until the finger comes back this far, so resting on a threshold doesn't flicker
 const FLY_MS = 160
 const BACK_MS = 200
 
@@ -34,11 +35,24 @@ export const fullAt = (width: number) => Math.max(SHORT + 40, Math.min(width * 0
  * What letting go does. A quick flick counts as a full swipe only where a full swipe is the side's one action
  * (go with the pick): next to a short action (the snooze menu), a flick would make it a guess.
  */
-export function swipeOutcome(action: SwipeAction | undefined, distance: number, width: number, speed = 0): "full" | "release" | "none" {
+export function swipeOutcome(action: SwipeAction | undefined, distance: number, width: number, speed = 0, held: SwipeLevel = "none"): SwipeLevel {
   if (!action) return "none"
   const flick = !action.onRelease && speed >= FLICK_SPEED && distance >= FLICK_MIN
-  if (action.onFull && (distance >= fullAt(width) || flick)) return "full"
-  if (action.onRelease && distance >= SHORT) return "release"
+  if (flick && action.onFull) return "full"
+  return swipeLevel(action, distance, width, held)
+}
+
+export type SwipeLevel = "full" | "release" | "none"
+
+/**
+ * The level a row shows at this distance. `held` is the level it showed a moment ago: a level is kept until the
+ * finger comes back HOLD px past its threshold, so a finger resting right on a threshold doesn't flicker.
+ */
+export function swipeLevel(action: SwipeAction | undefined, distance: number, width: number, held: SwipeLevel = "none"): SwipeLevel {
+  if (!action) return "none"
+  const slack = (level: SwipeLevel) => (held === level || (level === "release" && held === "full") ? HOLD : 0)
+  if (action.onFull && distance >= fullAt(width) - slack("full")) return "full"
+  if (action.onRelease && distance >= SHORT - slack("release")) return "release"
   return "none"
 }
 
@@ -60,8 +74,10 @@ type Props = {
 export function SwipeRow({ children, enabled = true, right, left, className }: Props) {
   const [dx, setDx] = useState(0)
   const [phase, setPhase] = useState<"idle" | "drag" | "back" | "out">("idle")
+  // The level shown while dragging (see swipeLevel); letting go does what it shows.
+  const level = useRef<SwipeLevel>("none")
+  const [shownLevel, setShownLevel] = useState<SwipeLevel>("none")
   const start = useRef<{ id: number; x: number; y: number; t: number; locked: boolean; width: number } | null>(null)
-  const [width, setWidth] = useState(0)
   const swiped = useRef(false)
   const timers = useRef<number[]>([])
   useEffect(() => () => timers.current.forEach((t) => window.clearTimeout(t)), [])
@@ -70,6 +86,8 @@ export function SwipeRow({ children, enabled = true, right, left, className }: P
 
   const back = () => {
     start.current = null
+    level.current = "none"
+    setShownLevel("none")
     // Nothing to animate back from (a scroll took over before the row moved): straight to idle, or no transitionend ever comes.
     setPhase(reducedMotion() || dx === 0 ? "idle" : "back")
     setDx(0)
@@ -95,11 +113,15 @@ export function SwipeRow({ children, enabled = true, right, left, className }: P
       s.locked = true
       swiped.current = true
       e.currentTarget.setPointerCapture(e.pointerId)
-      setWidth(s.width)
       setPhase("drag")
     }
     // A side with nothing behind it resists.
-    setDx((mx > 0 ? right : left) ? mx : mx * 0.15)
+    const next = (mx > 0 ? right : left) ? mx : mx * 0.15
+    // Crossing back over the middle changes side: nothing is held there.
+    if (Math.sign(next) !== Math.sign(dx)) level.current = "none"
+    level.current = swipeLevel(mx > 0 ? right : left, Math.abs(next), s.width, level.current)
+    setShownLevel(level.current)
+    setDx(next)
   }
 
   const up = (e: PointerEvent<HTMLDivElement>) => {
@@ -109,7 +131,7 @@ export function SwipeRow({ children, enabled = true, right, left, className }: P
     if (!s.locked) return
     const mx = e.clientX - s.x
     const action = mx > 0 ? right : left
-    const outcome = swipeOutcome(action, Math.abs(mx), s.width, Math.abs(mx) / Math.max(1, e.timeStamp - s.t))
+    const outcome = swipeOutcome(action, Math.abs(mx), s.width, Math.abs(mx) / Math.max(1, e.timeStamp - s.t), level.current)
     if (outcome === "none" || !action) return back()
     if (outcome === "release") {
       back()
@@ -127,9 +149,9 @@ export function SwipeRow({ children, enabled = true, right, left, className }: P
 
   const action = dx > 0 ? right : left
   const active = dx !== 0 || phase !== "idle"
-  const distance = Math.abs(dx)
-  const full = !!action?.onFull && (phase === "out" || (phase === "drag" && distance >= fullAt(width)))
-  const armed = full || (!!action?.onRelease && distance >= SHORT)
+  const shown = phase === "drag" ? shownLevel : "none"
+  const full = !!action?.onFull && (phase === "out" || shown === "full")
+  const armed = full || shown === "release"
 
   return (
     <div
