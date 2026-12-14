@@ -239,7 +239,11 @@ export async function seed(env: Env, reset = false) {
       priority: "high",
       links: [
         { url: "https://github.com/miguelcorderocollar/norte/pull/12", title: "Add the export button", state: "open" },
-        "https://github.com/miguelcorderocollar/norte/issues/9",
+        { url: "https://github.com/miguelcorderocollar/norte/pull/13", state: "draft" },
+        { url: "https://github.com/miguelcorderocollar/norte/pull/11", state: "merged" },
+        { url: "https://github.com/miguelcorderocollar/norte/pull/10", state: "closed" },
+        { url: "https://github.com/miguelcorderocollar/norte/issues/9", state: "open" },
+        { url: "https://github.com/miguelcorderocollar/norte/issues/8", state: "closed" },
         "https://linear.app/acme/issue/ENG-42/export-button",
       ],
     },

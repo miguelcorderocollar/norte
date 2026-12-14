@@ -8,8 +8,16 @@ export type LinkProvider = (typeof LINK_PROVIDERS)[number]
 export const LINK_KINDS = ["issue", "pr", "commit", "other"] as const
 export type LinkKind = (typeof LINK_KINDS)[number]
 
-export const LINK_STATES = ["open", "merged", "closed"] as const
+export const LINK_STATES = ["open", "draft", "merged", "closed"] as const
 export type LinkState = (typeof LINK_STATES)[number]
+
+/** `merged` only makes sense for a PR; on anything else it reads as closed. `draft` is for a PR that isn't ready. */
+export function linkTone(l: Pick<Link, "kind" | "state">): LinkState | undefined {
+  if (!l.state) return undefined
+  if (l.state === "merged" && l.kind !== "pr") return "closed"
+  if (l.state === "draft" && l.kind !== "pr") return "open"
+  return l.state
+}
 
 export type Link = {
   provider: LinkProvider

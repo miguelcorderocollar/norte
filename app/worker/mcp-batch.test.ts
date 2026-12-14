@@ -90,6 +90,13 @@ describe("feedback_status", () => {
     expect((db.prepare(`SELECT links FROM feedback_items WHERE id = 1`).get() as { links: string }).links).toContain("pull/5")
   })
 
+  it("lets agents set draft as a link state", async () => {
+    const { db, call } = await setup()
+    const r = await call("feedback_status", { items: [{ item_id: 1, status: "in_progress", link: "https://github.com/o/r/pull/6", link_state: "draft" }] })
+    expect(r.text).toContain("r#6 (draft)")
+    expect((db.prepare(`SELECT links FROM feedback_items WHERE id = 1`).get() as { links: string }).links).toContain('"state":"draft"')
+  })
+
   it("reports a bad id and a bad link per item and applies the rest", async () => {
     const { db, call } = await setup()
     const r = await call("feedback_status", {
