@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
-import { Link, useLocation, useNavigate, useParams } from "react-router"
+import { useMemo, useState, useSyncExternalStore } from "react"
+import { Link, useNavigate, useParams } from "react-router"
 import { BubbleChatIcon, InboxIcon, Note01Icon } from "@hugeicons/core-free-icons"
 import type { FeedbackThread } from "@shared/model"
 import { Button } from "@/components/ui/button"
@@ -9,15 +9,16 @@ import { useFeedbackActions, useThread, useThreads } from "@/lib/api"
 import { sent } from "@/lib/sounds"
 import { ago } from "@/lib/time"
 import { cn } from "@/lib/utils"
-import { FeedbackItemView, groupThreads, itemCounts, NewThread, NoteStats, threadCounts, StatusFilter, useNoteExpanded, useThreadVisit, type Filter } from "@/pages/feedback"
+import { groupThreads, itemCounts, NewThread, NoteStats, threadCounts, StatusFilter, useThreadVisit, type Filter } from "@/pages/feedback"
 import { Icon } from "../icons"
 import { TagFilter, type TagFilterValue } from "../note-tag"
+import { NoteBack, NoteComment, NoteDetail, NoteRow, useCloseNote, useOpenNote } from "../note-view"
 import { VoiceInput } from "../voice-input"
-import { focusReply, press, useKeys } from "./keys"
+import { detailPane, focusReply, press, useKeys } from "./keys"
 import { EmptyDetail, GroupLabel, ListPane, PaneTitle, rowClass, TwoPane, usePaneEnter, useRowInView } from "./panes"
 import { FlipList } from "../flip-list"
 
-/** Notes on a desktop: threads on the left, the chosen thread on the right with its composer pinned at the bottom. */
+/** Notes on a desktop: threads on the left, the chosen thread on the right: its notes as a list, and the open note. */
 export function DesktopNotes() {
   const { data, isLoading } = useThreads()
   const navigate = useNavigate()
@@ -42,6 +43,7 @@ export function DesktopNotes() {
     ArrowUp: () => move(-1),
     e: focusReply,
     Enter: focusReply,
+    c: () => detailPane()?.querySelector<HTMLTextAreaElement>("[data-composer='comment'] textarea")?.focus(),
     t: () => press("new-thread"),
     "[": () => setShow("open"),
     "]": () => setShow("closed"),
@@ -112,7 +114,19 @@ function ThreadRow({ thread: t, selected }: { thread: FeedbackThread; selected: 
   )
 }
 
-/** One thread: its notes oldest first, so the newest sits just above the composer. The notes are the phone's `FeedbackItemView`. */
+const WIDE_QUERY = "(min-width: 1440px)"
+const subscribeWide = (cb: () => void) => {
+  const mq = window.matchMedia(WIDE_QUERY)
+  mq.addEventListener("change", cb)
+  return () => mq.removeEventListener("change", cb)
+}
+/** From 1440px there is room for the thread's notes and one open note side by side. */
+const useIsWide = () => useSyncExternalStore(subscribeWide, () => window.matchMedia(WIDE_QUERY).matches, () => false)
+
+/**
+ * One thread: a plain list of its notes, newest first, and the open note next to it. On a narrower window the
+ * open note takes the list's place, with a way back. The rows and the note are the phone's (`note-view`).
+ */
 function Thread({ id }: { id: number }) {
   const { data, isLoading } = useThread(id)
   const paneEnter = usePaneEnter()
@@ -120,21 +134,9 @@ function Thread({ id }: { id: number }) {
   const isNew = useThreadVisit(id, data)
   const [filter, setFilter] = useState<Filter>("all")
   const [tagFilter, setTagFilter] = useState<TagFilterValue>("all")
-  const [expandedId, setExpandedId] = useNoteExpanded()
-  const { hash } = useLocation()
-  const scroller = useRef<HTMLDivElement>(null)
-  const count = data?.items.length ?? -1
-
-  // Open at the newest note, and stay there when one is added. A #hash from search wins.
-  useLayoutEffect(() => {
-    if (count >= 0 && !hash && scroller.current) scroller.current.scrollTop = scroller.current.scrollHeight
-  }, [count, hash])
-  // Markdown and images settle a moment later: keep the bottom in view while they do.
-  useEffect(() => {
-    if (count < 0 || hash) return
-    const t = setTimeout(() => scroller.current && (scroller.current.scrollTop = scroller.current.scrollHeight), 150)
-    return () => clearTimeout(t)
-  }, [count, hash])
+  const wide = useIsWide()
+  const fromHash = useOpenNote(data?.items)
+  const close = useCloseNote(id)
 
   if (isLoading)
     return (
@@ -146,7 +148,9 @@ function Thread({ id }: { id: number }) {
   if (!data) return <EmptyDetail>Thread not found.</EmptyDetail>
   const { thread } = data
   const byStatus = filter === "all" ? data.items : data.items.filter((i) => i.status === filter)
-  const items = tagFilter === "all" ? byStatus : byStatus.filter((i) => i.tag === tagFilter)
+  const items = (tagFilter === "all" ? byStatus : byStatus.filter((i) => i.tag === tagFilter)).slice().reverse()
+  // Side by side, a note is always open: the one in the address, else one with something new, else the newest.
+  const open = fromHash ?? (wide ? (items.find((i) => i.id > 0 && (isNew(`i${i.id}`) || i.comments.some((c) => isNew(`c${c.id}`)))) ?? items.find((i) => i.id > 0) ?? null) : null)
 
   return (
     <section data-pane="detail" aria-label="Thread" className={cn("flex min-w-0 flex-1 flex-col", paneEnter)}>
@@ -163,38 +167,54 @@ function Thread({ id }: { id: number }) {
         )}
       </header>
 
-      <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-        <div className="mx-auto flex w-full max-w-3xl flex-col gap-3 px-8 py-6">
-          {data.items.length > 1 && (
-            <div className="flex flex-col gap-2 pb-2">
-              <StatusFilter items={data.items} value={filter} onChange={setFilter} />
-              <TagFilter items={data.items} value={tagFilter} onChange={setTagFilter} />
+      <div className="flex min-h-0 flex-1">
+        {(wide || !open) && (
+          <div aria-label="Notes" className={cn("flex min-h-0 min-w-0 flex-col", wide ? "w-[22rem] shrink-0 border-r" : "flex-1")}>
+            {data.items.length > 1 && (
+              <div className="flex shrink-0 flex-col gap-2 border-b px-4 pt-3 pb-2">
+                <StatusFilter items={data.items} value={filter} onChange={setFilter} />
+                <TagFilter items={data.items} value={tagFilter} onChange={setTagFilter} />
+              </div>
+            )}
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+              <FlipList className="flex flex-col">
+                {items.map((item) => (
+                  <NoteRow key={item.id} item={item} isNew={isNew} selected={wide && item.id === open?.id} replace={wide} className={rowClass(wide && item.id === open?.id)} />
+                ))}
+              </FlipList>
+              {!items.length && <p className="py-10 text-center text-sm text-muted-foreground">{data.items.length ? "Nothing matches." : "No notes yet."}</p>}
             </div>
-          )}
-          {/* Oldest first: a new note rises in at the bottom, just above the composer. */}
-          <FlipList className="flex flex-col gap-3" enterFrom="bottom">
-            {items.map((item) => (
-              <FeedbackItemView key={item.id} item={item} inbox={thread.isInbox} isNew={isNew} expanded={expandedId === item.id} onExpand={(open) => setExpandedId(open ? item.id : null)} />
-            ))}
-          </FlipList>
-          {!items.length && <p className="py-10 text-center text-sm text-muted-foreground">{data.items.length ? "Nothing matches." : "No notes yet."}</p>}
-        </div>
-      </div>
-
-      {thread.status === "open" && (
-        <footer data-composer className="shrink-0 border-t bg-background px-8 py-4">
-          <div className="mx-auto w-full max-w-3xl">
-            <VoiceInput
-              placeholder="Add a note: something you noticed, liked, or want changed"
-              submitLabel="Add"
-              onSubmit={(body, _via, voice) => {
-                sent("feedback", "Added")
-                return actions.addItem.mutateAsync({ threadId: id, body, voice })
-              }}
-            />
+            {thread.status === "open" && (
+              <footer data-composer="note" className="shrink-0 border-t bg-background px-4 py-3">
+                <VoiceInput
+                  placeholder="Add a note"
+                  submitLabel="Add"
+                  rows={1}
+                  onSubmit={(body, _via, voice) => {
+                    sent("feedback", "Added")
+                    return actions.addItem.mutateAsync({ threadId: id, body, voice })
+                  }}
+                />
+              </footer>
+            )}
           </div>
-        </footer>
-      )}
+        )}
+        {open && (
+          <div key={open.id} className="flex min-h-0 min-w-0 flex-1 flex-col">
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+              <div className="mx-auto flex w-full max-w-2xl flex-col px-8 py-6">
+                {!wide && <NoteBack threadId={id} label={thread.title} />}
+                <NoteDetail item={open} inbox={thread.isInbox} isNew={isNew} onClose={close} />
+              </div>
+            </div>
+            <footer data-composer="comment" className="shrink-0 border-t bg-background px-8 py-3">
+              <div className="mx-auto w-full max-w-2xl">
+                <NoteComment item={open} />
+              </div>
+            </footer>
+          </div>
+        )}
+      </div>
     </section>
   )
 }

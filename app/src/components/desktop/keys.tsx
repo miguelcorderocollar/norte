@@ -205,6 +205,7 @@ const GROUPS: { title: string; keys: [string[], string][] }[] = [
     title: "Notes",
     keys: [
       [["E", "Enter"], "Write a note"],
+      [["C"], "Comment on the open note"],
       [["T"], "New thread"],
     ],
   },
