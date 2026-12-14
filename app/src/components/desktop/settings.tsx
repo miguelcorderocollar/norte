@@ -1,6 +1,7 @@
+import { Fragment } from "react"
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router"
 import { cn } from "@/lib/utils"
-import { SettingsPage, settingsSection, useSettingsSections } from "@/pages/settings"
+import { ADMIN_SECTIONS, SettingsPage, settingsSection, useSettingsSections } from "@/pages/settings"
 import { Icon } from "../icons"
 import { useKeys } from "./keys"
 import { ListPane, PaneTitle, rowClass, TwoPane } from "./panes"
@@ -14,9 +15,10 @@ export function DesktopSettings() {
   // Older links used `/settings?section=voice`.
   const legacy = settingsSection(params.get("section") ?? undefined)
   const found = settingsSection(id)
-  const current = found?.id ?? "notifications"
+  const current = found?.id ?? "profile"
   const section = settingsSection(current)!
   const stats = current === "stats"
+  const firstAdmin = sections.find((r) => ADMIN_SECTIONS.includes(r.id))?.id
 
   const move = (by: 1 | -1) => {
     const i = sections.findIndex((r) => r.id === current)
@@ -26,6 +28,7 @@ export function DesktopSettings() {
   useKeys({ j: () => move(1), ArrowDown: () => move(1), k: () => move(-1), ArrowUp: () => move(-1) })
 
   if (id && !found) return <Navigate to="/settings" replace />
+  if (id && found && found.id !== id) return <Navigate to={`/settings/${found.id}`} replace />
   if (!id && legacy) return <Navigate to={`/settings/${legacy.id}`} replace />
 
   return (
@@ -35,10 +38,13 @@ export function DesktopSettings() {
           {sections.map((r) => {
             const selected = r.id === current
             return (
-              <Link key={r.id} to={`/settings/${r.id}`} replace aria-current={selected ? "true" : undefined} className={cn(rowClass(selected), "min-h-12")}>
-                <Icon icon={r.icon} size={18} className={cn("shrink-0", selected ? "text-accent-foreground" : "text-muted-foreground")} />
-                <span className="truncate text-sm font-medium">{r.label}</span>
-              </Link>
+              <Fragment key={r.id}>
+                {r.id === firstAdmin && <h3 className="mt-3 px-3 pb-1 text-xs font-semibold text-muted-foreground">Admin</h3>}
+                <Link to={`/settings/${r.id}`} replace aria-current={selected ? "true" : undefined} className={cn(rowClass(selected), "min-h-12")}>
+                  <Icon icon={r.icon} size={18} className={cn("shrink-0", selected ? "text-accent-foreground" : "text-muted-foreground")} />
+                  <span className="truncate text-sm font-medium">{r.label}</span>
+                </Link>
+              </Fragment>
             )
           })}
         </ListPane>

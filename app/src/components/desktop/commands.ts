@@ -1,6 +1,6 @@
 import { useMemo } from "react"
 import { useNavigate } from "react-router"
-import { BubbleChatIcon, ChartHistogramIcon, Folder01Icon, Home01Icon, InboxIcon, KeyboardIcon, Moon02Icon, PencilEdit02Icon, Settings01Icon, Sun03Icon, Target02Icon, Task01Icon } from "@hugeicons/core-free-icons"
+import { BubbleChatIcon, ChartHistogramIcon, Folder01Icon, Home01Icon, InboxIcon, KeyboardIcon, Moon02Icon, PencilEdit02Icon, Settings01Icon, Sun03Icon, Target02Icon, Task01Icon, UserCircleIcon } from "@hugeicons/core-free-icons"
 import type { HugeiconsIconProps } from "@hugeicons/react"
 import { useProjects } from "@/lib/api"
 import { useTheme } from "../theme-provider"
@@ -45,6 +45,7 @@ export function useCommands(enabled: boolean): Command[] {
       go("projects", "Projects", "/projects", Folder01Icon, "G P"),
       go("settings", "Settings", "/settings", Settings01Icon, "G S", "preferences"),
       go("stats", "Stats", "/settings/stats", ChartHistogramIcon, undefined, "numbers charts"),
+      go("profile", "Profile", "/settings/profile", UserCircleIcon, undefined, "account me name sign out role"),
       { id: "new-note", label: "New note", words: "write feedback", icon: PencilEdit02Icon, keys: "N", pinned: true, run: () => sendShellCommand("new-note") },
       { id: "shortcuts", label: "Keyboard shortcuts", words: "keys help", icon: KeyboardIcon, keys: "?", run: () => sendShellCommand("shortcuts") },
       { id: "theme-light", label: "Light theme", words: "appearance mode", icon: Sun03Icon, run: () => setTheme("light") },

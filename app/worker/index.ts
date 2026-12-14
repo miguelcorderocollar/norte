@@ -27,7 +27,7 @@ import {
 } from "./cards"
 import { asPerson, isDev, OWNER_PERSON, type Env } from "./env"
 import { canSeeItem, canSeeThread, personOfUser, projectRole } from "./access"
-import { createInvite, deleteInvite, listInvites, listMembers, listPeople, parseInvite, removePerson, shareProject, unshareProject } from "./people"
+import { createInvite, deleteInvite, getProfile, invitationToResend, listInvites, listMembers, parseInvite, parseName, peopleOverview, removePerson, renameUser, shareProject, unshareProject } from "./people"
 import { sendInvite } from "./email"
 import { listChanges, parseCursor, parseKinds } from "./events"
 import {
@@ -217,6 +217,20 @@ api.get("/me", async (c) => {
   })
 })
 
+// Your own profile (#192): who you are, how you sign in, your role. Everyone sees their own; nobody else's.
+api.get("/profile", async (c) => {
+  const session = c.get("session")
+  return c.json(await getProfile(c.env, session?.user ?? null, await isAdmin(c.env, session)))
+})
+api.patch("/profile", async (c) => {
+  const session = c.get("session")
+  if (!session) return c.json({ error: "Sign in to change your name." }, 400)
+  const parsed = parseName(await c.req.json().catch(() => null))
+  if (!parsed.ok) return c.json({ error: parsed.error }, 400)
+  await renameUser(c.env, session.user.id, parsed.name)
+  return c.json(await getProfile(c.env, { ...session.user, name: parsed.name }, await isAdmin(c.env, session)))
+})
+
 // ---------- people (#88): the admin's list, invites and removing someone ----------
 
 /**
@@ -234,7 +248,7 @@ function background(c: Context<App>, work: () => Promise<unknown>, over?: () => 
 
 const adminOnly = async (c: Context<App>, next: Next) => ((await isAdmin(c.env, c.get("session"))) ? next() : c.json({ error: "Only the admin can do that." }, 403))
 api.use("/admin/*", adminOnly)
-api.get("/admin/people", async (c) => c.json({ people: await listPeople(c.env), invites: await listInvites(c.env) }))
+api.get("/admin/people", async (c) => c.json({ people: await peopleOverview(c.env), invites: await listInvites(c.env) }))
 api.post("/admin/invites", async (c) => {
   const parsed = parseInvite(await c.req.json().catch(() => null))
   if (!parsed.ok) return c.json({ error: parsed.error }, 400)
@@ -246,6 +260,13 @@ api.post("/admin/invites", async (c) => {
     emailed = await sendInvite(c.env, parsed.email, c.env.BETTER_AUTH_URL || new URL(c.req.url).origin, by).catch(() => false)
   }
   return c.json({ id: invite.id, created: invite.created, emailed })
+})
+api.post("/admin/invites/:id/resend", async (c) => {
+  const r = await invitationToResend(c.env, id(c))
+  if (!r.ok) return c.json({ error: r.error }, r.status)
+  const by = c.get("session")?.user.name || "Someone"
+  const emailed = await sendInvite(c.env, r.email, c.env.BETTER_AUTH_URL || new URL(c.req.url).origin, by).catch(() => false)
+  return emailed ? c.json({ emailed }) : c.json({ error: "The email didn't go out. Try again in a minute." }, 502)
 })
 api.delete("/admin/invites/:id", async (c) => ((await deleteInvite(c.env, id(c))) ? c.json({ ok: true }) : c.json({ error: "Not found" }, 404)))
 api.delete("/admin/people/:uid", async (c) => {

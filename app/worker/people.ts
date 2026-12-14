@@ -1,7 +1,10 @@
-import type { Invite, Member, Person } from "@shared/model"
+import type { Invite, Member, Person, PersonDetail, Profile } from "@shared/model"
 import { projectRole } from "./access"
+import { aiDay, MEMBER_AI_DAILY } from "./ai-usage"
 import { OWNER_PERSON, me, type Env } from "./env"
+import { parseSettings } from "./settings"
 import { now } from "./util"
+import { dailyMinutes, dayStart, ORPHAN_SECONDS } from "./voice"
 
 /**
  * People, invites and shared projects (#88).
@@ -54,6 +57,106 @@ export async function listPeople(env: Env): Promise<Person[]> {
   }))
 }
 
+/** A Better Auth date column as epoch ms: D1 holds an ISO string or a number. Null when it isn't a date. */
+export function toMs(v: unknown): number | null {
+  if (v === null || v === undefined || v === "") return null
+  const n = typeof v === "number" ? v : /^\d+$/.test(String(v)) ? Number(v) : new Date(String(v)).getTime()
+  return Number.isFinite(n) ? n : null
+}
+
+/**
+ * Everyone, with what the admin needs to look after them (#192): when they were last active, which projects
+ * they can see, and today's use of the admin's keys against their limits. A handful of grouped queries,
+ * whatever the number of people.
+ */
+export async function peopleOverview(env: Env): Promise<PersonDetail[]> {
+  const people = await listPeople(env)
+  const t = now()
+  const mine = await env.DB.prepare(`SELECT data FROM settings WHERE person = ?`).bind(me(env)).first<{ data: string }>()
+  const since = dayStart(t, parseSettings(mine?.data).timezone)
+  const [persons, active, projects, calls, models, settings] = await env.DB.batch([
+    env.DB.prepare(`SELECT user_id, person FROM persons`),
+    env.DB.prepare(`SELECT userId AS user_id, MAX("updatedAt") AS at FROM "session" GROUP BY userId`),
+    env.DB.prepare(
+      `SELECT a.person, a.role, p.id, p.name FROM project_access a JOIN projects p ON p.id = a.project_id
+        WHERE p.archived_at IS NULL ORDER BY a.role = 'owner' DESC, p.name COLLATE NOCASE`,
+    ),
+    env.DB.prepare(
+      `SELECT person, SUM(CASE WHEN ended_at IS NOT NULL THEN seconds ELSE MIN(?, MAX(0, (? - started_at) / 1000)) END) AS secs
+         FROM voice_calls WHERE started_at >= ? GROUP BY person`,
+    ).bind(ORPHAN_SECONDS, t, since),
+    env.DB.prepare(`SELECT person, calls FROM ai_usage WHERE day = ?`).bind(aiDay(t)),
+    env.DB.prepare(`SELECT person, data FROM settings`),
+  ])
+  const personOf = new Map((persons.results as { user_id: string; person: string }[]).map((r) => [r.user_id, r.person]))
+  const lastActive = new Map((active.results as { user_id: string; at: unknown }[]).map((r) => [r.user_id, toMs(r.at)]))
+  const seen = new Map<string, PersonDetail["projects"]>()
+  for (const r of projects.results as { person: string; role: "owner" | "member"; id: string; name: string }[])
+    seen.set(r.person, [...(seen.get(r.person) ?? []), { id: r.id, name: r.name, role: r.role }])
+  const secs = new Map((calls.results as { person: string; secs: number | null }[]).map((r) => [r.person, Math.round(r.secs ?? 0)]))
+  const used = new Map((models.results as { person: string; calls: number }[]).map((r) => [r.person, r.calls]))
+  const saved = new Map((settings.results as { person: string; data: string }[]).map((r) => [r.person, parseSettings(r.data)]))
+  return people.map((p) => {
+    const person = personOf.get(p.userId) ?? p.userId
+    const s = saved.get(person) ?? parseSettings(null)
+    return {
+      ...p,
+      owner: person === OWNER_PERSON,
+      lastActiveAt: lastActive.get(p.userId) ?? null,
+      projects: seen.get(person) ?? [],
+      usage: {
+        callSeconds: secs.get(person) ?? 0,
+        callCapMinutes: dailyMinutes(s.voiceDailyMinutes, p.admin),
+        callsOn: s.voiceEnabled,
+        modelCalls: used.get(person) ?? 0,
+        modelCap: p.admin ? null : MEMBER_AI_DAILY,
+      },
+    }
+  })
+}
+
+/** The signed-in person's profile (#192). Local dev without a session is the owner, and the admin. */
+export async function getProfile(env: Env, user: { id: string; name: string; email: string; image: string | null } | null, admin: boolean): Promise<Profile> {
+  if (!user) return { name: "Local dev", email: null, image: null, admin, owner: true, signIn: [], githubLogin: null, joinedAt: null }
+  const [row, gh] = await env.DB.batch([
+    env.DB.prepare(`SELECT person, created_at FROM persons WHERE user_id = ?`).bind(user.id),
+    env.DB.prepare(
+      `SELECT g.login FROM account a LEFT JOIN github_logins g ON g.account_id = a.accountId WHERE a.userId = ? AND a.providerId = 'github' LIMIT 1`,
+    ).bind(user.id),
+  ])
+  const r = row.results[0] as { person: string; created_at: unknown } | undefined
+  const github = gh.results[0] as { login: string | null } | undefined
+  const signIn: Profile["signIn"] = []
+  if (github) signIn.push("github")
+  if (await emailInvited(env, user.email)) signIn.push("email")
+  return {
+    name: user.name?.trim() || user.email,
+    email: user.email,
+    image: user.image,
+    admin,
+    owner: r?.person === OWNER_PERSON,
+    signIn,
+    githubLogin: github?.login ?? null,
+    joinedAt: toMs(r?.created_at),
+  }
+}
+
+/** A display name: one line, up to 60 characters. */
+export function parseName(body: unknown): { ok: true; name: string } | { ok: false; error: string } {
+  const raw = (body as { name?: unknown } | null)?.name
+  if (typeof raw !== "string") return { ok: false, error: "Send a name." }
+  // eslint-disable-next-line no-control-regex
+  const name = raw.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim()
+  if (!name) return { ok: false, error: "Your name can't be empty." }
+  if (name.length > 60) return { ok: false, error: "Keep your name under 60 characters." }
+  return { ok: true, name }
+}
+
+/** Changes the signed-in person's display name. Better Auth keeps its dates as ISO strings. */
+export async function renameUser(env: Env, userId: string, name: string) {
+  await env.DB.prepare(`UPDATE "user" SET name = ?, "updatedAt" = ? WHERE id = ?`).bind(name, new Date().toISOString(), userId).run()
+}
+
 export async function listInvites(env: Env): Promise<Invite[]> {
   const { results } = await env.DB.prepare(`SELECT id, email, github, created_at, accepted_at FROM invites ORDER BY created_at DESC`).all<{
     id: number
@@ -88,6 +191,15 @@ export async function createInvite(env: Env, input: { email: string | null; gith
     .bind(input.email ?? input.github)
     .first<{ id: number }>()
   return { id: row!.id, created: (r.meta.changes ?? 0) > 0 }
+}
+
+/** A pending email invite to send again: its address, or why not. */
+export async function invitationToResend(env: Env, id: number): Promise<{ ok: true; email: string } | { ok: false; status: 400 | 404; error: string }> {
+  const r = await env.DB.prepare(`SELECT email, accepted_at FROM invites WHERE id = ?`).bind(id).first<{ email: string | null; accepted_at: number | null }>()
+  if (!r) return { ok: false, status: 404, error: "Not found" }
+  if (!r.email) return { ok: false, status: 400, error: "A GitHub invite has no email to send. Share the link with them." }
+  if (r.accepted_at) return { ok: false, status: 400, error: "They've already signed in." }
+  return { ok: true, email: r.email }
 }
 
 /** Takes an invite back. Someone who already signed in stays until they're removed. */

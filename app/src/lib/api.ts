@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { keepPreviousData, onlineManager, useMutation, useQuery, useQueryClient, type QueryClient, type QueryKey, type UseMutationResult } from "@tanstack/react-query"
-import type { Answer, Card, CardEvent, FeedbackItem, FeedbackStatus, FeedbackThread, HomeSummary, NoteTag, Priority, Project, ProjectAccent, ProjectIcon, ProjectStage, Relation, RelationRef, SearchResults, SearchType, Settings } from "@shared/model"
+import type { Answer, Card, CardEvent, FeedbackItem, FeedbackStatus, FeedbackThread, HomeSummary, NoteTag, Priority, Profile, Project, ProjectAccent, ProjectIcon, ProjectStage, Relation, RelationRef, SearchResults, SearchType, Settings } from "@shared/model"
 import { useNavigate } from "react-router"
 import { toast } from "@/components/ui/toast"
 import { track, type EventName, type Props } from "./analytics"
@@ -82,6 +82,9 @@ export type Me = {
   /** Only the admin can pick the Full call model (#167). */
   isAdmin: boolean
 }
+
+/** Your own profile (Settings → Profile, #192). */
+export const useProfile = () => useQuery({ queryKey: ["profile"], queryFn: () => api<Profile>("/profile"), staleTime: 60_000 })
 
 export type CardQuery = {
   status?: string[]

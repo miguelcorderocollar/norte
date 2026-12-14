@@ -548,6 +548,42 @@ export type Person = {
   onAllowList: boolean
 }
 
+/** What the admin sees on top of a person in Settings → People and Usage (#192). */
+export type PersonDetail = Person & {
+  /** The original owner: everything from before #88 is theirs, and they can't be removed. */
+  owner: boolean
+  /** Their latest sign-in session activity (sessions refresh about once a day). Null when signed out everywhere. */
+  lastActiveAt: number | null
+  /** Projects they can see: their own first, then the ones shared with them. Archived ones are left out. */
+  projects: { id: string; name: string; role: "owner" | "member" }[]
+  usage: PersonUsage
+}
+
+/** Today's use of the admin's keys by one person (#192). Calls count from the admin's midnight, model uses by UTC day. */
+export type PersonUsage = {
+  callSeconds: number
+  /** Their daily call limit in minutes, and whether calls are on for them. */
+  callCapMinutes: number
+  callsOn: boolean
+  modelCalls: number
+  /** Model uses allowed a day; null for the admin (no limit). */
+  modelCap: number | null
+}
+
+/** The signed-in person's own profile (Settings → Profile, #192). */
+export type Profile = {
+  name: string
+  email: string | null
+  image: string | null
+  admin: boolean
+  /** The original owner (see PersonDetail). */
+  owner: boolean
+  /** How they can sign in: GitHub (a linked account) and an email link (their email is invited or on the allow-list). */
+  signIn: ("github" | "email")[]
+  githubLogin: string | null
+  joinedAt: number | null
+}
+
 /** An invite from the admin: an email (magic link) or a GitHub login. */
 export type Invite = { id: number; email: string | null; github: string | null; createdAt: number; acceptedAt: number | null }
 

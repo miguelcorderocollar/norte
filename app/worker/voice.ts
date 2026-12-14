@@ -9,7 +9,7 @@ import { localParts, now, parseJson, toMinutes } from "./util"
 
 const MAX_CALL_SECONDS = 3600 // OpenAI caps a realtime session at 60 minutes
 /** A call that never reported its end (tab killed) counts for at most this long. */
-const ORPHAN_SECONDS = 900
+export const ORPHAN_SECONDS = 900
 const SECRET_TTL_SECONDS = 60 // the phone connects within a couple of seconds
 
 function rowToCall(r: Record<string, unknown>): VoiceCall {
@@ -27,7 +27,7 @@ function rowToCall(r: Record<string, unknown>): VoiceCall {
 }
 
 /** Start of the local day in Miguel's time zone, in epoch ms. Good enough for a daily cap. */
-function dayStart(t: number, timeZone: string) {
+export function dayStart(t: number, timeZone: string) {
   const { hhmm } = localParts(t, timeZone)
   return t - toMinutes(hhmm) * 60_000 - (t % 60_000)
 }
