@@ -147,6 +147,59 @@ export type CardEvent = {
   body: string | null
 }
 
+/**
+ * What can change, for the event log (#153). `card.*` events are about a card, `note.*` about a note
+ * (feedback item) and `thread.*` about a notes thread; `subjectId` is that card, note or thread.
+ */
+export const CHANGE_KINDS = [
+  "card.created",
+  "card.merged",
+  "card.updated",
+  "card.linked",
+  "card.answered",
+  "card.declined",
+  "card.undone",
+  "card.deferred",
+  "card.undeferred",
+  "card.priority",
+  "card.note",
+  "card.note_removed",
+  "card.needs_info",
+  "card.context_added",
+  "card.delivered",
+  "card.picked_up",
+  "card.withdrawn",
+  "card.defaulted",
+  "note.added",
+  "note.edited",
+  "note.titled",
+  "note.tagged",
+  "note.status",
+  "note.linked",
+  "note.commented",
+  "note.moved",
+  "note.filed",
+  "note.deleted",
+  "note.restored",
+  "thread.created",
+  "thread.updated",
+  "thread.seen",
+] as const
+export type ChangeKind = (typeof CHANGE_KINDS)[number]
+
+export type ChangeEvent = {
+  /** The cursor: ids only grow. */
+  id: number
+  kind: ChangeKind
+  subjectId: number
+  projectId: string | null
+  actor: "me" | "agent" | "norte"
+  at: number
+}
+
+/** `GET /api/changes?after=`: the events after the cursor, oldest first, and the cursor to send next time. */
+export type ChangesPage = { events: ChangeEvent[]; cursor: number; more: boolean }
+
 export const PROJECT_STAGES = ["building", "live"] as const
 export type ProjectStage = (typeof PROJECT_STAGES)[number]
 

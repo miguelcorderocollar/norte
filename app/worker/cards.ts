@@ -18,6 +18,7 @@ import type {
 import { DEFAULT_PRIORITY, PRIORITIES, PRIORITY_IDS, PROJECT_ACCENTS, PROJECT_ICONS, PROJECT_STAGES } from "@shared/model"
 import { linkLabel, mergeLinks, normalizeLinks, readLinks, type Link, type LinkInput } from "@shared/links"
 import { PERSON, type Env } from "./env"
+import { eventStmt, pruneEventsStmt } from "./events"
 import { iconUrl } from "./project-icon"
 import { addRelation, loadRelations, type RelateResult } from "./relations"
 import { getSettings } from "./settings"
@@ -97,18 +98,33 @@ export async function getEvents(env: Env, cardId: number): Promise<CardEvent[]> 
   }))
 }
 
-export async function addEvent(
+/**
+ * The card's history row as a statement, for a batch. Every change goes through a batch with its
+ * `eventStmt` (#153), so there is no stand-alone "add a history row" helper.
+ * `ifChanged`: only if the statement before it changed a row.
+ */
+function cardEventStmt(
   env: Env,
   cardId: number,
   actor: CardEvent["actor"],
   type: string,
-  body?: string | null,
-  actorName?: string | null,
+  body: string | null,
+  opts: { actorName?: string | null; at?: number; ifChanged?: boolean } = {},
 ) {
-  const res = await env.DB.prepare(`INSERT INTO card_events (card_id, at, actor, actor_name, type, body) VALUES (?, ?, ?, ?, ?, ?)`)
-    .bind(cardId, now(), actor, actorName ?? null, type, body ?? null)
-    .run()
-  return res.meta.last_row_id as number
+  return env.DB.prepare(
+    `INSERT INTO card_events (card_id, at, actor, actor_name, type, body) SELECT ?, ?, ?, ?, ?, ?${opts.ifChanged ? " WHERE changes() > 0" : ""}`,
+  ).bind(cardId, opts.at ?? now(), actor, opts.actorName ?? null, type, body)
+}
+
+const touchStmt = (env: Env, projectId: string, t = now()) => env.DB.prepare(`UPDATE projects SET last_activity_at = ? WHERE id = ?`).bind(t, projectId)
+
+/**
+ * The card as it is now, after a write that doesn't touch its relations: one read instead of two (#83).
+ * The answer path stays at the same number of D1 queries with its event row added (#153).
+ */
+async function reread(env: Env, card: Card) {
+  const r = await env.DB.prepare(`${CARD_SELECT} WHERE c.id = ?`).bind(card.id).first()
+  return r ? { ...rowToCard(r), relations: card.relations } : null
 }
 
 // ---------- projects ----------
@@ -351,10 +367,6 @@ export function parseProjectPatch(body: unknown): { ok: true; patch: Parameters<
   return { ok: true, patch }
 }
 
-async function touchProject(env: Env, id: string) {
-  await env.DB.prepare(`UPDATE projects SET last_activity_at = ? WHERE id = ?`).bind(now(), id).run()
-}
-
 // ---------- asking ----------
 
 export type AskInput = {
@@ -413,15 +425,18 @@ export async function askCard(env: Env, input: AskInput): Promise<AskOutcome> {
     if (hit?.status === "declined") return { outcome: "declined_before", card: hit }
     if (hit && (hit.status === "answered" || hit.status === "picked_up")) return { outcome: "answered_before", card: hit }
     if (hit && (hit.status === "waiting" || hit.status === "needs_info")) {
-      await addEvent(env, hit.id, "agent", "merged", `Also asked: ${input.ask}${input.why ? `\nWhy: ${input.why}` : ""}`, who)
+      const t = now()
+      const stmts = [cardEventStmt(env, hit.id, "agent", "merged", `Also asked: ${input.ask}${input.why ? `\nWhy: ${input.why}` : ""}`, { actorName: who, at: t })]
       if (input.blocking && !hit.blocking) {
-        await env.DB.prepare(`UPDATE cards SET blocking = 1, updated_at = ? WHERE id = ?`).bind(now(), hit.id).run()
+        stmts.push(env.DB.prepare(`UPDATE cards SET blocking = 1, updated_at = ? WHERE id = ?`).bind(t, hit.id))
       }
       const rank = (p: Priority) => PRIORITY_IDS.indexOf(p)
       if (input.priority && rank(input.priority) < rank(hit.priority)) {
-        await env.DB.prepare(`UPDATE cards SET priority = ?, updated_at = ? WHERE id = ?`).bind(input.priority, now(), hit.id).run()
-        await addEvent(env, hit.id, "agent", "priority", `${hit.priority} → ${input.priority}`, who)
+        stmts.push(env.DB.prepare(`UPDATE cards SET priority = ?, updated_at = ? WHERE id = ?`).bind(input.priority, t, hit.id))
+        stmts.push(cardEventStmt(env, hit.id, "agent", "priority", `${hit.priority} → ${input.priority}`, { actorName: who, at: t }))
       }
+      stmts.push(eventStmt(env, "card.merged", hit.id, { actor: "agent", project: hit.projectId, at: t }))
+      await env.DB.batch(stmts)
       return { outcome: "merged", card: (await getCard(env, hit.id))! }
     }
   }
@@ -429,7 +444,7 @@ export async function askCard(env: Env, input: AskInput): Promise<AskOutcome> {
   const t = now()
   const days = input.defaultInDays ?? project.defaultWaitDays ?? settings.defaultExpiryDays
   const choices = (input.choices ?? []).map((c) => c.trim()).filter(Boolean).slice(0, 6)
-  const res = await env.DB.prepare(
+  const insert = env.DB.prepare(
     `INSERT INTO cards (person, project_id, type, ask, why, details, choices, recommended, default_action, default_at, reply_to, links, kind, effort, blocking, priority, asked_by, status, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'waiting', ?, ?)`,
   )
@@ -454,10 +469,14 @@ export async function askCard(env: Env, input: AskInput): Promise<AskOutcome> {
       t,
       t,
     )
-    .run()
+  // One batch: the card, its event (the new card's id via last_insert_rowid), its history row, the project touch.
+  const [res] = await env.DB.batch([
+    insert,
+    eventStmt(env, "card.created", "last", { actor: "agent", project: project.id, at: t }),
+    env.DB.prepare(`INSERT INTO card_events (card_id, at, actor, actor_name, type, body) SELECT subject_id, ?, 'agent', ?, 'asked', NULL FROM events WHERE id = last_insert_rowid()`).bind(t, who),
+    touchStmt(env, project.id, t),
+  ])
   const id = res.meta.last_row_id as number
-  await addEvent(env, id, "agent", "asked", null, who)
-  await touchProject(env, project.id)
   const relationErrors: string[] = []
   const tie = async (res: Promise<RelateResult>) => {
     const r = await res
@@ -465,14 +484,8 @@ export async function askCard(env: Env, input: AskInput): Promise<AskOutcome> {
     return r
   }
   const self = { type: "card" as const, id }
-  if (input.follows !== undefined) {
-    const r = await tie(addRelation(env, self, { type: "card", id: input.follows }, "follows"))
-    if (r.ok) await addEvent(env, id, "agent", "linked", `Follows card #${input.follows}`, who)
-  }
-  for (const f of [...new Set(input.fromFeedback ?? [])]) {
-    const r = await tie(addRelation(env, self, { type: "feedback", id: f }, "from_feedback"))
-    if (r.ok) await addEvent(env, id, "agent", "linked", `From feedback item ${f}`, who)
-  }
+  if (input.follows !== undefined) await tie(addRelation(env, self, { type: "card", id: input.follows }, "follows", { by: who }))
+  for (const f of [...new Set(input.fromFeedback ?? [])]) await tie(addRelation(env, self, { type: "feedback", id: f }, "from_feedback", { by: who }))
   return { outcome: "created", card: (await getCard(env, id))!, relationErrors: relationErrors.length ? relationErrors : undefined }
 }
 
@@ -509,10 +522,15 @@ export async function updateCardByAgent(
     t,
     id,
   )
-  const res = await env.DB.batch(text ? [textStmt, restStmt] : [restStmt])
-  const textApplied = text ? res[0].meta.changes > 0 : false
-  if (nextAsk && textApplied) await addEvent(env, id, "agent", "retitled", `Ask changed from "${card.ask}" to "${nextAsk}"`, agent)
-  await addEvent(env, id, "agent", patch.note ? "note" : "updated", patch.note ?? "Updated the card", agent)
+  const stmts = text ? [textStmt] : []
+  // Logged only if the text update applied (the card was still open): `changes()` of the statement before.
+  if (nextAsk) stmts.push(cardEventStmt(env, id, "agent", "retitled", `Ask changed from "${card.ask}" to "${nextAsk}"`, { actorName: agent, at: t, ifChanged: true }))
+  stmts.push(
+    restStmt,
+    cardEventStmt(env, id, "agent", patch.note ? "note" : "updated", patch.note ?? "Updated the card", { actorName: agent, at: t }),
+    eventStmt(env, "card.updated", id, { actor: "agent", project: card.projectId, at: t }),
+  )
+  await env.DB.batch(stmts)
   return getCard(env, id)
 }
 
@@ -540,6 +558,7 @@ export async function ackCards(env: Env, items: { id: number; note: string }[], 
           `UPDATE cards SET status = CASE WHEN status IN ('answered','defaulted') THEN 'picked_up' ELSE status END, picked_up_at = ?, picked_up_by = ?, pickup_note = ?, delivered_at = COALESCE(delivered_at, ?), updated_at = ? WHERE id = ?`,
         ).bind(t, by, note, t, t, id),
         env.DB.prepare(`INSERT INTO card_events (card_id, at, actor, actor_name, type, body) VALUES (?, ?, 'agent', ?, 'picked_up', ?)`).bind(id, t, by || null, note),
+        eventStmt(env, "card.picked_up", id, { actor: "agent", project: pid, at: t }),
       ])
       touched.add(pid)
       out.push({ id, ok: true })
@@ -558,9 +577,13 @@ export async function addCardLink(env: Env, id: number, link: Link, agent: strin
   const links = mergeLinks(card.links, [link])
   // Linking the same thing again changes nothing: no write, no second "linked" event.
   if (JSON.stringify(links) === JSON.stringify(card.links)) return card
-  await env.DB.prepare(`UPDATE cards SET links = ?, updated_at = ? WHERE id = ?`).bind(JSON.stringify(links), now(), id).run()
-  await addEvent(env, id, "agent", "linked", `Linked ${linkLabel(link)}${link.state ? ` (${link.state})` : ""}`, agent)
-  return getCard(env, id)
+  const t = now()
+  await env.DB.batch([
+    env.DB.prepare(`UPDATE cards SET links = ?, updated_at = ? WHERE id = ?`).bind(JSON.stringify(links), t, id),
+    cardEventStmt(env, id, "agent", "linked", `Linked ${linkLabel(link)}${link.state ? ` (${link.state})` : ""}`, { actorName: agent, at: t }),
+    eventStmt(env, "card.linked", id, { actor: "agent", project: card.projectId, at: t }),
+  ])
+  return reread(env, card)
 }
 
 // ---------- answering (from the app) ----------
@@ -576,29 +599,32 @@ export async function answerCard(env: Env, id: number, answer: Answer) {
   const card = await getCard(env, id)
   if (!card) return null
   const t = now()
-  await env.DB.prepare(
-    `UPDATE cards SET status = 'answered', answer = ?, answered_at = ?, decline_reason = NULL, deferred_until = NULL, delivered_at = NULL, updated_at = ? WHERE id = ?`,
-  )
-    .bind(JSON.stringify(answer), t, t, id)
-    .run()
   const body = [answer.choice && `Chose: ${answer.choice}`, answer.text].filter(Boolean).join("\n")
-  await addEvent(env, id, "me", card.status === "waiting" || card.status === "needs_info" ? "answered" : "reopened", body)
-  await touchProject(env, card.projectId)
-  return getCard(env, id)
+  // One round trip for the write, its history row, its event and the project touch (#83, #153).
+  await env.DB.batch([
+    env.DB.prepare(
+      `UPDATE cards SET status = 'answered', answer = ?, answered_at = ?, decline_reason = NULL, deferred_until = NULL, delivered_at = NULL, updated_at = ? WHERE id = ?`,
+    ).bind(JSON.stringify(answer), t, t, id),
+    cardEventStmt(env, id, "me", card.status === "waiting" || card.status === "needs_info" ? "answered" : "reopened", body, { at: t }),
+    eventStmt(env, "card.answered", id, { actor: "me", project: card.projectId, at: t }),
+    touchStmt(env, card.projectId, t),
+  ])
+  return reread(env, card)
 }
 
 export async function declineCard(env: Env, id: number, reason?: string) {
   const card = await getCard(env, id)
   if (!card) return null
   const t = now()
-  await env.DB.prepare(
-    `UPDATE cards SET status = 'declined', decline_reason = ?, answered_at = ?, deferred_until = NULL, delivered_at = NULL, updated_at = ? WHERE id = ?`,
-  )
-    .bind(reason?.trim() || null, t, t, id)
-    .run()
-  await addEvent(env, id, "me", "declined", reason?.trim() || null)
-  await touchProject(env, card.projectId)
-  return getCard(env, id)
+  await env.DB.batch([
+    env.DB.prepare(
+      `UPDATE cards SET status = 'declined', decline_reason = ?, answered_at = ?, deferred_until = NULL, delivered_at = NULL, updated_at = ? WHERE id = ?`,
+    ).bind(reason?.trim() || null, t, t, id),
+    cardEventStmt(env, id, "me", "declined", reason?.trim() || null, { at: t }),
+    eventStmt(env, "card.declined", id, { actor: "me", project: card.projectId, at: t }),
+    touchStmt(env, card.projectId, t),
+  ])
+  return reread(env, card)
 }
 
 /**
@@ -615,25 +641,32 @@ export async function undoAnswer(env: Env, id: number, restore: { deferredUntil?
   const t = now()
   const until = typeof restore.deferredUntil === "number" && restore.deferredUntil > t ? restore.deferredUntil : null
   // The status check is in the UPDATE too, so a pickup between the read and the write still wins.
-  const res = await env.DB.prepare(
-    `UPDATE cards SET status = 'waiting', answer = NULL, answered_at = NULL, decline_reason = NULL, deferred_until = ?, delivered_at = NULL, default_at = MAX(default_at, ?), updated_at = ? WHERE id = ? AND status IN ('answered', 'declined') AND delivered_at IS NULL`,
-  )
-    .bind(until, t + HOUR, t, id)
-    .run()
+  // The history row, the event and the touch each run only if the statement before them changed a row,
+  // so a lost race writes nothing but the (no-op) update.
+  const [res] = await env.DB.batch([
+    env.DB.prepare(
+      `UPDATE cards SET status = 'waiting', answer = NULL, answered_at = NULL, decline_reason = NULL, deferred_until = ?, delivered_at = NULL, default_at = MAX(default_at, ?), updated_at = ? WHERE id = ? AND status IN ('answered', 'declined') AND delivered_at IS NULL`,
+    ).bind(until, t + HOUR, t, id),
+    eventStmt(env, "card.undone", id, { actor: "me", project: card.projectId, at: t, ifChanged: true }),
+    cardEventStmt(env, id, "me", "undone", card.status === "declined" ? "Took back the decline" : "Took back the answer", { at: t, ifChanged: true }),
+    env.DB.prepare(`UPDATE projects SET last_activity_at = ? WHERE id = ? AND changes() > 0`).bind(t, card.projectId),
+  ])
   // Once an agent's \`check\` has delivered the answer, it may already be acting on it: don't take it back.
   if (!res.meta.changes) return { ok: false as const, status: 409, error: "An agent already has this answer." }
-  await addEvent(env, id, "me", "undone", card.status === "declined" ? "Took back the decline" : "Took back the answer")
-  await touchProject(env, card.projectId)
-  return { ok: true as const, card: (await getCard(env, id))! }
+  return { ok: true as const, card: (await reread(env, card))! }
 }
 
 /** Snooze until a time, or `null` to take the snooze back. */
 export async function deferCard(env: Env, id: number, until: number | null) {
   const card = await getCard(env, id)
   if (!card) return null
-  await env.DB.prepare(`UPDATE cards SET deferred_until = ?, updated_at = ? WHERE id = ?`).bind(until, now(), id).run()
-  await addEvent(env, id, "me", until === null ? "undeferred" : "deferred", until === null ? null : new Date(until).toISOString())
-  return getCard(env, id)
+  const t = now()
+  await env.DB.batch([
+    env.DB.prepare(`UPDATE cards SET deferred_until = ?, updated_at = ? WHERE id = ?`).bind(until, t, id),
+    cardEventStmt(env, id, "me", until === null ? "undeferred" : "deferred", until === null ? null : new Date(until).toISOString(), { at: t }),
+    eventStmt(env, until === null ? "card.undeferred" : "card.deferred", id, { actor: "me", project: card.projectId, at: t }),
+  ])
+  return reread(env, card)
 }
 
 /** Miguel changes a card's priority. Logged in the card's history so agents see it in get_card. */
@@ -641,22 +674,33 @@ export async function setPriority(env: Env, id: number, priority: Priority) {
   const card = await getCard(env, id)
   if (!card) return null
   if (card.priority === priority) return card
-  await env.DB.prepare(`UPDATE cards SET priority = ?, updated_at = ? WHERE id = ?`).bind(priority, now(), id).run()
-  await addEvent(env, id, "me", "priority", `${card.priority} → ${priority}`)
-  return getCard(env, id)
+  const t = now()
+  await env.DB.batch([
+    env.DB.prepare(`UPDATE cards SET priority = ?, updated_at = ? WHERE id = ?`).bind(priority, t, id),
+    cardEventStmt(env, id, "me", "priority", `${card.priority} → ${priority}`, { at: t }),
+    eventStmt(env, "card.priority", id, { actor: "me", project: card.projectId, at: t }),
+  ])
+  return reread(env, card)
 }
 
 export async function addMyNote(env: Env, id: number, body: string) {
   const card = await getCard(env, id)
   if (!card) return null
-  const eventId = await addEvent(env, id, "me", "note", body)
-  await env.DB.prepare(`UPDATE cards SET updated_at = ? WHERE id = ?`).bind(now(), id).run()
-  return { card, eventId }
+  const t = now()
+  const [res] = await env.DB.batch([
+    cardEventStmt(env, id, "me", "note", body, { at: t }),
+    env.DB.prepare(`UPDATE cards SET updated_at = ? WHERE id = ?`).bind(t, id),
+    eventStmt(env, "card.note", id, { actor: "me", project: card.projectId, at: t }),
+  ])
+  return { card, eventId: res.meta.last_row_id as number }
 }
 
 /** Take back a note Miguel just added. Only his own notes. */
 export async function removeMyNote(env: Env, cardId: number, eventId: number) {
-  const res = await env.DB.prepare(`DELETE FROM card_events WHERE id = ? AND card_id = ? AND type = 'note' AND actor = 'me'`).bind(eventId, cardId).run()
+  const [res] = await env.DB.batch([
+    env.DB.prepare(`DELETE FROM card_events WHERE id = ? AND card_id = ? AND type = 'note' AND actor = 'me' AND card_id IN (SELECT id FROM cards WHERE person = ?)`).bind(eventId, cardId, PERSON),
+    eventStmt(env, "card.note_removed", cardId, { actor: "me", ifChanged: true }),
+  ])
   return res.meta.changes > 0
 }
 
@@ -667,12 +711,13 @@ export async function requestMoreInfo(env: Env, id: number, question: string, vi
   if (card.status !== "waiting" && card.status !== "needs_info") throw new Error("Only waiting cards can ask for more context.")
   const t = now()
   const followups = [...card.followups, { q: question.trim(), askedAt: t, via }]
-  await env.DB.prepare(`UPDATE cards SET status = 'needs_info', followups = ?, deferred_until = NULL, updated_at = ? WHERE id = ?`)
-    .bind(JSON.stringify(followups), t, id)
-    .run()
-  await addEvent(env, id, "me", "more_info_requested", question.trim())
-  await touchProject(env, card.projectId)
-  return getCard(env, id)
+  await env.DB.batch([
+    env.DB.prepare(`UPDATE cards SET status = 'needs_info', followups = ?, deferred_until = NULL, updated_at = ? WHERE id = ?`).bind(JSON.stringify(followups), t, id),
+    cardEventStmt(env, id, "me", "more_info_requested", question.trim(), { at: t }),
+    eventStmt(env, "card.needs_info", id, { actor: "me", project: card.projectId, at: t }),
+    touchStmt(env, card.projectId, t),
+  ])
+  return reread(env, card)
 }
 
 /**
@@ -696,14 +741,15 @@ export async function addContext(env: Env, id: number, input: { answer: string; 
   const changes: string[] = []
   if (nextPick !== card.recommended) changes.push(nextPick ? `Pick changed: ${card.recommended ?? "none"} → ${nextPick}` : `Pick cleared (was: ${card.recommended})`)
   if (choices?.length && JSON.stringify(choices) !== JSON.stringify(card.choices)) changes.push(`Choices now: ${choices.join(" | ")}`)
-  await env.DB.prepare(
-    `UPDATE cards SET status = CASE WHEN status = 'needs_info' THEN 'waiting' ELSE status END, followups = ?, details = ?, choices = ?, recommended = ?, default_at = MAX(default_at, ?), notified_at = NULL, updated_at = ? WHERE id = ?`,
-  )
-    .bind(JSON.stringify(followups), input.details?.trim() || card.details, JSON.stringify(nextChoices), nextPick, t + DAY, t, id)
-    .run()
-  await addEvent(env, id, "agent", "context_added", [input.answer.trim(), ...changes].join("\n\n"), by)
-  await touchProject(env, card.projectId)
-  return getCard(env, id)
+  await env.DB.batch([
+    env.DB.prepare(
+      `UPDATE cards SET status = CASE WHEN status = 'needs_info' THEN 'waiting' ELSE status END, followups = ?, details = ?, choices = ?, recommended = ?, default_at = MAX(default_at, ?), notified_at = NULL, updated_at = ? WHERE id = ?`,
+    ).bind(JSON.stringify(followups), input.details?.trim() || card.details, JSON.stringify(nextChoices), nextPick, t + DAY, t, id),
+    cardEventStmt(env, id, "agent", "context_added", [input.answer.trim(), ...changes].join("\n\n"), { actorName: by, at: t }),
+    eventStmt(env, "card.context_added", id, { actor: "agent", project: card.projectId, at: t }),
+    touchStmt(env, card.projectId, t),
+  ])
+  return reread(env, card)
 }
 
 // ---------- agents picking up ----------
@@ -712,24 +758,28 @@ export async function ackCard(env: Env, id: number, note: string, by: string) {
   const card = await getCard(env, id)
   if (!card) return null
   const t = now()
-  await env.DB.prepare(
-    `UPDATE cards SET status = CASE WHEN status IN ('answered','defaulted') THEN 'picked_up' ELSE status END, picked_up_at = ?, picked_up_by = ?, pickup_note = ?, delivered_at = COALESCE(delivered_at, ?), updated_at = ? WHERE id = ?`,
-  )
-    .bind(t, by, note, t, t, id)
-    .run()
-  await addEvent(env, id, "agent", "picked_up", note, by)
-  await touchProject(env, card.projectId)
-  return getCard(env, id)
+  await env.DB.batch([
+    env.DB.prepare(
+      `UPDATE cards SET status = CASE WHEN status IN ('answered','defaulted') THEN 'picked_up' ELSE status END, picked_up_at = ?, picked_up_by = ?, pickup_note = ?, delivered_at = COALESCE(delivered_at, ?), updated_at = ? WHERE id = ?`,
+    ).bind(t, by, note, t, t, id),
+    cardEventStmt(env, id, "agent", "picked_up", note, { actorName: by, at: t }),
+    eventStmt(env, "card.picked_up", id, { actor: "agent", project: card.projectId, at: t }),
+    touchStmt(env, card.projectId, t),
+  ])
+  return reread(env, card)
 }
 
 export async function withdrawCard(env: Env, id: number, reason: string, by: string) {
   const card = await getCard(env, id)
   if (!card) return null
-  await env.DB.prepare(`UPDATE cards SET status = 'withdrawn', updated_at = ? WHERE id = ? AND status IN ('waiting','needs_info')`)
-    .bind(now(), id)
-    .run()
-  await addEvent(env, id, "agent", "withdrawn", reason, by)
-  return getCard(env, id)
+  const t = now()
+  await env.DB.batch([
+    env.DB.prepare(`UPDATE cards SET status = 'withdrawn', updated_at = ? WHERE id = ? AND status IN ('waiting','needs_info')`).bind(t, id),
+    // Only a card that was still open is withdrawn, so only then is there an event.
+    eventStmt(env, "card.withdrawn", id, { actor: "agent", project: card.projectId, at: t, ifChanged: true }),
+    cardEventStmt(env, id, "agent", "withdrawn", reason, { actorName: by, at: t }),
+  ])
+  return reread(env, card)
 }
 
 /** Stage and guidelines for `check`: shown once per agent, again after a change. Two small queries. */
@@ -776,9 +826,16 @@ export async function checkForAgent(env: Env, project: string | undefined, agent
     .first<{ n: number }>()
   const t = now()
   const fresh = [...answered, ...outcomes].filter((r) => r.delivered_at == null)
-  for (const r of fresh) {
-    await env.DB.prepare(`UPDATE cards SET delivered_at = ? WHERE id = ?`).bind(t, r.id).run()
-    await addEvent(env, r.id as number, "agent", "delivered", null, agent)
+  if (fresh.length) {
+    // Three statements however many cards: ids go in as one JSON parameter (D1 allows 100 bound parameters).
+    const ids = JSON.stringify(fresh.map((r) => r.id))
+    await env.DB.batch([
+      env.DB.prepare(`UPDATE cards SET delivered_at = ? WHERE id IN (SELECT value FROM json_each(?))`).bind(t, ids),
+      env.DB.prepare(`INSERT INTO card_events (card_id, at, actor, actor_name, type, body) SELECT value, ?, 'agent', ?, 'delivered', NULL FROM json_each(?)`).bind(t, agent, ids),
+      env.DB.prepare(
+        `INSERT INTO events (person, project_id, kind, subject_id, actor, at) SELECT person, project_id, 'card.delivered', id, 'agent', ? FROM cards WHERE id IN (SELECT value FROM json_each(?))`,
+      ).bind(t, ids),
+    ])
   }
   return {
     answered: answered.map(rowToCard),
@@ -957,16 +1014,24 @@ export async function homeSummary(env: Env): Promise<HomeSummary> {
   }
 }
 
-/** Cards past their "if no answer" date fall back to the agent's default. Nothing is deleted. */
+/**
+ * Cards past their "if no answer" date fall back to the agent's default. Nothing is deleted.
+ * The same batch prunes the event log (#153), so a scheduler run stays one round trip here.
+ */
 export async function expireDefaults(env: Env) {
   const t = now()
   // One batch (a single transaction): log the events first, while the cards still match, then flip them.
-  const [, update] = await env.DB.batch([
+  const [, , update] = await env.DB.batch([
     env.DB.prepare(
       `INSERT INTO card_events (card_id, at, actor, actor_name, type, body)
        SELECT id, ?, 'norte', NULL, 'defaulted', ? FROM cards WHERE status = 'waiting' AND default_at <= ?`,
     ).bind(t, "No answer by the date, so the agent's default applies.", t),
+    env.DB.prepare(
+      `INSERT INTO events (person, project_id, kind, subject_id, actor, at)
+       SELECT person, project_id, 'card.defaulted', id, 'norte', ? FROM cards WHERE status = 'waiting' AND default_at <= ?`,
+    ).bind(t, t),
     env.DB.prepare(`UPDATE cards SET status = 'defaulted', delivered_at = NULL, updated_at = ? WHERE status = 'waiting' AND default_at <= ?`).bind(t, t),
+    pruneEventsStmt(env, t),
   ])
   return update.meta.changes ?? 0
 }

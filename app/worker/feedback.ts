@@ -2,6 +2,7 @@ import { isNoteTag, type FeedbackComment, type FeedbackItem, type FeedbackStatus
 import { linkIdentity, mergeLinks, readLinks, type Link } from "@shared/links"
 import { upsertProject } from "./cards"
 import { PERSON, type Env } from "./env"
+import { eventStmt, type Actor, type EventOpts } from "./events"
 import { loadRelations } from "./relations"
 import { fallbackTitle } from "./titles"
 import { isPending, now, parseJson } from "./util"
@@ -117,11 +118,12 @@ export async function createThread(
   const projectId = input.project ? (await upsertProject(env, { project: input.project })).id : null
   const typed = input.title?.trim() ?? ""
   const description = input.description?.trim() || null
-  const res = await env.DB.prepare(
-    `INSERT INTO feedback_threads (person, project_id, title, title_source, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-  )
-    .bind(PERSON, projectId, typed || fallbackTitle(description ?? ""), typed ? "manual" : "fallback", description, t, t)
-    .run()
+  const [res] = await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO feedback_threads (person, project_id, title, title_source, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    ).bind(PERSON, projectId, typed || fallbackTitle(description ?? ""), typed ? "manual" : "fallback", description, t, t),
+    eventStmt(env, "thread.created", "last", { actor: "me", project: projectId, at: t }),
+  ])
   return (await getThread(env, res.meta.last_row_id as number))!
 }
 
@@ -131,27 +133,51 @@ export async function updateThread(env: Env, id: number, patch: { title?: string
   // General stays open: it's where a project's notes land.
   if (cur.thread.isGeneral && patch.status === "closed") patch = { ...patch, status: undefined }
   const renamed = patch.title !== undefined && patch.title.trim() !== "" && patch.title !== cur.thread.title
-  await env.DB.prepare(
-    `UPDATE feedback_threads SET title = ?, title_source = CASE WHEN ? THEN 'manual' ELSE title_source END, description = ?, status = ?, updated_at = ? WHERE id = ?`,
-  )
-    .bind(renamed ? patch.title!.trim() : cur.thread.title, renamed ? 1 : 0, patch.description ?? cur.thread.description, patch.status ?? cur.thread.status, now(), id)
-    .run()
+  const t = now()
+  await env.DB.batch([
+    env.DB.prepare(
+      `UPDATE feedback_threads SET title = ?, title_source = CASE WHEN ? THEN 'manual' ELSE title_source END, description = ?, status = ?, updated_at = ? WHERE id = ?`,
+    ).bind(renamed ? patch.title!.trim() : cur.thread.title, renamed ? 1 : 0, patch.description ?? cur.thread.description, patch.status ?? cur.thread.status, t, id),
+    eventStmt(env, "thread.updated", id, { actor: "me", project: cur.thread.projectId, at: t }),
+  ])
   return getThread(env, id)
 }
 
-async function touchThread(env: Env, id: number) {
-  await env.DB.prepare(`UPDATE feedback_threads SET updated_at = ? WHERE id = ?`).bind(now(), id).run()
-}
+const touchThreadStmt = (env: Env, id: number, t = now()) => env.DB.prepare(`UPDATE feedback_threads SET updated_at = ? WHERE id = ?`).bind(t, id)
 
-export async function addItem(env: Env, threadId: number, body: string, author: "me" | "agent", authorName?: string) {
+/**
+ * Add a note to a thread, with its event and the thread touch in one batch.
+ * `routing` and `clientId` are for quick notes: a repeated clientId fails the insert (unique index), so nothing is written.
+ */
+export async function addItem(
+  env: Env,
+  threadId: number,
+  body: string,
+  author: "me" | "agent",
+  authorName?: string,
+  quick: { routing?: "pending"; clientId?: string | null } = {},
+) {
   const t = now()
-  const res = await env.DB.prepare(
-    `INSERT INTO feedback_items (thread_id, author, author_name, body, title, title_source, status, seen_by_agent_at, seen_by_me_at, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, 'fallback', 'new', ?, ?, ?, ?)`,
-  )
-    .bind(threadId, author, authorName ?? null, body.trim(), fallbackTitle(body), author === "agent" ? t : null, author === "me" ? t : null, t, t)
-    .run()
-  await touchThread(env, threadId)
+  const [res] = await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO feedback_items (thread_id, author, author_name, body, title, title_source, status, seen_by_agent_at, seen_by_me_at, routing, client_id, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, 'fallback', 'new', ?, ?, ?, ?, ?, ?)`,
+    ).bind(
+      threadId,
+      author,
+      authorName ?? null,
+      body.trim(),
+      fallbackTitle(body),
+      author === "agent" ? t : null,
+      author === "me" ? t : null,
+      quick.routing ?? null,
+      quick.clientId ?? null,
+      t,
+      t,
+    ),
+    eventStmt(env, "note.added", "last", { actor: author, at: t }),
+    touchThreadStmt(env, threadId, t),
+  ])
   return res.meta.last_row_id as number
 }
 
@@ -160,8 +186,12 @@ export async function addItemLink(env: Env, itemId: number, link: Link) {
   const row = await env.DB.prepare(`SELECT links, thread_id FROM feedback_items WHERE id = ? AND deleted_at IS NULL`).bind(itemId).first<{ links: string; thread_id: number }>()
   if (!row) return null
   const links = mergeLinks(readLinks(parseJson<unknown>(row.links, [])), [link])
-  await env.DB.prepare(`UPDATE feedback_items SET links = ?, updated_at = ? WHERE id = ?`).bind(JSON.stringify(links), now(), itemId).run()
-  await touchThread(env, row.thread_id)
+  const t = now()
+  await env.DB.batch([
+    env.DB.prepare(`UPDATE feedback_items SET links = ?, updated_at = ? WHERE id = ?`).bind(JSON.stringify(links), t, itemId),
+    eventStmt(env, "note.linked", itemId, { actor: "agent", at: t }),
+    touchThreadStmt(env, row.thread_id, t),
+  ])
   return links.find((x) => linkIdentity(x) === linkIdentity(link)) ?? link
 }
 
@@ -199,6 +229,7 @@ export async function setItemStatuses(
         stored = links.find((x) => linkIdentity(x) === linkIdentity(it.link!)) ?? it.link
         stmts.push(env.DB.prepare(`UPDATE feedback_items SET links = ?, updated_at = ? WHERE id = ?`).bind(JSON.stringify(links), t, it.id))
       }
+      stmts.push(eventStmt(env, "note.status", it.id, { actor: "agent", at: t }))
       await env.DB.batch(stmts)
       row.links = links
       threads.add(row.threadId)
@@ -213,26 +244,34 @@ export async function setItemStatuses(
 
 /** New text: a title Miguel typed stays; any other title goes back to the fallback until the model retitles it. */
 export async function editItem(env: Env, itemId: number, body: string) {
-  await env.DB.prepare(
-    `UPDATE feedback_items SET body = ?, seen_by_agent_at = NULL, updated_at = ?,
-       title = CASE WHEN title_source = 'manual' THEN title ELSE ? END,
-       title_source = coalesce(CASE WHEN title_source = 'manual' THEN 'manual' END, 'fallback')
-     WHERE id = ? AND author = 'me'`,
-  )
-    .bind(body.trim(), now(), fallbackTitle(body), itemId)
-    .run()
+  const t = now()
+  await env.DB.batch([
+    env.DB.prepare(
+      `UPDATE feedback_items SET body = ?, seen_by_agent_at = NULL, updated_at = ?,
+         title = CASE WHEN title_source = 'manual' THEN title ELSE ? END,
+         title_source = coalesce(CASE WHEN title_source = 'manual' THEN 'manual' END, 'fallback')
+       WHERE id = ? AND author = 'me'`,
+    ).bind(body.trim(), t, fallbackTitle(body), itemId),
+    eventStmt(env, "note.edited", itemId, { actor: "me", at: t, ifChanged: true }),
+  ])
 }
 
 /** Miguel sets a title by hand and it sticks. An empty title hands it back to the model. Returns true if the model should retitle. */
 export async function setItemTitle(env: Env, itemId: number, title: string) {
   const t = title.trim()
   if (t) {
-    await env.DB.prepare(`UPDATE feedback_items SET title = ?, title_source = 'manual' WHERE id = ?`).bind(t.slice(0, 120), itemId).run()
+    await env.DB.batch([
+      env.DB.prepare(`UPDATE feedback_items SET title = ?, title_source = 'manual' WHERE id = ?`).bind(t.slice(0, 120), itemId),
+      eventStmt(env, "note.titled", itemId, { actor: "me", ifChanged: true }),
+    ])
     return false
   }
   const row = await env.DB.prepare(`SELECT body FROM feedback_items WHERE id = ?`).bind(itemId).first<{ body: string }>()
   if (!row) return false
-  await env.DB.prepare(`UPDATE feedback_items SET title = ?, title_source = 'fallback' WHERE id = ?`).bind(fallbackTitle(row.body), itemId).run()
+  await env.DB.batch([
+    env.DB.prepare(`UPDATE feedback_items SET title = ?, title_source = 'fallback' WHERE id = ?`).bind(fallbackTitle(row.body), itemId),
+    eventStmt(env, "note.titled", itemId, { actor: "me", ifChanged: true }),
+  ])
   return true
 }
 
@@ -241,13 +280,14 @@ export async function addComment(env: Env, itemId: number, body: string, author:
   const t = now()
   const item = await env.DB.prepare(`SELECT thread_id FROM feedback_items WHERE id = ? AND deleted_at IS NULL`).bind(itemId).first<{ thread_id: number }>()
   if (!item) return false
-  await env.DB.prepare(
-    `INSERT INTO feedback_comments (item_id, author, author_name, body, seen_by_agent_at, seen_by_me_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-  )
-    .bind(itemId, author, authorName ?? null, body.trim(), author === "agent" ? t : null, author === "me" ? t : null, t)
-    .run()
-  await env.DB.prepare(`UPDATE feedback_items SET updated_at = ? WHERE id = ?`).bind(t, itemId).run()
-  await touchThread(env, item.thread_id)
+  await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO feedback_comments (item_id, author, author_name, body, seen_by_agent_at, seen_by_me_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    ).bind(itemId, author, authorName ?? null, body.trim(), author === "agent" ? t : null, author === "me" ? t : null, t),
+    env.DB.prepare(`UPDATE feedback_items SET updated_at = ? WHERE id = ?`).bind(t, itemId),
+    touchThreadStmt(env, item.thread_id, t),
+    eventStmt(env, "note.commented", itemId, { actor: author, at: t }),
+  ])
   return true
 }
 
@@ -259,43 +299,61 @@ export async function setItemStatus(env: Env, itemId: number, status: FeedbackSt
   const t = now()
   const text = note?.trim() || null
   if (by === "agent") {
-    const res = await env.DB.prepare(`UPDATE feedback_items SET status = ?, status_note = ?, status_note_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL`)
-      .bind(status, text, text ? t : null, t, itemId)
-      .run()
+    const [res] = await env.DB.batch([
+      env.DB.prepare(`UPDATE feedback_items SET status = ?, status_note = ?, status_note_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL`).bind(status, text, text ? t : null, t, itemId),
+      eventStmt(env, "note.status", itemId, { actor: "agent", at: t, ifChanged: true }),
+    ])
     return res.meta.changes > 0
   }
-  const res = await env.DB.prepare(`UPDATE feedback_items SET status = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL`).bind(status, t, itemId).run()
-  if (res.meta.changes > 0 && text) await addComment(env, itemId, text, "me")
+  // Miguel's note goes on as a comment, in the same batch. Each statement after the update runs only if the
+  // one before it wrote a row, so a deleted note gets neither. One event: the status change.
+  const stmts = [
+    env.DB.prepare(`UPDATE feedback_items SET status = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL`).bind(status, t, itemId),
+    eventStmt(env, "note.status", itemId, { actor: "me", at: t, ifChanged: true }),
+  ]
+  if (text) {
+    stmts.push(
+      env.DB.prepare(`INSERT INTO feedback_comments (item_id, author, author_name, body, seen_by_agent_at, seen_by_me_at, created_at) SELECT ?, 'me', NULL, ?, NULL, ?, ? WHERE changes() > 0`).bind(itemId, text, t, t),
+    )
+  }
+  stmts.push(env.DB.prepare(`UPDATE feedback_threads SET updated_at = ? WHERE id = (SELECT thread_id FROM feedback_items WHERE id = ? AND deleted_at IS NULL)`).bind(t, itemId))
+  const [res] = await env.DB.batch(stmts)
   return res.meta.changes > 0
+}
+
+/**
+ * Mark the other side's items and comments in a thread as seen, with one `thread.seen` event if anything changed.
+ * `seenCol`/`author` pick the side: the agent marks Miguel's (`me`) notes, Miguel marks the agents'.
+ */
+async function markSeen(env: Env, threadId: number, by: Actor, itemIds?: number[]) {
+  const t = now()
+  const col = by === "me" ? "seen_by_me_at" : "seen_by_agent_at"
+  const author = by === "me" ? "agent" : "me"
+  const ids = itemIds ?? []
+  const filter = ids.length ? `AND id IN (${ids.map(() => "?").join(",")})` : ""
+  const itemFilter = ids.length ? `AND item_id IN (${ids.map(() => "?").join(",")})` : ""
+  // Only the agent's read moves Miguel's items from "new" to "seen".
+  const status = by === "me" ? "" : `, status = CASE WHEN status = 'new' THEN 'seen' ELSE status END`
+  const seen = (when?: EventOpts["when"]) => eventStmt(env, "thread.seen", threadId, { actor: by, at: t, ifChanged: true, when })
+  await env.DB.batch([
+    env.DB.prepare(`UPDATE feedback_items SET ${col} = ?${status} WHERE thread_id = ? AND author = ? AND ${col} IS NULL ${filter}`).bind(t, threadId, author, ...ids),
+    // Logged if the items update marked any...
+    seen(),
+    env.DB.prepare(
+      `UPDATE feedback_comments SET ${col} = ? WHERE author = ? AND ${col} IS NULL AND item_id IN (SELECT id FROM feedback_items WHERE thread_id = ?) ${itemFilter}`,
+    ).bind(t, author, threadId, ...ids),
+    // ...or else if the comments update did: not twice. The last insert is the event above when there was one.
+    seen({ sql: `NOT EXISTS (SELECT 1 FROM events WHERE id = last_insert_rowid() AND kind = 'thread.seen' AND subject_id = ? AND at = ?)`, binds: [threadId, t] }),
+  ])
 }
 
 /** Agent marks Miguel's items and comments as seen. Items move from "new" to "seen". */
 export async function markSeenByAgent(env: Env, threadId: number, itemIds?: number[]) {
-  const t = now()
-  const filter = itemIds?.length ? `AND id IN (${itemIds.map(() => "?").join(",")})` : ""
-  await env.DB.prepare(
-    `UPDATE feedback_items SET seen_by_agent_at = ?, status = CASE WHEN status = 'new' THEN 'seen' ELSE status END WHERE thread_id = ? AND author = 'me' AND seen_by_agent_at IS NULL ${filter}`,
-  )
-    .bind(t, threadId, ...(itemIds ?? []))
-    .run()
-  const itemFilter = itemIds?.length ? `AND item_id IN (${itemIds.map(() => "?").join(",")})` : ""
-  await env.DB.prepare(
-    `UPDATE feedback_comments SET seen_by_agent_at = ? WHERE author = 'me' AND seen_by_agent_at IS NULL AND item_id IN (SELECT id FROM feedback_items WHERE thread_id = ?) ${itemFilter}`,
-  )
-    .bind(t, threadId, ...(itemIds ?? []))
-    .run()
+  return markSeen(env, threadId, "agent", itemIds)
 }
 
 export async function markSeenByMe(env: Env, threadId: number) {
-  const t = now()
-  await env.DB.prepare(`UPDATE feedback_items SET seen_by_me_at = ? WHERE thread_id = ? AND author = 'agent' AND seen_by_me_at IS NULL`)
-    .bind(t, threadId)
-    .run()
-  await env.DB.prepare(
-    `UPDATE feedback_comments SET seen_by_me_at = ? WHERE author = 'agent' AND seen_by_me_at IS NULL AND item_id IN (SELECT id FROM feedback_items WHERE thread_id = ?)`,
-  )
-    .bind(t, threadId)
-    .run()
+  return markSeen(env, threadId, "me")
 }
 
 export async function feedbackPendingForAgent(env: Env, projectId?: string) {
@@ -320,13 +378,20 @@ async function setDeleted(env: Env, itemId: number, deleted: boolean) {
     .bind(itemId, PERSON)
     .first<{ thread_id: number }>()
   if (!item) return false
-  await env.DB.prepare(`UPDATE feedback_items SET deleted_at = ? WHERE id = ?`).bind(deleted ? now() : null, itemId).run()
-  if (!deleted) await touchThread(env, item.thread_id)
+  const t = now()
+  await env.DB.batch([
+    env.DB.prepare(`UPDATE feedback_items SET deleted_at = ? WHERE id = ?`).bind(deleted ? t : null, itemId),
+    eventStmt(env, deleted ? "note.deleted" : "note.restored", itemId, { actor: "me", at: t }),
+    ...(deleted ? [] : [touchThreadStmt(env, item.thread_id, t)]),
+  ])
   return true
 }
 
 /** Miguel sets or clears a note's tag. Either way it is "manual": the model never overwrites it (a clear stays cleared). */
 export async function setItemTag(env: Env, itemId: number, tag: NoteTag | null) {
-  const res = await env.DB.prepare(`UPDATE feedback_items SET tag = ?, tag_source = 'manual' WHERE id = ?`).bind(tag, itemId).run()
+  const [res] = await env.DB.batch([
+    env.DB.prepare(`UPDATE feedback_items SET tag = ?, tag_source = 'manual' WHERE id = ?`).bind(tag, itemId),
+    eventStmt(env, "note.tagged", itemId, { actor: "me", ifChanged: true }),
+  ])
   return res.meta.changes > 0
 }

@@ -156,26 +156,28 @@ describe("compact", () => {
   })
 })
 
+// D1 counts a \`batch()\` as one query against the per-invocation limit (50 on the free plan), so the
+// limit is about round trips (\`counter.calls\`), not statements.
 describe("batch limits", () => {
   const ids = (n: number) => Array.from({ length: n }, (_, i) => 100 + i)
 
   it("acks the largest batch under D1's per-request query limit", async () => {
     const { call, counter, env } = await setup(BATCH_MAX)
     for (const id of ids(BATCH_MAX)) await answerCard(env, id, { choice: "Yes", via: "tap" })
-    counter.queries = 0
+    counter.calls = 0
     const r = await call("ack", { cards: ids(BATCH_MAX).map((card_id) => ({ card_id, what_i_did: "Did it" })) })
     expect(r.text).toContain(`${BATCH_MAX} of ${BATCH_MAX} done`)
-    expect(counter.queries).toBeLessThan(45)
+    expect(counter.calls).toBeLessThan(45)
   })
 
   it("sets the largest feedback batch, with links, under the query limit", async () => {
     const { call, counter, db } = await setup(BATCH_MAX)
-    counter.queries = 0
+    counter.calls = 0
     const r = await call("feedback_status", {
       items: ids(BATCH_MAX).map((item_id) => ({ item_id, status: "addressed", note: "ok", link: `https://github.com/o/r/pull/${item_id}` })),
     })
     expect(r.text).toContain(`${BATCH_MAX} of ${BATCH_MAX} done`)
-    expect(counter.queries).toBeLessThan(45)
+    expect(counter.calls).toBeLessThan(45)
     expect(db.prepare(`SELECT COUNT(*) n FROM feedback_items WHERE status = 'addressed'`).get()).toEqual({ n: BATCH_MAX })
   })
 

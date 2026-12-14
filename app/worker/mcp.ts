@@ -35,7 +35,6 @@ import {
 import {
   ackCards,
   addCardLink,
-  addEvent,
   addContext,
   askCard,
   checkForAgent,
@@ -64,6 +63,7 @@ import {
   setItemStatuses,
 } from "./feedback"
 import { notifyOnAsk } from "./notify"
+import { changesForAgent, type AgentChange } from "./events"
 import { search } from "./search"
 import { slugify } from "./util"
 import { addRelation, parseTarget, withRelations } from "./relations"
@@ -182,6 +182,16 @@ export function cardLine(c: Card) {
   if (c.type === "task" && a?.choice === TASK_DONE) tail = "done"
   if (c.type === "task" && a?.choice === TASK_CANT) tail = `can't do${a.text ? `: ${a.text}` : ""}`
   return `#${c.id} [${c.projectId}] ${c.ask} → ${tail.replace(/\s+/g, " ")}`
+}
+
+const ACTOR_NAME: Record<AgentChange["actor"], string> = { me: "Miguel", agent: "an agent", norte: "Norte" }
+
+/** `- #41 card #12 [norte] answered by Miguel: "Ship it?"` · `- #42 note 7 [norte] added by Miguel: "Login is slow"` */
+export function changeLine(e: AgentChange) {
+  const [type, verb] = e.kind.split(".")
+  const what = type === "card" ? `card #${e.subjectId}` : type === "note" ? `note ${e.subjectId}` : `thread #${e.subjectId}`
+  const title = e.title ? `: "${e.title.replace(/\s+/g, " ").slice(0, 80)}"` : ""
+  return `- #${e.id} ${what}${e.projectId ? ` [${e.projectId}]` : ""} ${verb.replace("_", " ")} by ${ACTOR_NAME[e.actor]}${title}`
 }
 
 /** Per-item results for a batch. Every item reports on its own; the call only fails when all of them do. */
@@ -387,15 +397,16 @@ If Miguel already declined or answered something similar, you get that back inst
     () => ({
       title: "Check for Miguel's answers",
       description:
-        "Get answers to act on, plus declined/defaulted outcomes and new notes (feedback). Call at the start of a session, before planning, before spawning agents, every so often in long work, and when Miguel says 'check the answers'. Answered cards stay listed until you `ack` them.",
+        "Get answers to act on, plus declined/defaulted outcomes and new notes (feedback). Call at the start of a session, before planning, before spawning agents, every so often in long work, and when Miguel says 'check the answers'. Answered cards stay listed until you `ack` them. The reply ends with a cursor: pass it back as `since` next time to also see everything that changed in between (cards asked, answered, withdrawn, notes added or moved, by anyone).",
       inputSchema: {
         project: z.string().optional().describe("Limit to one project (recommended). Omit to see everything."),
         agent: z.string().optional().describe("Your harness/agent name, for the history"),
         compact: z.boolean().default(false).describe("One line per card (id, title, what Miguel said) instead of the full text. Use `get_card` for the details of one."),
+        since: z.number().int().min(0).optional().describe("The cursor from your last `check`. Lists what changed after it (oldest first, up to 30; call again with the new cursor for more). Omit it the first time."),
       },
       annotations: { readOnlyHint: false, idempotentHint: true },
     }),
-    async ({ project, agent, compact }) => {
+    async ({ project, agent, compact, since }) => {
       const r = await checkForAgent(env, project, who(agent))
       const fb = canFeedback ? await feedbackPendingForAgent(env, project ? slugify(project) : undefined) : []
       await withRelations(env, [...r.answered, ...r.outcomes, ...r.needsInfo])
@@ -411,9 +422,13 @@ If Miguel already declined or answered something similar, you get that back inst
       if (fb.length)
         parts.push(`## New notes (feedback)\n\n${fb.map((t) => `Thread #${t.id} "${t.title}"${t.isInbox ? INBOX_NOTE : ""}: ${t.unseenByAgent} new item(s)/comment(s). Read with feedback_read.`).join("\n")}`)
       if (!parts.length) parts.push("Nothing new from Miguel.")
+      // After checkForAgent, so the cursor is already past the deliveries this call just logged.
+      const ch = await changesForAgent(env, { after: since ?? null, project: project ? slugify(project) : undefined, notes: canFeedback })
+      if (since !== undefined) parts.push(ch.changes.length ? `## Changes since ${since} (${ch.changes.length}${ch.more ? "+" : ""})\n\n${ch.changes.map(changeLine).join("\n")}` : `No changes since ${since}.`)
       parts.push(
         `Still waiting on Miguel: ${r.waiting} card(s).${r.answered.length ? "\nAfter acting on an answer, call `ack` with one line on what you did. If an answer isn't for your work (different branch/thread), leave it for the right agent." : ""}`,
       )
+      parts.push(`Cursor: ${ch.cursor}. ${ch.more ? `More changes are waiting: call \`check\` with since=${ch.cursor}.` : `Pass since=${ch.cursor} next time to see only what changed after this.`}`)
       return text(parts.join("\n\n"))
     },
   )
@@ -585,10 +600,10 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
       if (!canFeedback && (feedback_item_id !== undefined || target?.type === "feedback")) return { isError: true, content: [{ type: "text" as const, text: needsFeedback("link feedback items") }] }
       if (target) {
         const self = card_id !== undefined ? { type: "card" as const, id: card_id } : { type: "feedback" as const, id: feedback_item_id! }
-        const r = await addRelation(env, self, target, relation ?? "related")
+        // The card's history row and the event are written with the relation, in one batch.
+        const r = await addRelation(env, self, target, relation ?? "related", { by: who(agent) })
         if (!r.ok) return text(`Not linked: ${r.error}`)
         const label = (x: { type: string; id: number }) => (x.type === "card" ? `card #${x.id}` : `feedback item ${x.id}`)
-        if (r.created && r.from.type === "card") await addEvent(env, r.from.id, "agent", "linked", `${r.kind === "follows" ? "Follows" : r.kind === "from_feedback" ? "From" : "Related to"} ${label(r.to)}`, who(agent))
         return text(r.created ? `Linked ${label(r.from)} → ${label(r.to)} (${r.kind}).` : `Already linked: ${label(r.from)} → ${label(r.to)} (${r.kind}).`)
       }
       const link = normalizeLink({ url, title, state })
