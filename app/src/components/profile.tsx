@@ -13,6 +13,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { toast } from "@/components/ui/toast"
 import { api, useMe, useProfile, useProjects, type Me } from "@/lib/api"
 import { authClient } from "@/lib/auth"
+import { ABOUT_PATH, rememberSignedIn } from "@/lib/entry"
 import { clearNoteOutbox } from "@/lib/note-outbox"
 import { persister } from "@/lib/offline"
 import { cn } from "@/lib/utils"
@@ -96,7 +97,12 @@ export function ProfileCard() {
       <ProjectList title="Your projects" projects={owned} loading={!projects.data} />
       {shared.length > 0 && <ProjectList title="Shared with you" projects={shared} />}
 
-      {me.data?.user && <SignOut />}
+      <div className="flex items-center gap-4">
+        {me.data?.user && <SignOut />}
+        <Link to={ABOUT_PATH} className="text-sm font-bold text-brand underline-offset-4 hover:underline">
+          About Norte
+        </Link>
+      </div>
     </>
   )
 }
@@ -208,7 +214,6 @@ function SignOut() {
   return (
     <Button
       variant="outline"
-      className="self-start"
       onClick={async () => {
         try {
           await authClient.signOut()
@@ -217,6 +222,7 @@ function SignOut() {
           qc.clear()
           persister.removeClient()
           clearNoteOutbox()
+          rememberSignedIn(false)
         }
         location.href = "/"
       }}

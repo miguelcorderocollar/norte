@@ -8,21 +8,32 @@ import { Button } from "@/components/ui/button"
 import { Field, FieldGroup, FieldLabel, FieldSeparator } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
+import { Link } from "react-router"
 import { afterSignIn, authClient, oauthQuery } from "@/lib/auth"
+import { ABOUT_PATH, SIGNIN_PATH } from "@/lib/entry"
 import { stashShare } from "@/lib/share"
 
 /** Longest callback URL worth sending as it is. Longer shares only come back if the device can keep them. */
 const MAX_RETURN = 1500
 
+/** Addresses that aren't a place in the app: after signing in from them you land on Home. */
+const NOT_A_PLACE = ["/", SIGNIN_PATH, ABOUT_PATH]
+
 /**
- * A share survives sign-in: its text waits on the device and a short `/share?s=…` comes back (#148).
- * Everything else lands on the home page.
+ * Where sign-in comes back to (docs/promo-page.md).
+ * "Connect Norte" returns to the app that asked. A share survives: its text waits on the device and a short
+ * `/share?s=…` comes back (#148). A deep link (`/cards/12`) returns to itself. Everything else lands on Home.
  */
 const returnTo = () => {
-  if (oauthQuery() || location.pathname !== "/share") return afterSignIn()
+  if (oauthQuery()) return afterSignIn()
   const here = location.pathname + location.search
-  if (new URLSearchParams(location.search).has("s")) return here
-  return stashShare(location.search) ?? (here.length <= MAX_RETURN ? here : "/share")
+  if (location.pathname === "/share") {
+    if (new URLSearchParams(location.search).has("s")) return here
+    return stashShare(location.search) ?? (here.length <= MAX_RETURN ? here : "/share")
+  }
+  if (NOT_A_PLACE.includes(location.pathname)) return "/"
+  const deep = here + location.hash
+  return deep.length <= MAX_RETURN ? deep : location.pathname
 }
 
 /** Shown when the API says nobody is signed in. Only allow-listed people get past it. */
@@ -39,7 +50,7 @@ export function SignInPage() {
 
   const github = async () => {
     setState("github")
-    const { error } = await authClient.signIn.social({ provider: "github", callbackURL: returnTo(), errorCallbackURL: "/" })
+    const { error } = await authClient.signIn.social({ provider: "github", callbackURL: returnTo(), errorCallbackURL: SIGNIN_PATH })
     if (error) {
       setError(error.message ?? "GitHub sign-in failed.")
       setState("idle")
@@ -50,7 +61,7 @@ export function SignInPage() {
     e.preventDefault()
     setState("sending")
     setError(null)
-    const { error } = await authClient.signIn.magicLink({ email: email.trim(), callbackURL: returnTo(), errorCallbackURL: "/" })
+    const { error } = await authClient.signIn.magicLink({ email: email.trim(), callbackURL: returnTo(), errorCallbackURL: SIGNIN_PATH })
     if (error) {
       setError(error.message ?? "Couldn't send the link.")
       setState("idle")
@@ -102,6 +113,15 @@ export function SignInPage() {
               </FieldGroup>
             </form>
           </div>
+        )}
+
+        {!connecting && (
+          <p className="text-center text-sm text-muted-foreground">
+            Access is by invite.{" "}
+            <Link to={ABOUT_PATH} className="font-bold text-brand underline-offset-4 hover:underline">
+              About Norte
+            </Link>
+          </p>
         )}
       </div>
     </main>

@@ -34,6 +34,21 @@ Approved on Norte card #25. The admin (the `ADMINS` secret, or else the oldest u
 
 **Profile and the Admin area (#192, Miguel's note 82).** Settings starts with your profile for everyone: name (editable), email, picture, sign-in methods, role, member since, your projects and the ones shared with you, and Sign out (it replaced Account). The admin's sections sit last under an "Admin" heading: People (everyone with last active and visible projects, invites with Resend and Cancel, Remove on tap) and Usage (today's call minutes and model uses per person against their limits). The admin's own model uses are now counted too, with no limit, so Usage shows everyone.
 
+## Promo page and where sign-in sends you (2026-12-14, #201)
+
+From Miguel's note 84. Copy, the full table and how to remake the pictures: [promo-page.md](promo-page.md).
+
+- **`/` signed out is the promo page.** Signed in it is Home, as before. The address stays `/`.
+- **`/about` is the promo page for everyone.** Its button says **Sign in** when signed out and **Open app** when signed in. Signed-in people reach it from Settings → Profile → About Norte.
+- **`/signin` is sign-in.** Signed in, it goes to Home.
+- **A signed-out deep link shows sign-in on that address**, never the promo page, and signing in comes back to it (`/cards/12` returns to `/cards/12`). Before, everything but a share landed on Home.
+- **Unchanged:** "Connect Norte" (OAuth) still signs in on `/` with the app's signed request and carries on to the Connect screen. Invite emails (`/?email=`) and failed sign-ins (`?error=`) still open sign-in. Shares still survive sign-in.
+- **The installed app skips the promo page.** Signed out, it opens sign-in.
+- **Access is by invite, said plainly.** No sign-up and no waiting-list form.
+- **The page loads without the app.** The first file is small and loads the promo page or the app, not both; a device that has signed in before goes straight to the app. Pictures are real screens of the demo data.
+
+Why `/about` and not `/welcome`: it reads right for someone already inside, and it can't be mistaken for onboarding. Easy to change: the path is one constant (`app/src/lib/entry.ts`).
+
 ## Voice calls with the screen locked (2026-12-14, #194)
 
 Miguel's test (note 80): a call stops hearing him once the Android screen is locked. This is Chrome, not Norte, and a PWA can't fix it.
