@@ -5,7 +5,9 @@ import { kindLabel, KINDS, softCount, type HomeSummary } from "@shared/model"
 import { Compass, Icon } from "@/components/icons"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
+import { Kbd } from "@/components/ui/kbd"
 import { Skeleton } from "@/components/ui/skeleton"
+import { press, useKeys } from "@/components/desktop/keys"
 import { CardRow } from "@/components/card-row"
 import { FlipList } from "@/components/flip-list"
 import { ProjectMark } from "@/components/project-icon"
@@ -15,14 +17,15 @@ import { ago } from "@/lib/time"
 import { cn } from "@/lib/utils"
 
 /** A way in: one line and a hint. Rows sit together in one bordered list (docs/brand.md: lists are a title and one line). */
-function Door({ to, title, hint }: { to: string; title: string; hint?: string }) {
+function Door({ to, title, hint, keys }: { to: string; title: string; hint?: string; keys?: string }) {
   return (
-    <Link to={to} className="group flex min-h-14 items-center gap-3 px-4 py-3 transition-colors hover:bg-muted/60 active:bg-muted">
+    <Link to={to} data-kbd={keys ? `door-${keys.toLowerCase()}` : undefined} className="group flex min-h-14 items-center gap-3 px-4 py-3 transition-colors hover:bg-muted/60 active:bg-muted">
       <span className="flex min-w-0 flex-col">
         <span className="truncate font-bold">{title}</span>
         {hint && <span className="truncate text-sm text-muted-foreground">{hint}</span>}
       </span>
-      <Icon icon={ArrowRight01Icon} size={18} className="ml-auto shrink-0 text-muted-foreground" />
+      {keys && <Kbd className="ml-auto hidden lg:inline-flex">{keys}</Kbd>}
+      <Icon icon={ArrowRight01Icon} size={18} className={cn("shrink-0 text-muted-foreground", !keys && "ml-auto", keys && "max-lg:ml-auto")} />
     </Link>
   )
 }
@@ -92,6 +95,8 @@ export function HomePage() {
   const { data, isLoading } = useHome()
   const me = useMe()
   const [byKind, setByKind] = useState(false)
+  // Home's main ways in, from the keyboard. They follow the same links a click would.
+  useKeys({ u: () => press("unblock"), q: () => press("door-q"), r: () => press("door-r") })
 
   if (isLoading || !data) {
     return (
@@ -114,8 +119,9 @@ export function HomePage() {
             <span className="size-2 rounded-full bg-destructive" />
             {data.blocking} blocking
           </span>
-          <Button nativeButton={false} render={<Link to={data.blocking > data.blockingTasks ? "/focus?blocking=1" : "/cards?tab=tasks"} />}>
+          <Button nativeButton={false} data-kbd="unblock" render={<Link to={data.blocking > data.blockingTasks ? "/focus?blocking=1" : "/cards?tab=tasks"} />}>
             Unblock
+            <Kbd className="hidden bg-primary-foreground/15 text-primary-foreground lg:inline-flex">U</Kbd>
           </Button>
         </section>
       )}
@@ -149,8 +155,8 @@ export function HomePage() {
 
           <section>
             <Doors>
-              {data.quick > 0 && <Door to="/focus?effort=tap" title="Something quick" hint={softCount(data.quick)} />}
-              <Door to="/focus?order=random" title="Surprise me" />
+              {data.quick > 0 && <Door to="/focus?effort=tap" title="Something quick" hint={softCount(data.quick)} keys="Q" />}
+              <Door to="/focus?order=random" title="Surprise me" keys="R" />
               {me.data?.voiceCalls && <Door to="/call" title="Talk it through" hint="A hands-free call" />}
             </Doors>
           </section>

@@ -11,7 +11,7 @@ export type Command = {
   /** Extra words to match on. */
   words?: string
   icon: HugeiconsIconProps["icon"]
-  /** The single key that does the same, shown at the end of the row. */
+  /** The key, or sequence ("G H"), that does the same, shown at the end of the row. */
   keys?: string
   /** Shown before you type anything. */
   pinned?: boolean
@@ -35,16 +35,16 @@ export function useCommands(enabled: boolean): Command[] {
   const { setTheme } = useTheme()
   return useMemo(() => {
     if (!enabled) return []
-    const go = (id: string, label: string, to: string, icon: Command["icon"], words?: string): Command => ({ id, label, icon, words, pinned: true, run: () => navigate(to) })
+    const go = (id: string, label: string, to: string, icon: Command["icon"], keys: string | undefined, words?: string): Command => ({ id, label, icon, keys, words, pinned: true, run: () => navigate(to) })
     return [
-      go("home", "Home", "/", Home01Icon),
-      go("focus", "Focus", "/focus", Target02Icon, "answer queue next"),
-      go("cards", "Cards", "/cards", InboxIcon, "waiting browse"),
-      go("tasks", "Tasks", "/cards?tab=tasks", Task01Icon, "to-do"),
-      go("notes", "Notes", "/notes", BubbleChatIcon, "feedback threads"),
-      go("projects", "Projects", "/projects", Folder01Icon),
-      go("settings", "Settings", "/settings", Settings01Icon, "preferences"),
-      go("stats", "Stats", "/settings/stats", ChartHistogramIcon, "numbers charts"),
+      go("home", "Home", "/", Home01Icon, "G H"),
+      go("focus", "Focus", "/focus", Target02Icon, "G F", "answer queue next"),
+      go("cards", "Cards", "/cards", InboxIcon, "G C", "waiting browse"),
+      go("tasks", "Tasks", "/cards?tab=tasks", Task01Icon, "G T", "to-do"),
+      go("notes", "Notes", "/notes", BubbleChatIcon, "G N", "feedback threads"),
+      go("projects", "Projects", "/projects", Folder01Icon, "G P"),
+      go("settings", "Settings", "/settings", Settings01Icon, "G S", "preferences"),
+      go("stats", "Stats", "/settings/stats", ChartHistogramIcon, undefined, "numbers charts"),
       { id: "new-note", label: "New note", words: "write feedback", icon: PencilEdit02Icon, keys: "N", pinned: true, run: () => sendShellCommand("new-note") },
       { id: "shortcuts", label: "Keyboard shortcuts", words: "keys help", icon: KeyboardIcon, keys: "?", run: () => sendShellCommand("shortcuts") },
       { id: "theme-light", label: "Light theme", words: "appearance mode", icon: Sun03Icon, run: () => setTheme("light") },

@@ -11,6 +11,7 @@ import { useDebounced } from "@/lib/use-debounced"
 import { useIsDesktop } from "@/lib/use-desktop"
 import { matchesAll } from "@shared/match"
 import { useCommands, type Command } from "./desktop/commands"
+import { Keys } from "./desktop/keys"
 import { ago } from "@/lib/time"
 import { cn } from "@/lib/utils"
 
@@ -224,7 +225,7 @@ function SearchDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (op
                 <button key={c.id} type="button" data-index={i} onMouseMove={() => setActive(i)} onClick={() => run(c)} className={cn("flex items-center gap-3 rounded-xl px-3 py-2 text-left text-sm", i === at && "bg-muted")}>
                   <Icon icon={c.icon} size={18} className="shrink-0 text-muted-foreground" />
                   <span className="min-w-0 flex-1 truncate font-medium">{c.label}</span>
-                  {c.keys && <Kbd>{c.keys}</Kbd>}
+                  {c.keys && <Keys keys={c.keys} />}
                 </button>
               ))}
             </section>

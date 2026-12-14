@@ -77,7 +77,7 @@ export function CardPage() {
   const leaveRef = useRef<HTMLDivElement>(null)
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-2">
       <Button variant="ghost" size="sm" className="-ml-2 self-start" onClick={() => (history.length > 1 ? navigate(-1) : navigate("/cards"))}>
         <Icon icon={ArrowLeft01Icon} data-icon="inline-start" />
         Back
@@ -96,7 +96,7 @@ export function CardPage() {
           </EmptyHeader>
         </Empty>
       ) : (
-        <>
+        <div className="flex flex-col gap-6">
           <div ref={leaveRef}>
             <Arrive key={id}>
               <CardView
@@ -110,7 +110,7 @@ export function CardPage() {
           </div>
           <Separator />
           {!isPlaceholderData && <CardHistory card={data.card} events={data.events} />}
-        </>
+        </div>
       )}
     </div>
   )

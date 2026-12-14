@@ -44,7 +44,7 @@ export function DesktopSettings() {
       }
       detail={
         <section data-pane="detail" aria-label={section.label} className="min-w-0 flex-1 overflow-y-auto overscroll-contain">
-          <div className={cn("mx-auto flex w-full flex-col gap-5 px-8 py-8", stats ? "max-w-5xl" : "max-w-2xl")}>
+          <div className={cn("mx-auto flex w-full flex-col gap-4 px-8 py-6", stats ? "max-w-5xl" : "max-w-2xl")}>
             <h2 className="text-2xl leading-tight font-extrabold tracking-tight">{section.label}</h2>
             <SettingsPage section={current} />
           </div>

@@ -207,7 +207,7 @@ How it's built (#86):
 - **Curves.** `ease-out` (`cubic-bezier(0.23, 1, 0.32, 1)`) for things entering or leaving, `ease-drawer` for sheets. Never `ease-in`. Tokens live in `app/src/index.css`; `app/src/lib/motion.ts` mirrors them for `element.animate()`.
 - **Budgets.** Actions 150 to 200 ms, exits shorter than entrances. Sheets 250 ms in, 200 ms out. Toasts 400 ms.
 - **Lists.** Wrap a list in `FlipList` (`app/src/components/flip-list.tsx`): new rows fade in, rows that leave fade out of the flow, and the rest slide into place. The screen still changes at once.
-- **Keys don't animate.** J, K, X, the number keys, N, ? and Enter change the screen instantly; the same change by tap animates.
+- **Keys don't animate.** Every shortcut (J, K, X, the number keys, N, ?, Enter, the go-to keys like G then C, and the rest of the `?` list) changes the screen instantly; the same change by tap animates.
 - **Reduced motion.** Settings → Motion (system, reduced, full) sets `<html data-motion>`. Reduced fades instead of sliding or scaling. `motion-safe:` follows it.
 
 ## Layout rules for the app
@@ -220,6 +220,8 @@ These came from Miguel's feedback on rounds 2 and 3 and are part of the brand.
 - **Lists:** a title and one line under it. No icon tile per row.
 - **Switch:** a 40 × 24 px track with a 20 px thumb. Off track is `input`, on track is `primary`.
 - **Icons** only where they speed up reading: the bottom bar, the mic, project tiles.
+- **Page tops are tight.** `PageHeader` adds no space under itself: the back link sits right on the title, and the page's own gap (16px) is the only space before the content. Small facts that belong to the title (counts, a repository link) go inside the header.
+- **Keys (desktop).** Every main action has a key, and `?` lists them by screen (`app/src/components/desktop/keys.tsx`). Keys show quietly next to the action (a `Kbd` in a tooltip, a menu row or at the end of a button), only from 1024px. A new action gets a key, a line in the `?` list and a hint. Keys never fire while typing.
 - **No filler words.** No greetings, no page subtitles, no text that explains what is already on screen. Keep a line only if it changes what Miguel does next (what a setting does, where his audio goes, what happens if he doesn't answer).
 
 ## Principles

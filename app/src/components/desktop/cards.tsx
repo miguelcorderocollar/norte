@@ -3,7 +3,6 @@ import { Link, useLocation, useNavigate, useParams, useSearchParams } from "reac
 import { ArrowDown01Icon, ArrowUp01Icon, Cancel01Icon, Clock01Icon, FilterHorizontalIcon } from "@hugeicons/core-free-icons"
 import { EFFORTS, KINDS, PRIORITIES, type Card } from "@shared/model"
 import { Button } from "@/components/ui/button"
-import { Kbd } from "@/components/ui/kbd"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -21,7 +20,8 @@ import { Icon } from "../icons"
 import { PriorityMark } from "../priority"
 import { ProjectMark } from "../project-icon"
 import { snoozeDefault } from "../snooze-menu"
-import { cardKeys, useKeys } from "./keys"
+import { stepTab } from "@/lib/keymap"
+import { cardKeys, Keys, press, useKeys } from "./keys"
 import { EmptyDetail, GroupLabel, ListPane, PaneTitle, rowClass, TwoPane, usePaneEnter, useRowInView } from "./panes"
 import { FlipList } from "../flip-list"
 
@@ -101,6 +101,11 @@ export function DesktopCards() {
     if (card.id === selectedId) moveOn(card.id)
   }
 
+  const tabStep = (by: 1 | -1) => {
+    const to = stepTab(Object.keys(STATUS_TABS) as Tab[], tab, by)
+    if (to !== tab) set("tab", to === "waiting" ? null : to)
+  }
+
   useKeys({
     j: () => move(1),
     ArrowDown: () => move(1),
@@ -108,6 +113,9 @@ export function DesktopCards() {
     ArrowUp: () => move(-1),
     x: () => move(1),
     s: () => snooze(selected),
+    f: () => press("filter"),
+    "[": () => tabStep(-1),
+    "]": () => tabStep(1),
     ...cardKeys,
   })
 
@@ -123,12 +131,22 @@ export function DesktopCards() {
               <PaneTitle
                 action={
                   <Popover>
-                    <PopoverTrigger
-                      render={<Button variant="ghost" size={active ? "sm" : "icon-sm"} className={cn("text-muted-foreground", active && "text-brand")} aria-label={active ? `Filters: ${active} on` : "Filters"} title="Filter and group" />}
-                    >
-                      <Icon icon={FilterHorizontalIcon} size={18} />
-                      {active > 0 && active}
-                    </PopoverTrigger>
+                    <Tooltip>
+                      <TooltipTrigger
+                        render={
+                          <PopoverTrigger
+                            render={<Button variant="ghost" size={active ? "sm" : "icon-sm"} data-kbd="filter" className={cn("text-muted-foreground", active && "text-brand")} aria-label={active ? `Filters: ${active} on` : "Filters"} />}
+                          />
+                        }
+                      >
+                        <Icon icon={FilterHorizontalIcon} size={18} />
+                        {active > 0 && active}
+                      </TooltipTrigger>
+                      <TooltipContent>
+                        Filter and group
+                        <Keys keys="F" />
+                      </TooltipContent>
+                    </Tooltip>
                     <PopoverContent align="end" className="w-80 gap-3">
                       <FilterRow label="Group by">
                         <ToggleGroup variant="outline" size="sm" value={[group]} onValueChange={(v) => v[0] && set("group", v[0] === "project" ? null : String(v[0]))}>
@@ -278,7 +296,10 @@ function Row({ card, selected, to, hideProject, hidePriority, onSnooze }: { card
           >
             <Icon icon={Clock01Icon} size={16} />
           </TooltipTrigger>
-          <TooltipContent side="left">Snooze for a day</TooltipContent>
+          <TooltipContent side="left">
+            Snooze for a day
+            <Keys keys="S" />
+          </TooltipContent>
         </Tooltip>
       )}
     </div>
@@ -291,7 +312,7 @@ function ToolButton({ label, keys, onClick, children }: { label: string; keys: s
       <TooltipTrigger render={<Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label={label} onClick={onClick} />}>{children}</TooltipTrigger>
       <TooltipContent>
         {label}
-        <Kbd>{keys}</Kbd>
+        <Keys keys={keys} />
       </TooltipContent>
     </Tooltip>
   )
@@ -338,7 +359,7 @@ function Detail({ id, fromList, onDone, onMove, onSnooze }: { id: number; fromLi
         </div>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-        <div className="mx-auto grid w-full max-w-2xl gap-8 px-8 py-8 @[52rem]:max-w-5xl @[52rem]:grid-cols-[minmax(0,1fr)_15rem] @[52rem]:gap-10">
+        <div className="mx-auto grid w-full max-w-2xl gap-8 px-8 py-6 @[52rem]:max-w-5xl @[52rem]:grid-cols-[minmax(0,1fr)_15rem] @[52rem]:gap-10">
           <CardView card={card} onDone={onDone} hideContext />
           <aside className="flex flex-col gap-6 border-t pt-6 @[52rem]:border-t-0 @[52rem]:border-l @[52rem]:pt-0 @[52rem]:pl-8 @[52rem]:text-[13px] @[52rem]:**:text-[13px]">
             <CardContext card={card} className="border-t-0 pt-0" />

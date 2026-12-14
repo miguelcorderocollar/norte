@@ -2,7 +2,7 @@ import { useState } from "react"
 import type { HugeiconsIconProps } from "@hugeicons/react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link, Navigate, useParams, useSearchParams } from "react-router"
-import { Add01Icon, Analytics01Icon, ArrowLeft01Icon, ArrowRight01Icon, ChartHistogramIcon, Copy01Icon, Delete02Icon, InboxIcon, Key01Icon, Mic01Icon, Notification03Icon, PaintBrush01Icon, PlugSocketIcon, Robot01Icon, UserCircleIcon } from "@hugeicons/core-free-icons"
+import { Add01Icon, Analytics01Icon, ArrowRight01Icon, ChartHistogramIcon, Copy01Icon, Delete02Icon, InboxIcon, Key01Icon, Mic01Icon, Notification03Icon, PaintBrush01Icon, PlugSocketIcon, Robot01Icon, UserCircleIcon } from "@hugeicons/core-free-icons"
 import { formatPerHour, MCP_SCOPES, shortAppName, TRANSCRIPTION_MODELS, type Connection, type Settings, type TimeWindow } from "@shared/model"
 import { PageHeader } from "@/components/app-shell"
 import { Icon } from "@/components/icons"
@@ -105,14 +105,8 @@ export function PhoneSettings() {
   const section = settingsSection(id)
   if (!section) return <Navigate to="/settings" replace />
   return (
-    <div className="flex flex-col gap-5">
-      <div className="flex flex-col gap-1">
-        <Button variant="ghost" size="sm" nativeButton={false} render={<Link to="/settings" />} className="-ml-2 self-start">
-          <Icon icon={ArrowLeft01Icon} data-icon="inline-start" />
-          Settings
-        </Button>
-        <PageHeader title={section.label} className="mb-0" />
-      </div>
+    <div className="flex flex-col gap-4">
+      <PageHeader back={{ to: "/settings", label: "Settings" }} title={section.label} />
       <SettingsPage section={section.id} />
     </div>
   )
@@ -126,8 +120,8 @@ function SettingsList() {
     appearance: theme[0].toUpperCase() + theme.slice(1),
   }
   return (
-    <div className="flex flex-col gap-5">
-      <PageHeader title="Settings" className="mb-0" />
+    <div className="flex flex-col gap-4">
+      <PageHeader title="Settings" />
       {GROUPS.map((ids) => (
         <div key={ids[0]} className="flex flex-col divide-y overflow-hidden rounded-xl border bg-card">
           {ids.map((id) => {
