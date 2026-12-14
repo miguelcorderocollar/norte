@@ -157,18 +157,10 @@ export async function runScheduler(env: Env, t = now()) {
   const defaulted = await expireDefaults(env)
   const s = await getSettings(env)
   if (s.notifyMode === "off") return { defaulted, sent: null }
-  const { date, hhmm, weekday } = localParts(t, s.timezone)
-  // Tasks don't count toward urgency; the digest mentions them in one line.
-  const waiting = await listCards(env, { status: ["waiting"], limit: 500, excludeMuted: true, excludeType: ["task"] })
-  const tasks = await listCards(env, { status: ["waiting"], limit: 500, excludeMuted: true, type: ["task"] })
-  // Only cards that no notification has mentioned yet trigger a new one.
-  const unnotified = await env.DB.prepare(`SELECT id FROM cards WHERE person = ? AND status = 'waiting' AND notified_at IS NULL AND project_id NOT IN (SELECT id FROM projects WHERE muted = 1)`)
-    .bind(PERSON)
-    .all()
-  const freshIds = new Set(unnotified.results.map((r) => r.id as number))
-  const pending = waiting.filter((c) => freshIds.has(c.id))
   if (!allowedNow(s, t)) return { defaulted, sent: null }
+  const { date, hhmm, weekday } = localParts(t, s.timezone)
 
+  // Most ticks have nothing due: decide that before reading any cards (#83).
   let slot: string | null = null
   if (s.notifyMode === "digest") {
     const due = s.digestTimes.find((d) => toMinutes(hhmm) >= toMinutes(d) && toMinutes(hhmm) - toMinutes(d) < 60)
@@ -184,9 +176,21 @@ export async function runScheduler(env: Env, t = now()) {
       slot = slot ?? `${date} window ${w.start}`
     }
   }
+  if (!slot || (await slotUsed(env, slot))) return { defaulted, sent: null }
+
+  // Tasks don't count toward urgency; the digest mentions them in one line.
+  const waiting = await listCards(env, { status: ["waiting"], limit: 500, excludeMuted: true, excludeType: ["task"] })
+  const tasks = await listCards(env, { status: ["waiting"], limit: 500, excludeMuted: true, type: ["task"] })
+  // Only cards that no notification has mentioned yet trigger a new one.
+  const unnotified = await env.DB.prepare(`SELECT id FROM cards WHERE person = ? AND status = 'waiting' AND notified_at IS NULL AND project_id NOT IN (SELECT id FROM projects WHERE muted = 1)`)
+    .bind(PERSON)
+    .all()
+  const freshIds = new Set(unnotified.results.map((r) => r.id as number))
+  const pending = waiting.filter((c) => freshIds.has(c.id))
+
   // Tasks the digest hasn't mentioned yet count as news too, so a lone task still gets one push.
   const pendingTasks = tasks.filter((c) => freshIds.has(c.id))
-  if (!slot || (pending.length === 0 && pendingTasks.length === 0) || (await slotUsed(env, slot))) return { defaulted, sent: null }
+  if (pending.length === 0 && pendingTasks.length === 0) return { defaulted, sent: null }
   const result = await recordAndPush(env, {
     kind: "digest",
     slot,
