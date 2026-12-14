@@ -36,6 +36,9 @@ export const MAX_RETURN = 1500
  */
 export function returnAfterSignIn(at: { pathname: string; search: string; hash: string }): string {
   if (at.pathname === "/" || at.pathname === SIGNIN_PATH || at.pathname === ABOUT_PATH) return "/"
+  // Only a plain path back into the app. `//host/x` or a backslash would read as another site (Better Auth refuses
+  // them too, but then sign-in fails instead of landing on Home).
+  if (!at.pathname.startsWith("/") || at.pathname.startsWith("//") || at.pathname.includes("\\")) return "/"
   const deep = at.pathname + at.search + at.hash
   return deep.length <= MAX_RETURN ? deep : at.pathname
 }

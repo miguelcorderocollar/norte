@@ -30,6 +30,11 @@ describe("entryFor", () => {
 
 describe("returnAfterSignIn", () => {
   const back = (pathname: string, search = "", hash = "") => returnAfterSignIn({ pathname, search, hash })
+  it("never returns to a path that reads as another site", () => {
+    expect(back("//evil.example/x")).toBe("/")
+    expect(back("/\\evil.example/x")).toBe("/")
+    expect(back("evil")).toBe("/")
+  })
   it("returns a deep link to itself, with its query and hash", () => {
     expect(back("/cards/12")).toBe("/cards/12")
     expect(back("/notes/3", "?tag=bug", "#item-7")).toBe("/notes/3?tag=bug#item-7")
