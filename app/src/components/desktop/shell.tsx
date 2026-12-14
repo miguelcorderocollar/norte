@@ -139,7 +139,18 @@ export function DesktopShell() {
                 <Link to={on ? "/cards" : `/cards?project=${p.id}`} aria-current={on ? "true" : undefined} className={cn(ROW, on && ROW_ON)}>
                   <ProjectMark name={p.name} icon={p.icon} accent={p.accent} imageUrl={p.iconUrl} className="size-5 rounded-md text-[10px]" />
                   <span className="truncate max-xl:hidden">{p.name}</span>
-                  {p.waiting > 0 && <span aria-label="Cards waiting" className="ml-auto size-1.5 shrink-0 rounded-full bg-muted-foreground/60 max-xl:hidden" />}
+                  {p.waiting > 0 && (
+                    <span
+                      aria-label={`${p.waiting} waiting`}
+                      className={cn(
+                        "ml-auto flex h-4.5 min-w-4.5 shrink-0 items-center justify-center rounded-full px-1.5 text-[11px] leading-none font-medium tabular-nums",
+                        "max-xl:absolute max-xl:top-0.5 max-xl:right-0.5 max-xl:ml-0 max-xl:h-3.5 max-xl:min-w-3.5 max-xl:px-1 max-xl:text-[9px]",
+                        on ? "bg-background/70 text-foreground" : "bg-muted text-muted-foreground group-hover/row:bg-background",
+                      )}
+                    >
+                      {p.waiting > 99 ? "99+" : p.waiting}
+                    </span>
+                  )}
                 </Link>
               </Tip>
             )
