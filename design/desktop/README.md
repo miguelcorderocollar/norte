@@ -30,11 +30,13 @@ Keys never fire while you type, with a modifier held, or inside a dialog. `Esc` 
 | `J` / `K` (or the arrows) | Next and previous in the list. The detail follows. |
 | `Enter` | Send the picked choice. In Notes: go to the composer. On a focused button, link or tab it does that control's own action. |
 | `1` to `4` | Pick a choice. The number shows on each choice. |
+| `1` / `2` on a task | Done, at once. Can't do opens a small note box under the buttons: Enter sends (the note is optional), Esc cancels. In the list, a task row's hover buttons do the same without opening it. |
 | `E` | Write an answer (cursor in the reply box). |
 | `S` | Snooze for a day. |
 | `X` | Skip to the next card. |
 | `/` | Search and commands. |
 | `N` | New note. In a thread it goes to the composer; elsewhere it opens a quick note that Norte files. |
+| `V` | Voice note: start recording. `V` again sends it. The mic button floats bottom right; while it records it is a small pill there, with no scrim, so the page stays usable. It sits above a thread's composer and under toasts. |
 | `⌘K` | Search and commands. Works while you type. |
 | `?` | The list of shortcuts. |
 

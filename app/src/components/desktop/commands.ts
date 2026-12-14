@@ -1,6 +1,6 @@
 import { useMemo } from "react"
 import { useNavigate } from "react-router"
-import { BubbleChatIcon, ChartHistogramIcon, Folder01Icon, Home01Icon, InboxIcon, KeyboardIcon, Moon02Icon, PencilEdit02Icon, Settings01Icon, Sun03Icon, Target02Icon, Task01Icon } from "@hugeicons/core-free-icons"
+import { BubbleChatIcon, ChartHistogramIcon, Folder01Icon, Home01Icon, InboxIcon, KeyboardIcon, Mic01Icon, Moon02Icon, PencilEdit02Icon, Settings01Icon, Sun03Icon, Target02Icon, Task01Icon } from "@hugeicons/core-free-icons"
 import type { HugeiconsIconProps } from "@hugeicons/react"
 import { useProjects } from "@/lib/api"
 import { useTheme } from "../theme-provider"
@@ -19,7 +19,7 @@ export type Command = {
 }
 
 /** Things the shell does that the palette can ask for: the palette only says what, the shell does it. */
-export type ShellCommand = "new-note" | "shortcuts"
+export type ShellCommand = "new-note" | "voice-note" | "shortcuts"
 const EVENT = "norte:command"
 export const sendShellCommand = (c: ShellCommand) => window.dispatchEvent(new CustomEvent<ShellCommand>(EVENT, { detail: c }))
 export function onShellCommand(fn: (c: ShellCommand) => void) {
@@ -46,6 +46,7 @@ export function useCommands(enabled: boolean): Command[] {
       go("settings", "Settings", "/settings", Settings01Icon, "G S", "preferences"),
       go("stats", "Stats", "/settings/stats", ChartHistogramIcon, undefined, "numbers charts"),
       { id: "new-note", label: "New note", words: "write feedback", icon: PencilEdit02Icon, keys: "N", pinned: true, run: () => sendShellCommand("new-note") },
+      { id: "voice-note", label: "Voice note", words: "record microphone talk feedback", icon: Mic01Icon, keys: "V", pinned: true, run: () => sendShellCommand("voice-note") },
       { id: "shortcuts", label: "Keyboard shortcuts", words: "keys help", icon: KeyboardIcon, keys: "?", run: () => sendShellCommand("shortcuts") },
       { id: "theme-light", label: "Light theme", words: "appearance mode", icon: Sun03Icon, run: () => setTheme("light") },
       { id: "theme-dark", label: "Dark theme", words: "appearance mode", icon: Moon02Icon, run: () => setTheme("dark") },

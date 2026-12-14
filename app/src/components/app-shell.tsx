@@ -28,16 +28,28 @@ const NAV = [
   { to: "/settings", label: "Settings", icon: Settings01Icon },
 ]
 
+/**
+ * The frame around every page: the phone layout below 1024px, the desktop one from there (design/desktop/README.md).
+ * The quick note sits above that switch, so a recording carries on when the window is resized across it.
+ * It comes first so the tab bar and the chips still paint over it, as they did when it lived inside the phone frame.
+ */
 export function AppShell() {
   const { pathname } = useLocation()
+  const focus = pathname.startsWith("/focus") || pathname.startsWith("/call")
+  usePageViews()
+  const desktop = useIsDesktop()
+  return (
+    <>
+      <QuickFeedback aboveTabBar={!focus} desktop={desktop} />
+      {desktop ? <DesktopShell /> : <PhoneShell focus={focus} />}
+    </>
+  )
+}
+
+function PhoneShell({ focus }: { focus: boolean }) {
   const home = useHome()
   const feedbackDot = (home.data?.feedbackUnseenByMe ?? 0) > 0
-  const focus = pathname.startsWith("/focus") || pathname.startsWith("/call")
   const search = useSearchDialog()
-  usePageViews()
-  // From 1024px the desktop frame takes over (design/desktop/README.md). Below it, nothing changes.
-  const desktop = useIsDesktop()
-  if (desktop) return <DesktopShell />
 
   return (
     <div className="flex min-h-svh bg-background">
@@ -95,7 +107,6 @@ export function AppShell() {
       </div>
 
       <ScrollMemory />
-      <QuickFeedback aboveTabBar={!focus} />
       <Feel />
       <MoveFeedback />
       <OfflineChip />
