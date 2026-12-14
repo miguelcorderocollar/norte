@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest"
 import { getCard } from "./cards"
 import type { Env } from "./env"
 import { seed } from "./seed"
+import { getSettings, parseSettings } from "./settings"
 import { fakeD1 } from "./test/fake-d1"
 
 // The dev seed is what agents screenshot: every state should be there, and a reset should give the same ids.
@@ -18,6 +19,10 @@ describe("dev seed", () => {
     expect(await seed(env)).toMatchObject({ skipped: true })
     const again = await seed(env, true)
     expect(again).toEqual(first)
+
+    // A new person hasn't seen the welcome tour (#200); demo data marks it seen so it doesn't cover screenshots.
+    expect(parseSettings(null).welcomeSeen).toBe(false)
+    expect((await getSettings(env)).welcomeSeen).toBe(true)
 
     const paths = (first as { paths: Record<string, string> }).paths
     const status = async (key: string) =>

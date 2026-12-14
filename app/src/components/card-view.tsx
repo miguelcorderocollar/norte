@@ -1,7 +1,7 @@
 import { Markdown } from "@/components/markdown"
 import { useEffect, useState } from "react"
 import { Link } from "react-router"
-import { ArrowRight01Icon, GitBranchIcon, MoreHorizontalIcon, Robot01Icon, Tick02Icon } from "@hugeicons/core-free-icons"
+import { ArrowRight01Icon, GitBranchIcon, MoreHorizontalIcon, Robot01Icon } from "@hugeicons/core-free-icons"
 import { STATUS_LABEL, TASK_CANT, TASK_DONE, TYPE_LABEL, effortLabel, kindLabel, type Card, type Followup } from "@shared/model"
 import { Button } from "@/components/ui/button"
 import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from "@/components/ui/drawer"
@@ -21,6 +21,7 @@ import { Icon } from "./icons"
 import { PriorityMark, PriorityPicker } from "./priority"
 import { ProjectMark } from "./project-icon"
 import { LinkChips } from "./link-chips"
+import { ChoiceButton } from "./choice-button"
 import { LinkToDialog } from "./link-picker"
 import { RelationChips } from "./relation-chips"
 import { VoiceInput } from "./voice-input"
@@ -236,30 +237,18 @@ function CardForm({ card, onDone, draft, hideContext }: Props & { draft?: Stored
             const isPick = c === card.recommended
             const selected = picked === c
             return (
-              <button
+              <ChoiceButton
                 key={c}
-                type="button"
                 data-kbd="choice"
-                aria-pressed={selected}
+                label={c}
+                pick={isPick}
+                selected={selected}
+                keyHint={i < 4 ? i + 1 : undefined}
                 onClick={() => {
                   setPicked(selected ? null : c)
                   setMode("reply")
                 }}
-                className={cn(
-                  "flex min-h-12 items-center justify-between gap-3 rounded-lg border bg-card px-4 py-3 text-left text-[15px] transition-colors duration-150 hover:bg-muted/60",
-                  selected && "border-primary bg-accent text-accent-foreground hover:bg-accent"
-                )}
-              >
-                <span className="flex min-w-0 items-center gap-3">
-                  {/* Desktop: the number key that picks it. */}
-                  {i < 4 && <Kbd className="hidden lg:inline-flex">{i + 1}</Kbd>}
-                  <span className="font-semibold">{c}</span>
-                </span>
-                <span className="flex shrink-0 items-center gap-2">
-                  {isPick && <span className="text-xs font-semibold text-brand">Agent's pick</span>}
-                  {selected && <Icon icon={Tick02Icon} size={18} />}
-                </span>
-              </button>
+              />
             )
           })}
         </div>
