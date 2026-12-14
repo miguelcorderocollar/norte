@@ -65,7 +65,7 @@ function setup() {
   const { db, DB, counter } = fakeD1()
   migrate(db)
   db.exec(`INSERT INTO projects (id, person, name, created_at, last_activity_at) VALUES ('p', 'me', 'P', 1, 1), ('q', 'me', 'Q', 1, 1)`)
-  const env = { DB, OPENROUTER_API_KEY: "k" } as unknown as Env
+  const env = { DB, VIEWER: { person: "me", userId: null }, OPENROUTER_API_KEY: "k" } as unknown as Env
   return { db, env, counter }
 }
 
@@ -264,7 +264,7 @@ describe("GET /api/changes", () => {
   const ctx = { waitUntil() {}, passThroughOnException() {} } as unknown as ExecutionContext
   async function app() {
     const { db, DB, counter } = fakeD1()
-    const env = { DB, DEV_MODE: "true", BETTER_AUTH_SECRET: "x".repeat(40), ALLOWED_GITHUB: "x", EMAIL_FROM: "x <x@example.com>" } as unknown as Env
+    const env = { DB, VIEWER: { person: "me", userId: null }, DEV_MODE: "true", BETTER_AUTH_SECRET: "x".repeat(40), ALLOWED_GITHUB: "x", EMAIL_FROM: "x <x@example.com>" } as unknown as Env
     const get = async (path: string) => {
       const res = await worker.fetch(new Request(`http://localhost${path}`), env, ctx)
       return { status: res.status, body: (await res.json()) as ChangesPage & { error?: string } }
@@ -392,7 +392,7 @@ describe("hot paths: no extra D1 round trip (#83)", () => {
   // since #154 (a card read before each answer, refuseClosed) main is 9 queries in 9.
   it("GET /api/home and answering", async () => {
     const { db, DB, counter } = fakeD1()
-    const env = { DB, DEV_MODE: "true", BETTER_AUTH_SECRET: "x".repeat(40), ALLOWED_GITHUB: "x", EMAIL_FROM: "x <x@example.com>" } as unknown as Env
+    const env = { DB, VIEWER: { person: "me", userId: null }, DEV_MODE: "true", BETTER_AUTH_SECRET: "x".repeat(40), ALLOWED_GITHUB: "x", EMAIL_FROM: "x <x@example.com>" } as unknown as Env
     const ctx = { waitUntil() {}, passThroughOnException() {} } as unknown as ExecutionContext
     migrate(db)
     await worker.fetch(new Request("http://localhost/api/home"), env, ctx) // a warm isolate

@@ -1,12 +1,17 @@
 import { HTTPException } from "hono/http-exception"
 import { DEFAULT_SETTINGS, isTranscriptionModel, type Settings } from "@shared/model"
 import { DEFAULT_VOICE_MODEL, isVoiceModel } from "@shared/voice"
-import { PERSON, type Env } from "./env"
+import { me, OWNER_PERSON, type Env } from "./env"
 import { base64url, now, parseJson, sha256Hex } from "./util"
 
 export async function getSettings(env: Env): Promise<Settings> {
-  const r = await env.DB.prepare(`SELECT data FROM settings WHERE person = ?`).bind(PERSON).first<{ data: string }>()
-  const s = { ...DEFAULT_SETTINGS, ...parseJson<Partial<Settings>>(r?.data, {}) }
+  const r = await env.DB.prepare(`SELECT data FROM settings WHERE person = ?`).bind(me(env)).first<{ data: string }>()
+  return parseSettings(r?.data)
+}
+
+/** A person's settings from their stored JSON (or none), with defaults filled in. */
+export function parseSettings(data: string | null | undefined): Settings {
+  const s = { ...DEFAULT_SETTINGS, ...parseJson<Partial<Settings>>(data, {}) }
   // An old free-text value that isn't on the list falls back to the default.
   if (!isTranscriptionModel(s.transcriptionModel)) s.transcriptionModel = DEFAULT_SETTINGS.transcriptionModel
   if (!isVoiceModel(s.voiceModel)) s.voiceModel = DEFAULT_VOICE_MODEL
@@ -22,7 +27,7 @@ export async function saveSettings(env: Env, patch: Partial<Settings>) {
   await env.DB.prepare(
     `INSERT INTO settings (person, data) VALUES (?, ?) ON CONFLICT(person) DO UPDATE SET data = excluded.data`,
   )
-    .bind(PERSON, JSON.stringify(next))
+    .bind(me(env), JSON.stringify(next))
     .run()
   return next
 }
@@ -32,7 +37,7 @@ export async function saveSettings(env: Env, patch: Partial<Settings>) {
 export type TokenInfo = { id: number; name: string; createdAt: number; lastUsedAt: number | null; revokedAt: number | null }
 
 export async function listTokens(env: Env): Promise<TokenInfo[]> {
-  const { results } = await env.DB.prepare(`SELECT * FROM tokens WHERE person = ? ORDER BY created_at DESC`).bind(PERSON).all()
+  const { results } = await env.DB.prepare(`SELECT * FROM tokens WHERE person = ? ORDER BY created_at DESC`).bind(me(env)).all()
   return results.map((r) => ({
     id: r.id as number,
     name: r.name as string,
@@ -46,21 +51,21 @@ export async function listTokens(env: Env): Promise<TokenInfo[]> {
 export async function createToken(env: Env, name: string) {
   const token = `norte_${base64url(crypto.getRandomValues(new Uint8Array(24)))}`
   await env.DB.prepare(`INSERT INTO tokens (person, name, token_hash, created_at) VALUES (?, ?, ?, ?)`)
-    .bind(PERSON, name.trim() || "agent", await sha256Hex(token), now())
+    .bind(me(env), name.trim() || "agent", await sha256Hex(token), now())
     .run()
   return token
 }
 
 export async function revokeToken(env: Env, id: number) {
-  await env.DB.prepare(`UPDATE tokens SET revoked_at = ? WHERE id = ? AND person = ?`).bind(now(), id, PERSON).run()
+  await env.DB.prepare(`UPDATE tokens SET revoked_at = ? WHERE id = ? AND person = ?`).bind(now(), id, me(env)).run()
 }
 
-/** Returns the machine name for a valid token, or null. */
-export async function verifyToken(env: Env, token: string, ctx?: { waitUntil(p: Promise<unknown>): void }): Promise<string | null> {
-  if (env.DEV_MODE === "true" && env.DEV_MCP_TOKEN && token === env.DEV_MCP_TOKEN) return "dev"
-  const r = await env.DB.prepare(`SELECT id, name, last_used_at FROM tokens WHERE token_hash = ? AND revoked_at IS NULL`)
+/** For a valid token: the machine name and the person who made it (the key acts as them, #88). Else null. */
+export async function verifyToken(env: Env, token: string, ctx?: { waitUntil(p: Promise<unknown>): void }): Promise<{ name: string; person: string } | null> {
+  if (env.DEV_MODE === "true" && env.DEV_MCP_TOKEN && token === env.DEV_MCP_TOKEN) return { name: "dev", person: OWNER_PERSON }
+  const r = await env.DB.prepare(`SELECT id, name, person, last_used_at FROM tokens WHERE token_hash = ? AND revoked_at IS NULL`)
     .bind(await sha256Hex(token))
-    .first<{ id: number; name: string; last_used_at: number | null }>()
+    .first<{ id: number; name: string; person: string; last_used_at: number | null }>()
   if (!r) return null
   // "Last used" only needs minute precision, so skip the write when it's fresh, and never make the call wait for it.
   const t = now()
@@ -69,5 +74,5 @@ export async function verifyToken(env: Env, token: string, ctx?: { waitUntil(p: 
     if (ctx) ctx.waitUntil(write.catch(() => undefined))
     else await write
   }
-  return r.name
+  return { name: r.name, person: r.person }
 }

@@ -8,7 +8,7 @@ import { fakeD1 } from "./test/fake-d1"
 function setup() {
   const { db, DB } = fakeD1()
   for (const f of readdirSync("migrations").sort()) db.exec(readFileSync(join("migrations", f), "utf8"))
-  return { db, env: { DB, OPENROUTER_API_KEY: "k" } as unknown as Env }
+  return { db, env: { DB, VIEWER: { person: "me", userId: null }, OPENROUTER_API_KEY: "k" } as unknown as Env }
 }
 const audio = new ArrayBuffer(8)
 /** Answers each call by the language it was asked for ("auto" when none). */

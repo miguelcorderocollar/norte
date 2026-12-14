@@ -1,6 +1,6 @@
 import { ACTION_KIND } from "@shared/voice"
 import { ackCard, addContext, addMyNote, answerCard, askCard, declineCard, deferCard, ensureGeneralThread, requestMoreInfo, updateProjectSettings, upsertProject, withdrawCard, type AskInput } from "./cards"
-import { PERSON, type Env } from "./env"
+import { me, type Env } from "./env"
 import { addComment, addItem, addItemLink, createThread, markSeenByAgent, setItemStatus, setItemTag, updateThread } from "./feedback"
 import { setIconFromApp } from "./project-icon"
 import { inboxThreadId } from "./routing"
@@ -457,7 +457,7 @@ export async function seedCalls(env: Env) {
   for (const p of plan) {
     const started = t - p.ago
     const row = await env.DB.prepare(`INSERT INTO voice_calls (person, started_at, ended_at, seconds, summary, cost_usd) VALUES (?, ?, ?, ?, ?, ?) RETURNING id`)
-      .bind(PERSON, started, started + p.secs * 1000, p.secs, p.summary, p.cost)
+      .bind(me(env), started, started + p.secs * 1000, p.secs, p.summary, p.cost)
       .first<{ id: number }>()
     for (const [tool, i] of p.acts) {
       const c = i >= 0 ? cards[i % cards.length] : null

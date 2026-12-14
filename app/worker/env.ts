@@ -24,8 +24,30 @@ export interface Env {
   ADMINS?: string
   RESEND_API_KEY?: string
   EMAIL_FROM: string
+  /**
+   * Who this request acts for (#88). Not a binding: the API, the MCP route and the scheduler each set it on
+   * their own copy of the env. Every query that reads or writes someone's data goes through `me(env)`.
+   */
+  VIEWER?: Viewer
 }
 
-export const PERSON = "me"
+/**
+ * The person a request acts for. `person` is the key on their rows: 'me' for whoever set Norte up (all data
+ * from before #88), the user id for everyone else. `userId` is null only in local dev without a session.
+ */
+export type Viewer = { person: string; userId: string | null }
+
+/** The legacy owner's person key: the first user, and local dev without a session. */
+export const OWNER_PERSON = "me"
+
+/** The person this request acts for. Throws when none was set, so a missed path fails instead of leaking data. */
+export function me(env: Env): string {
+  const p = env.VIEWER?.person
+  if (!p) throw new Error("No signed-in person for this request.")
+  return p
+}
+
+/** The env for one person: a copy, never the shared bindings object. */
+export const asPerson = (env: Env, viewer: Viewer): Env => ({ ...env, VIEWER: viewer })
 
 export const isDev = (env: Env) => env.DEV_MODE === "true"

@@ -13,7 +13,7 @@ function setup() {
     `INSERT INTO cards (id, project_id, type, ask, why, default_action, default_at, kind, effort, status, created_at, updated_at)
      VALUES (1, 'p', 'question', 'Ship it?', 'w', 'do it', ?, 'ideas', 'tap', 'waiting', 1, 1)`,
   ).run(Date.now() + 1000)
-  return { db, env: { DB } as unknown as Env }
+  return { db, env: { DB, VIEWER: { person: "me", userId: null } } as unknown as Env }
 }
 
 describe("replayConflict", () => {

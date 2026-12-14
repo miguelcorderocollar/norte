@@ -2,9 +2,10 @@ import { useState } from "react"
 import type { HugeiconsIconProps } from "@hugeicons/react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link, Navigate, useParams, useSearchParams } from "react-router"
-import { Add01Icon, Analytics01Icon, ArrowRight01Icon, ChartHistogramIcon, Copy01Icon, Delete02Icon, InboxIcon, Key01Icon, Mic01Icon, Notification03Icon, PaintBrush01Icon, PlugSocketIcon, Robot01Icon, UserCircleIcon } from "@hugeicons/core-free-icons"
-import { formatPerHour, MCP_SCOPES, shortAppName, TRANSCRIPTION_MODELS, type Connection, type Settings, type TimeWindow } from "@shared/model"
+import { Add01Icon, Analytics01Icon, ArrowRight01Icon, ChartHistogramIcon, Copy01Icon, Delete02Icon, InboxIcon, Key01Icon, Mic01Icon, Notification03Icon, PaintBrush01Icon, PlugSocketIcon, Robot01Icon, UserCircleIcon, UserMultiple02Icon } from "@hugeicons/core-free-icons"
+import { DEFAULT_SETTINGS, formatPerHour, MCP_SCOPES, shortAppName, TRANSCRIPTION_MODELS, type Connection, type Settings, type TimeWindow } from "@shared/model"
 import { PageHeader } from "@/components/app-shell"
+import { PeopleCard } from "@/components/people"
 import { Icon } from "@/components/icons"
 import { useTheme } from "@/components/theme-provider"
 import { VoicePicker } from "@/components/voice-picker"
@@ -46,16 +47,26 @@ export const SETTINGS_SECTIONS = [
   { id: "agents", label: "Agents and keys", icon: Robot01Icon },
   { id: "stats", label: "Stats", icon: ChartHistogramIcon },
   { id: "analytics", label: "Usage analytics", icon: Analytics01Icon },
+  { id: "people", label: "People", icon: UserMultiple02Icon },
   { id: "appearance", label: "Appearance", icon: PaintBrush01Icon },
   { id: "account", label: "Account", icon: UserCircleIcon },
 ] as const satisfies readonly { id: string; label: string; icon: HugeiconsIconProps["icon"] }[]
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number]["id"]
 
+/** Sections only the admin sees (#88). */
+const ADMIN_SECTIONS: readonly SettingsSection[] = ["people"]
+
+/** The sections this person sees: People is the admin's. */
+export function useSettingsSections() {
+  const admin = !!useMe().data?.isAdmin
+  return SETTINGS_SECTIONS.filter((s) => admin || !ADMIN_SECTIONS.includes(s.id))
+}
+
 /** How the phone list groups the sections, like the Settings app on a phone. */
 const GROUPS: SettingsSection[][] = [
   ["notifications", "voice", "cards"],
   ["agents", "stats", "analytics"],
-  ["appearance", "account"],
+  ["people", "appearance", "account"],
 ]
 
 export const settingsSection = (id: string | undefined) => SETTINGS_SECTIONS.find((s) => s.id === id)
@@ -70,6 +81,7 @@ export function SettingsPage({ section }: { section: SettingsSection }) {
   if (section === "analytics") return <UsageCard />
   if (section === "appearance") return <AppearanceCard />
   if (section === "account") return <AccountCard />
+  if (section === "people") return <PeopleCard />
   if (section === "agents")
     return (
       <>
@@ -115,6 +127,7 @@ export function PhoneSettings() {
 
 function SettingsList() {
   const { data: s } = useSettings()
+  const shown = new Set(useSettingsSections().map((r) => r.id))
   const { theme } = useTheme()
   const value: Partial<Record<SettingsSection, string>> = {
     notifications: s && MODES.find((m) => m.value === s.notifyMode)?.label,
@@ -123,7 +136,7 @@ function SettingsList() {
   return (
     <div className="flex flex-col gap-4">
       <PageHeader title="Settings" />
-      {GROUPS.map((ids) => (
+      {GROUPS.map((group) => group.filter((id) => shown.has(id))).filter((ids) => ids.length > 0).map((ids) => (
         <div key={ids[0]} className="flex flex-col divide-y overflow-hidden rounded-xl border bg-card">
           {ids.map((id) => {
             const row = settingsSection(id)!
@@ -466,7 +479,9 @@ const CAPS = [10, 20, 30, 45, 60, 90]
 function CallsCard({ s, set }: CardProps) {
   const me = useMe()
   const usage = useVoiceUsage()
-  const capItems = (CAPS.includes(s.voiceDailyMinutes) ? CAPS : [...CAPS, s.voiceDailyMinutes].sort((a, b) => a - b)).map((m) => ({ value: String(m), label: `${m} minutes` }))
+  // Calls spend the admin's key: anyone else can only pick up to the default (#88).
+  const caps = me.data?.isAdmin ? CAPS : CAPS.filter((m) => m <= DEFAULT_SETTINGS.voiceDailyMinutes)
+  const capItems = (caps.includes(s.voiceDailyMinutes) ? caps : [...caps, s.voiceDailyMinutes].sort((a, b) => a - b)).map((m) => ({ value: String(m), label: `${m} minutes` }))
   const callModelItems = VOICE_MODELS.map((m) => ({ value: m.id, label: m.label }))
   const model = voiceModelOf(s.voiceModel)
   const perMin = usage.data?.costPerMinute

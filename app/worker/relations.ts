@@ -1,6 +1,7 @@
 // Relations between Norte things (#77): card to card, card to feedback item. One table, one query per page.
 import { RELATION_KINDS, type Relation, type RelationKind, type RelationRef } from "@shared/model"
-import { PERSON, type Env } from "./env"
+import { VISIBLE_PROJECTS, VISIBLE_THREADS } from "./access"
+import { me, type Env } from "./env"
 import { eventStmt } from "./events"
 import { now } from "./util"
 
@@ -38,19 +39,26 @@ function side(r: Row, prefix: "from" | "to") {
 
 const RELATION_CHUNK = 40
 
+/** One side of a relation the person can see (#88): two bound values, the person twice. */
+const sideVisible = (side: "from" | "to") =>
+  `((r.${side}_type = 'card' AND r.${side}_id IN (SELECT id FROM cards WHERE project_id IN ${VISIBLE_PROJECTS}))
+    OR (r.${side}_type = 'feedback' AND r.${side}_id IN (SELECT id FROM feedback_items WHERE thread_id IN ${VISIBLE_THREADS})))`
+
 /** Relations for many things of one type (one query per 40 ids), as each one sees them. */
 export async function loadRelations(env: Env, type: RelationRef["type"], ids: number[]): Promise<Map<number, Relation[]>> {
   const out = new Map<number, Relation[]>()
   if (!ids.length) return out
   // D1 caps bound parameters per statement (about 100), and each id binds twice.
+  // Both sides must be visible: a card shared with someone doesn't show what it's tied to in a project they can't see.
+  const person = me(env)
   const results: Record<string, unknown>[] = []
   for (let i = 0; i < ids.length; i += RELATION_CHUNK) {
     const chunk = ids.slice(i, i + RELATION_CHUNK)
     const ph = chunk.map(() => "?").join(",")
     const res = await env.DB.prepare(
-      `${SELECT} WHERE r.person = ? AND ((r.from_type = ? AND r.from_id IN (${ph})) OR (r.to_type = ? AND r.to_id IN (${ph}))) ORDER BY r.id`,
+      `${SELECT} WHERE ${sideVisible("from")} AND ${sideVisible("to")} AND ((r.from_type = ? AND r.from_id IN (${ph})) OR (r.to_type = ? AND r.to_id IN (${ph}))) ORDER BY r.id`,
     )
-      .bind(PERSON, type, ...chunk, type, ...chunk)
+      .bind(person, person, person, person, type, ...chunk, type, ...chunk)
       .all()
     results.push(...res.results)
   }
@@ -80,9 +88,9 @@ export async function withRelations<T extends { id: number; relations: Relation[
 async function exists(env: Env, ref: RelationRef) {
   const sql =
     ref.type === "card"
-      ? `SELECT id FROM cards WHERE id = ? AND person = ?`
-      : `SELECT i.id FROM feedback_items i JOIN feedback_threads t ON t.id = i.thread_id WHERE i.id = ? AND t.person = ? AND i.deleted_at IS NULL`
-  return !!(await env.DB.prepare(sql).bind(ref.id, PERSON).first())
+      ? `SELECT id FROM cards WHERE id = ? AND project_id IN ${VISIBLE_PROJECTS}`
+      : `SELECT i.id FROM feedback_items i WHERE i.id = ? AND i.thread_id IN ${VISIBLE_THREADS} AND i.deleted_at IS NULL`
+  return !!(await env.DB.prepare(sql).bind(ref.id, me(env)).first())
 }
 
 export type RelateResult = { ok: true; created: boolean; kind: RelationKind; from: RelationRef; to: RelationRef } | { ok: false; error: string }
@@ -115,7 +123,7 @@ export async function addRelation(env: Env, a: RelationRef, b: RelationRef, kind
   const t = now()
   const stmts = [
     env.DB.prepare(`INSERT OR IGNORE INTO relations (person, kind, from_type, from_id, to_type, to_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`).bind(
-      PERSON,
+      me(env),
       kind,
       from.type,
       from.id,
@@ -139,14 +147,21 @@ export async function addRelation(env: Env, a: RelationRef, b: RelationRef, kind
   return { ok: true, created: (res.meta.changes ?? 0) > 0, kind, from, to }
 }
 
-/** Take a relation away (Miguel, from either side). Both sides get a change event so their screens refresh. */
+/**
+ * Take a relation away (from either side). Only one the person can see (both sides visible, as in
+ * loadRelations), so nobody can untie things in a project that isn't shared with them (#88).
+ * Both sides get a change event so their screens refresh.
+ */
 export async function removeRelation(env: Env, id: number): Promise<boolean> {
-  const row = await env.DB.prepare(`SELECT from_type, from_id, to_type, to_id FROM relations WHERE id = ? AND person = ?`).bind(id, PERSON).first<Row>()
+  const person = me(env)
+  const row = await env.DB.prepare(`SELECT r.from_type, r.from_id, r.to_type, r.to_id FROM relations r WHERE r.id = ? AND ${sideVisible("from")} AND ${sideVisible("to")}`)
+    .bind(id, person, person, person, person)
+    .first<Row>()
   if (!row) return false
   const t = now()
   const kind = (type: unknown) => (type === "card" ? "card.linked" : "note.linked")
   await env.DB.batch([
-    env.DB.prepare(`DELETE FROM relations WHERE id = ? AND person = ?`).bind(id, PERSON),
+    env.DB.prepare(`DELETE FROM relations WHERE id = ?`).bind(id),
     eventStmt(env, kind(row.from_type), row.from_id as number, { actor: "me", at: t, ifChanged: true }),
     eventStmt(env, kind(row.to_type), row.to_id as number, { actor: "me", at: t, ifChanged: true }),
   ])

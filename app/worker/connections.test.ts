@@ -13,7 +13,7 @@ function setup() {
     db.prepare(`INSERT INTO "oauthClient" (id, clientId, name, redirectUris, createdAt) VALUES (?, ?, ?, '["https://x/cb"]', ?)`).run(id, id, name, createdAt)
   const consent = (clientId: string, scopes: string) =>
     db.prepare(`INSERT INTO "oauthConsent" (id, clientId, userId, scopes, createdAt, updatedAt) VALUES (?, ?, 'u1', ?, '2026-12-01T10:00:00.000Z', '2026-12-01T10:00:00.000Z')`).run(`c-${clientId}`, clientId, scopes)
-  return { db, env: { DB } as unknown as Env, client, consent }
+  return { db, env: { DB, VIEWER: { person: "me", userId: null } } as unknown as Env, client, consent }
 }
 
 describe("connected apps (#85)", () => {
@@ -34,7 +34,7 @@ describe("connected apps (#85)", () => {
     const { env, db, client, consent } = setup()
     client("a", "Claude")
     consent("a", "read")
-    expect(await verifyConnection(env, "a", "u1")).toEqual({ name: "Claude", scopes: ["read"] })
+    expect(await verifyConnection(env, "a", "u1")).toEqual({ name: "Claude", scopes: ["read"], person: "u1" })
     const first = (db.prepare(`SELECT last_used_at t FROM mcp_client_use WHERE client_id = 'a'`).get() as { t: number }).t
     await verifyConnection(env, "a", "u1")
     expect((db.prepare(`SELECT last_used_at t FROM mcp_client_use WHERE client_id = 'a'`).get() as { t: number }).t).toBe(first)

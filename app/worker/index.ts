@@ -23,7 +23,10 @@ import {
   listProjects,
   updateProjectSettings,
 } from "./cards"
-import { isDev, type Env } from "./env"
+import { asPerson, isDev, OWNER_PERSON, type Env } from "./env"
+import { canSeeItem, canSeeThread, personOfUser, projectRole } from "./access"
+import { createInvite, deleteInvite, listInvites, listMembers, listPeople, parseInvite, removePerson, shareProject, unshareProject } from "./people"
+import { sendInvite } from "./email"
 import { listChanges, parseCursor, parseKinds } from "./events"
 import {
   addComment,
@@ -60,9 +63,10 @@ import { seed, seedCalls } from "./seed"
 import { createToken, getSettings, listTokens, revokeToken, saveSettings, verifyToken } from "./settings"
 import { transcribe } from "./transcribe"
 import { once } from "./once"
-import { addQuickItem, itemPlacement, moveItem, routeQuickItem } from "./routing"
+import { MoveRefusedError, addQuickItem, clearPendingRoute, itemPlacement, moveItem, routeQuickItem } from "./routing"
 import { autoTitleItem, autoTitleThread, backfillTitles } from "./titles"
 import { autoTagItem, backfillTags } from "./tags"
+import { MEMBER_AI_DAILY, takeAiCall } from "./ai-usage"
 import { isAdmin, needsAdmin } from "./admin"
 import { createVoiceSession, endVoiceCall, listVoiceCalls, recordVoiceAction, removeVoiceAction, voiceUsage } from "./voice"
 
@@ -117,11 +121,20 @@ async function requireMe(c: Context<App>, next: Next) {
   let session = await readSession(c.env, c.req.raw.headers, c.env.BETTER_AUTH_URL || origin)
   if (session === undefined) {
     const s = await (await auth()).getAuth(c.env, origin).api.getSession({ headers: c.req.raw.headers, query: { disableCookieCache: true } })
-    session = s ? { session: { id: s.session.id, userId: s.session.userId, expiresAt: s.session.expiresAt }, user: { id: s.user.id, name: s.user.name, email: s.user.email, image: s.user.image ?? null } } : null
+    session = s
+      ? {
+          session: { id: s.session.id, userId: s.session.userId, expiresAt: s.session.expiresAt },
+          user: { id: s.user.id, name: s.user.name, email: s.user.email, image: s.user.image ?? null },
+          person: await personOfUser(c.env, s.user.id),
+        }
+      : null
   }
   c.set("session", session)
-  if (session || isDev(c.env)) return next()
-  return c.json({ error: "Not signed in." }, 401)
+  // Everything after this acts for this person (#88). A copy of the env: the bindings object is shared by requests.
+  if (session) c.env = asPerson(c.env, { person: session.person, userId: session.user.id })
+  else if (isDev(c.env)) c.env = asPerson(c.env, { person: OWNER_PERSON, userId: null })
+  else return c.json({ error: "Not signed in." }, 401)
+  return next()
 }
 
 // What the sign-in screen can offer. Public: it's shown before you're signed in.
@@ -142,8 +155,9 @@ const ALL_SCOPES: McpClient["scopes"] = new Set(MCP_SCOPE_IDS)
 app.all("/mcp", async (c) => {
   const header = c.req.header("Authorization") ?? ""
   const token = header.replace(/^Bearer\s+/i, "")
-  const machine = token ? await verifyToken(c.env, token, c.executionCtx) : null
-  if (machine) return handleMcp(c.req.raw, c.env, { name: machine, scopes: ALL_SCOPES }, c.executionCtx as ExecutionContext)
+  // A key acts as the person who made it, on their projects and those shared with them (#88).
+  const key = token ? await verifyToken(c.env, token, c.executionCtx) : null
+  if (key) return handleMcp(c.req.raw, asPerson(c.env, { person: key.person, userId: null }), { name: key.name, scopes: ALL_SCOPES }, c.executionCtx as ExecutionContext)
 
   // Not one of our keys: it's an OAuth access token, or nothing. With nothing, the client gets the
   // 401 and `WWW-Authenticate` that starts its sign-in.
@@ -164,7 +178,7 @@ app.all("/mcp", async (c) => {
         })
       }
       // Token scopes narrowed to what the consent holds now: reconnecting with fewer scopes narrows old tokens too.
-      return handleMcp(req, c.env, { name: conn.name, scopes: effectiveScopes(claims.scope, conn.scopes) }, c.executionCtx as ExecutionContext)
+      return handleMcp(req, asPerson(c.env, { person: conn.person, userId }), { name: conn.name, scopes: effectiveScopes(claims.scope, conn.scopes) }, c.executionCtx as ExecutionContext)
     },
     { resource: mcpResource(c.env, origin), challengeScopes: MCP_SCOPE_IDS },
   )
@@ -177,6 +191,8 @@ const api = new Hono<App>({ router: new LinearRouter() })
 api.use("*", requireMe)
 
 const id = (c: Context<App>) => Number(c.req.param("id"))
+/** The result as JSON, or a 404 when the thing isn't there (or isn't the person's to see). */
+const found = <T,>(c: Context<App>, v: T | null) => (v ? c.json(v) : c.json({ error: "Not found" }, 404))
 const list = (v?: string) => (v ? v.split(",").filter(Boolean) : undefined)
 
 api.get("/me", async (c) => {
@@ -190,6 +206,42 @@ api.get("/me", async (c) => {
     voiceCalls: !!c.env.OPENAI_API_KEY,
     isAdmin: await isAdmin(c.env, session),
   })
+})
+
+// ---------- people (#88): the admin's list, invites and removing someone ----------
+
+/**
+ * Model work after the response (titles, tags, routing), if the person still has today's allowance (#88).
+ * The check runs in the background too, so the request doesn't wait for it. `over` runs when the allowance is used up.
+ */
+function background(c: Context<App>, work: () => Promise<unknown>, over?: () => Promise<unknown>) {
+  c.executionCtx.waitUntil(
+    isAdmin(c.env, c.get("session"))
+      .then((admin) => takeAiCall(c.env, admin))
+      .then((ok) => (ok ? work() : over?.()))
+      .catch((e) => console.warn("background model work failed:", e instanceof Error ? e.message : e)),
+  )
+}
+
+const adminOnly = async (c: Context<App>, next: Next) => ((await isAdmin(c.env, c.get("session"))) ? next() : c.json({ error: "Only the admin can do that." }, 403))
+api.use("/admin/*", adminOnly)
+api.get("/admin/people", async (c) => c.json({ people: await listPeople(c.env), invites: await listInvites(c.env) }))
+api.post("/admin/invites", async (c) => {
+  const parsed = parseInvite(await c.req.json().catch(() => null))
+  if (!parsed.ok) return c.json({ error: parsed.error }, 400)
+  const invite = await createInvite(c.env, parsed)
+  // An email invite also sends a note with a link to the sign-in screen; a GitHub one is shared by hand.
+  let emailed = false
+  if (parsed.email && invite.created) {
+    const by = c.get("session")?.user.name || "Someone"
+    emailed = await sendInvite(c.env, parsed.email, c.env.BETTER_AUTH_URL || new URL(c.req.url).origin, by).catch(() => false)
+  }
+  return c.json({ id: invite.id, created: invite.created, emailed })
+})
+api.delete("/admin/invites/:id", async (c) => ((await deleteInvite(c.env, id(c))) ? c.json({ ok: true }) : c.json({ error: "Not found" }, 404)))
+api.delete("/admin/people/:uid", async (c) => {
+  const r = await removePerson(c.env, c.req.param("uid"))
+  return r.ok ? c.json(r) : c.json({ error: r.error }, r.status)
 })
 
 api.get("/home", async (c) => c.json(await homeSummary(c.env)))
@@ -238,13 +290,13 @@ api.post("/cards/:id/answer", async (c) => {
   // A call acts without a read-back, so it never overwrites a decision that was already made.
   const refused = await refuseClosed(c.env, id(c), { replay: body.replay, call: body.via === "call", infoOk: true })
   if (refused) return c.json({ error: refused }, 409)
-  return c.json(await answerCard(c.env, id(c), { choice: body.choice, text: body.text?.trim() || undefined, via: body.via ?? "text" }))
+  return found(c, await answerCard(c.env, id(c), { choice: body.choice, text: body.text?.trim() || undefined, via: body.via ?? "text" }))
 })
 api.post("/cards/:id/decline", async (c) => {
   const { reason, via, replay } = await c.req.json<{ reason?: string; via?: "call"; replay?: boolean }>()
   const refused = await refuseClosed(c.env, id(c), { replay, call: via === "call" })
   if (refused) return c.json({ error: refused }, 409)
-  return c.json(await declineCard(c.env, id(c), reason))
+  return found(c, await declineCard(c.env, id(c), reason))
 })
 api.post("/cards/:id/undo-answer", async (c) => {
   const body = await c.req.json<{ deferredUntil?: number | null }>().catch(() => ({}) as { deferredUntil?: number | null })
@@ -255,7 +307,7 @@ api.post("/cards/:id/defer", async (c) => {
   const { until, replay } = await c.req.json<{ until: number | null; replay?: boolean }>()
   const refused = await refuseClosed(c.env, id(c), { replay })
   if (refused) return c.json({ error: refused }, 409)
-  return c.json(await deferCard(c.env, id(c), until))
+  return found(c, await deferCard(c.env, id(c), until))
 })
 api.post("/cards/:id/priority", async (c) => {
   const { priority } = await c.req.json<{ priority: string }>()
@@ -314,7 +366,15 @@ api.get("/projects/:pid/icon", async (c) => {
   return new Response(img.data, { headers })
 })
 // Raw image bytes in the body, the type in Content-Type.
+/** Project settings and the image are the owner's (#88). Members get a 403; anyone else a 404. */
+async function ownerOnly(c: Context<App>) {
+  const role = await projectRole(c.env, c.req.param("pid") ?? "")
+  if (role === "owner") return null
+  return role ? c.json({ error: "Only the project's owner can change its settings." }, 403) : c.json({ error: "Not found" }, 404)
+}
 api.put("/projects/:pid/icon", async (c) => {
+  const refused = await ownerOnly(c)
+  if (refused) return refused
   // Insist on a real length, so a chunked or unlabeled body is never buffered before the size check.
   const len = Number(c.req.header("content-length"))
   if (!Number.isFinite(len) || len <= 0) return c.json({ error: "Send the image with a Content-Length." }, 411)
@@ -327,10 +387,14 @@ api.put("/projects/:pid/icon", async (c) => {
   return c.json(await getProject(c.env, c.req.param("pid")))
 })
 api.delete("/projects/:pid/icon", async (c) => {
+  const refused = await ownerOnly(c)
+  if (refused) return refused
   if (!(await removeIconFromApp(c.env, c.req.param("pid")))) return c.json({ error: "Not found" }, 404)
   return c.json(await getProject(c.env, c.req.param("pid")))
 })
 api.patch("/projects/:pid", async (c) => {
+  const refused = await ownerOnly(c)
+  if (refused) return refused
   const parsed = parseProjectPatch(await c.req.json().catch(() => null))
   if (!parsed.ok) return c.json({ error: parsed.error }, 400)
   if (parsed.patch.archived) {
@@ -341,11 +405,24 @@ api.patch("/projects/:pid", async (c) => {
   return p ? c.json(p) : c.json({ error: "Not found" }, 404)
 })
 
+// Who a project is shared with. The owner adds people by email (they must have signed in) and takes them off; a member can leave.
+api.get("/projects/:pid/members", async (c) => found(c, await listMembers(c.env, c.req.param("pid"))))
+api.post("/projects/:pid/members", async (c) => {
+  const { email } = await c.req.json<{ email?: string }>().catch(() => ({}) as { email?: string })
+  if (!email?.trim()) return c.json({ error: "Say who to share it with (their email)." }, 400)
+  const r = await shareProject(c.env, c.req.param("pid"), email)
+  return r.ok ? c.json(await listMembers(c.env, c.req.param("pid"))) : c.json({ error: r.error }, r.status)
+})
+api.delete("/projects/:pid/members/:person", async (c) => {
+  const r = await unshareProject(c.env, c.req.param("pid"), c.req.param("person"))
+  return r.ok ? c.json({ ok: true }) : c.json({ error: r.error }, r.status)
+})
+
 api.get("/feedback", async (c) => c.json(await listThreads(c.env, { projectId: c.req.query("project") || undefined })))
 api.post("/feedback", async (c) => {
   const body = await c.req.json<{ title?: string; description?: string; project?: string }>()
   const thread = await createThread(c.env, body)
-  if (!body.title?.trim()) c.executionCtx.waitUntil(autoTitleThread(c.env, thread.thread.id))
+  if (!body.title?.trim()) background(c, () => autoTitleThread(c.env, thread.thread.id))
   return c.json(thread)
 })
 // One-tap feedback (#32): file the note in the Inbox at once, route it with a cheap model in the background.
@@ -354,10 +431,8 @@ api.post("/feedback/quick", async (c) => {
   if (!body?.trim()) return c.json({ error: "Nothing to file" }, 400)
   const { itemId, threadId, created } = await addQuickItem(c.env, body, clientId, { url: sourceUrl, title: sourceTitle })
   // A repeat of a request that already worked (a Retry after a lost answer) is not filed or routed twice.
-  if (created) {
-    c.executionCtx.waitUntil(routeQuickItem(c.env, itemId))
-    c.executionCtx.waitUntil(autoTagItem(c.env, itemId).catch(() => {}))
-  }
+  // Over the daily model allowance, the note stays in the Inbox untitled until someone files it.
+  if (created) background(c, () => Promise.all([routeQuickItem(c.env, itemId), autoTagItem(c.env, itemId).catch(() => {})]), () => clearPendingRoute(c.env, itemId))
   return c.json({ itemId, threadId })
 })
 api.get("/feedback/items/:id/placement", async (c) => {
@@ -368,23 +443,27 @@ api.post("/feedback/items/:id/move", async (c) => {
   const to = await c.req.json<{ threadId?: number; projectId?: string }>()
   const target = to.threadId ? { threadId: to.threadId } : to.projectId ? { projectId: to.projectId } : null
   if (!target) return c.json({ error: "Say where to move it" }, 400)
-  const threadId = await moveItem(c.env, id(c), target)
+  let threadId: number | null
+  try {
+    threadId = await moveItem(c.env, id(c), target)
+  } catch (e) {
+    if (e instanceof MoveRefusedError) return c.json({ error: e.message }, 403)
+    throw e
+  }
   return threadId ? c.json({ threadId }) : c.json({ error: "Couldn't find that item or place" }, 404)
 })
 api.get("/feedback/:id", async (c) => {
   const t = await getThread(c.env, id(c))
   return t ? c.json(t) : c.json({ error: "Not found" }, 404)
 })
-api.patch("/feedback/:id", async (c) =>
-  c.json(await updateThread(c.env, id(c), await c.req.json<Parameters<typeof updateThread>[2]>())),
-)
+api.patch("/feedback/:id", async (c) => found(c, await updateThread(c.env, id(c), await c.req.json<Parameters<typeof updateThread>[2]>())))
 api.post("/feedback/:id/items", async (c) => {
+  if (!(await canSeeThread(c.env, id(c)))) return c.json({ error: "Not found" }, 404)
   const { body, clientId } = await c.req.json<{ body: string; clientId?: string }>()
   return c.json(
     await once(c.env, clientId && `item:${clientId}`, async () => {
       const itemId = await addItem(c.env, id(c), body, "me")
-      c.executionCtx.waitUntil(autoTitleItem(c.env, itemId))
-      c.executionCtx.waitUntil(autoTagItem(c.env, itemId).catch(() => {}))
+      background(c, () => Promise.all([autoTitleItem(c.env, itemId), autoTagItem(c.env, itemId).catch(() => {})]))
       return { ...(await getThread(c.env, id(c))), itemId }
     }),
   )
@@ -401,22 +480,24 @@ api.delete("/relations/:id", async (c) => c.json({ ok: await removeRelation(c.en
 api.delete("/feedback/items/:id", async (c) => c.json({ ok: await deleteItem(c.env, id(c)) }))
 api.post("/feedback/items/:id/restore", async (c) => c.json({ ok: await restoreItem(c.env, id(c)) }))
 api.post("/feedback/:id/seen", async (c) => {
+  if (!(await canSeeThread(c.env, id(c)))) return c.json({ error: "Not found" }, 404)
   await markSeenByMe(c.env, id(c))
   return c.json({ ok: true })
 })
 api.patch("/feedback/items/:id", async (c) => {
+  // Checked once up front: the writes below are scoped too, but the background retitle and retag must not run on someone else's note.
+  if (!(await canSeeItem(c.env, id(c)))) return c.json({ error: "Not found" }, 404)
   const body = await c.req.json<{ body?: string; title?: string; status?: FeedbackStatus; note?: string; tag?: string | null }>()
   if (body.body) {
     await editItem(c.env, id(c), body.body)
-    c.executionCtx.waitUntil(autoTitleItem(c.env, id(c)))
-    c.executionCtx.waitUntil(autoTagItem(c.env, id(c)).catch(() => {}))
+    background(c, () => Promise.all([autoTitleItem(c.env, id(c)), autoTagItem(c.env, id(c)).catch(() => {})]))
   }
   // Set or clear the tag by hand (null clears). A manual tag, even a cleared one, is never overwritten.
   if (body.tag !== undefined) {
     if (body.tag !== null && !isNoteTag(body.tag)) return c.json({ error: `Tag must be one of ${NOTE_TAGS.join(", ")}, or null` }, 400)
     await setItemTag(c.env, id(c), body.tag)
   }
-  if (body.title !== undefined && (await setItemTitle(c.env, id(c), body.title))) c.executionCtx.waitUntil(autoTitleItem(c.env, id(c)))
+  if (body.title !== undefined && (await setItemTitle(c.env, id(c), body.title))) background(c, () => autoTitleItem(c.env, id(c)))
   if (body.status) await setItemStatus(c.env, id(c), body.status, "me", body.note)
   return c.json({ ok: true })
 })
@@ -456,7 +537,8 @@ api.get("/stats", async (c) => c.json(await getStats(c.env, Number(c.req.query("
 api.get("/settings", async (c) => c.json(await getSettings(c.env)))
 api.patch("/settings", async (c) => {
   const patch = await c.req.json<Partial<Settings>>()
-  if (needsAdmin(patch) && !(await isAdmin(c.env, c.get("session")))) return c.json({ error: "Only the admin can pick the Full call model." }, 403)
+  const refused = needsAdmin(patch)
+  if (refused && !(await isAdmin(c.env, c.get("session")))) return c.json({ error: refused }, 403)
   return c.json(await saveSettings(c.env, patch))
 })
 
@@ -491,6 +573,8 @@ api.post("/transcribe", async (c) => {
   const audio = await c.req.arrayBuffer()
   if (audio.byteLength === 0) return c.json({ error: "No audio" }, 400)
   if (audio.byteLength > 20 * 1024 * 1024) return c.json({ error: "Voice note too long" }, 413)
+  if (!(await takeAiCall(c.env, await isAdmin(c.env, c.get("session")))))
+    return c.json({ error: `That's ${MEMBER_AI_DAILY} voice notes and filings today, the daily limit. Type it instead, or try again tomorrow.` }, 429)
   const r = await transcribe(c.env, audio, c.req.header("Content-Type") ?? "audio/webm")
   return "error" in r ? c.json(r, 502) : c.json(r)
 })
@@ -502,12 +586,12 @@ api.post("/dev/seed", async (c) => (isDev(c.env) ? c.json(await seed(c.env, c.re
 // Backfill item titles, a few per call: POST until `next` is null, passing it back as ?after=.
 // Dev only. Production needs TITLE_BACKFILL=true set on purpose (Miguel's yes).
 api.post("/dev/backfill-titles", async (c) => {
-  if (!isDev(c.env) && c.env.TITLE_BACKFILL !== "true") return c.json({ error: "dev only" }, 403)
+  if (!isDev(c.env) && (c.env.TITLE_BACKFILL !== "true" || !(await isAdmin(c.env, c.get("session"))))) return c.json({ error: "dev only" }, 403)
   return c.json(await backfillTitles(c.env, { limit: Number(c.req.query("limit")) || undefined, after: Number(c.req.query("after")) || undefined }))
 })
 // Backfill note tags with Jev, a few per call: POST until `next` is null, passing it back as ?after=. Same gate as titles.
 api.post("/dev/backfill-tags", async (c) => {
-  if (!isDev(c.env) && c.env.TITLE_BACKFILL !== "true") return c.json({ error: "dev only" }, 403)
+  if (!isDev(c.env) && (c.env.TITLE_BACKFILL !== "true" || !(await isAdmin(c.env, c.get("session"))))) return c.json({ error: "dev only" }, 403)
   return c.json(await backfillTags(c.env, { limit: Number(c.req.query("limit")) || undefined, after: Number(c.req.query("after")) || undefined }))
 })
 api.post("/dev/seed-calls", async (c) => (isDev(c.env) ? c.json(await seedCalls(c.env)) : c.json({ error: "dev only" }, 403)))

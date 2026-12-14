@@ -1,3 +1,4 @@
+import { DEFAULT_SETTINGS } from "@shared/model"
 import { DEFAULT_VOICE_MODEL } from "@shared/voice"
 import { isDev, type Env } from "./env"
 import type { SignedIn } from "./session"
@@ -16,7 +17,7 @@ const list = (v?: string) =>
  * GitHub logins aren't accepted: Better Auth stores GitHub's numeric id and display name, not the login.
  * Local dev without a session is admin, like the rest of dev mode.
  */
-export async function isAdmin(env: Env, session: SignedIn | null): Promise<boolean> {
+export async function isAdmin(env: Env, session: Pick<SignedIn, "user"> | null): Promise<boolean> {
   if (!session) return isDev(env)
   const admins = list(env.ADMINS)
   if (admins.length) return admins.includes(session.user.email.toLowerCase())
@@ -24,5 +25,13 @@ export async function isAdmin(env: Env, session: SignedIn | null): Promise<boole
   return owner?.id === session.user.id
 }
 
-/** A settings change only the admin may make: picking any call model but the default. */
-export const needsAdmin = (patch: { voiceModel?: unknown }) => patch.voiceModel !== undefined && patch.voiceModel !== DEFAULT_VOICE_MODEL
+/**
+ * Why a settings change is the admin's to make, or null. Calls spend the admin's OpenAI key (#88): only they pick
+ * the Full model (#167) or a daily limit above the default.
+ */
+export function needsAdmin(patch: { voiceModel?: unknown; voiceDailyMinutes?: unknown }): string | null {
+  if (patch.voiceModel !== undefined && patch.voiceModel !== DEFAULT_VOICE_MODEL) return "Only the admin can pick the Full call model."
+  if (typeof patch.voiceDailyMinutes === "number" && patch.voiceDailyMinutes > DEFAULT_SETTINGS.voiceDailyMinutes)
+    return `Only the admin can allow more than ${DEFAULT_SETTINGS.voiceDailyMinutes} minutes of calls a day.`
+  return null
+}

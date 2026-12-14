@@ -18,7 +18,7 @@ function setup() {
   const { db, DB, counter } = fakeD1()
   for (const f of readdirSync("migrations").sort()) db.exec(readFileSync(join("migrations", f), "utf8"))
   db.exec(`INSERT INTO projects (id, name, created_at, last_activity_at) VALUES ('a', 'Alpha', 1, 1), ('b', 'Beta', 1, 1)`)
-  const env = { DB } as unknown as Env
+  const env = { DB, VIEWER: { person: "me", userId: null } } as unknown as Env
   const note = (threadId: number, body: string, o: { tag?: string; status?: string; at?: number; url?: string; title?: string } = {}) => {
     const r = db
       .prepare(
@@ -80,7 +80,9 @@ describe("notes across threads (#157)", () => {
     const gone = note(a, "Deleted bug", { tag: "bug" })
     note(a, "Kept bug", { tag: "bug" })
     await deleteItem(env, gone)
-    db.exec(`INSERT INTO feedback_threads (person, project_id, title, created_at, updated_at) VALUES ('someone-else', 'a', 'Theirs', 1, 1)`)
+    // Their own project, not shared: its notes aren't this person's to see (#88).
+    db.exec(`INSERT INTO projects (id, person, name, created_at, last_activity_at) VALUES ('theirs', 'someone-else', 'Theirs', 1, 1)`)
+    db.exec(`INSERT INTO feedback_threads (person, project_id, title, created_at, updated_at) VALUES ('someone-else', 'theirs', 'Theirs', 1, 1)`)
     const other = Number((db.prepare(`SELECT max(id) AS id FROM feedback_threads`).get() as { id: number }).id)
     note(other, "Someone else's bug", { tag: "bug" })
     expect((await search(env, { q: "", tag: "bug" })).feedback.map((h) => h.snippet)).toEqual([expect.stringContaining("Kept bug")])

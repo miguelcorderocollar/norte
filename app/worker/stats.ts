@@ -1,6 +1,7 @@
 import type { AnswerTimeRow, Stats } from "@shared/stats"
 import { TASK_DONE } from "@shared/model"
-import { PERSON, type Env } from "./env"
+import { VISIBLE_PROJECTS, VISIBLE_THREADS } from "./access"
+import { me, type Env } from "./env"
 import { now } from "./util"
 
 const DAY = 86_400_000
@@ -30,14 +31,14 @@ export async function getStats(env: Env, weeks = 12): Promise<Stats> {
   const weekly = await env.DB.prepare(
     `SELECT s, ((t / ${DAY} + 3) / 7) AS w, COUNT(*) AS n FROM (
        SELECT CASE WHEN type = 'task' THEN 'tasks' ELSE 'answered' END AS s, answered_at AS t FROM cards
-         WHERE person = ? AND answered_at >= ?
+         WHERE project_id IN ${VISIBLE_PROJECTS} AND answered_at >= ?
            AND ((type = 'task' AND json_extract(answer, '$.choice') = ?) OR (type != 'task' AND status IN ('answered', 'picked_up')))
        UNION ALL
        SELECT 'feedback', i.created_at FROM feedback_items i JOIN feedback_threads t ON t.id = i.thread_id
-         WHERE t.person = ? AND i.deleted_at IS NULL AND i.author = 'me' AND i.created_at >= ?
+         WHERE t.id IN ${VISIBLE_THREADS} AND i.deleted_at IS NULL AND i.author = 'me' AND i.created_at >= ?
      ) GROUP BY s, w`,
   )
-    .bind(PERSON, first, TASK_DONE, PERSON, first)
+    .bind(me(env), first, TASK_DONE, me(env), first)
     .all<{ s: "answered" | "tasks" | "feedback"; w: number; n: number }>()
 
   const buckets = Array.from({ length: n }, (_, i) => ({ start: first + i * WEEK, answered: 0, tasks: 0, feedback: 0 }))
@@ -50,10 +51,10 @@ export async function getStats(env: Env, weeks = 12): Promise<Stats> {
   const times = await env.DB.prepare(
     `SELECT c.project_id AS pid, p.name AS pname, c.kind AS kind, c.answered_at - c.created_at AS ms
        FROM cards c JOIN projects p ON p.id = c.project_id
-      WHERE c.person = ? AND c.type != 'task' AND c.status IN ('answered', 'picked_up') AND c.answered_at >= ?
+      WHERE c.project_id IN ${VISIBLE_PROJECTS} AND c.type != 'task' AND c.status IN ('answered', 'picked_up') AND c.answered_at >= ?
       ORDER BY c.answered_at DESC LIMIT 2000`,
   )
-    .bind(PERSON, first)
+    .bind(me(env), first)
     .all<{ pid: string; pname: string; kind: string; ms: number }>()
 
   const byProject = new Map<string, { name: string; ms: number[] }>()
@@ -72,9 +73,9 @@ export async function getStats(env: Env, weeks = 12): Promise<Stats> {
 
   // Cards that closed in the window, by how they ended.
   const ended = await env.DB.prepare(
-    `SELECT status, COUNT(*) AS n FROM cards WHERE person = ? AND type != 'task' AND status IN ('answered', 'picked_up', 'defaulted', 'declined') AND COALESCE(answered_at, updated_at) >= ? GROUP BY status`,
+    `SELECT status, COUNT(*) AS n FROM cards WHERE project_id IN ${VISIBLE_PROJECTS} AND type != 'task' AND status IN ('answered', 'picked_up', 'defaulted', 'declined') AND COALESCE(answered_at, updated_at) >= ? GROUP BY status`,
   )
-    .bind(PERSON, first)
+    .bind(me(env), first)
     .all<{ status: string; n: number }>()
   const out = { answered: 0, defaulted: 0, declined: 0 }
   for (const r of ended.results) {

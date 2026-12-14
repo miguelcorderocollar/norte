@@ -1,6 +1,6 @@
 import { MARK_CLOSE, MARK_OPEN, type SearchHit, type SearchResults, type SearchType } from "@shared/model"
 import { normalizeSourceUrl } from "@shared/source"
-import { PERSON, type Env } from "./env"
+import { me, type Env } from "./env"
 
 export type SearchFilter = {
   q: string
@@ -65,7 +65,9 @@ export async function search(env: Env, f: SearchFilter): Promise<SearchResults> 
     : f.type?.length
       ? f.type.flatMap((t) => listKinds[t])
       : ["card", "item"]
-  const meta: string[] = [`person = ?${binds.push(PERSON)}`]
+  // What the person can see (#88): rows in projects they own or that are shared with them, and their own outside projects.
+  const who = binds.push(me(env))
+  const meta: string[] = [`(project_id IN (SELECT project_id FROM project_access WHERE person = ?${who}) OR (project_id IS NULL AND person = ?${who}))`]
   if (kinds) meta.push(`kind IN (SELECT value FROM json_each(?${binds.push(JSON.stringify(kinds))}))`)
   if (f.project) meta.push(`project_id = ?${binds.push(f.project)}`)
   if (f.status?.length) meta.push(`status IN (SELECT value FROM json_each(?${binds.push(JSON.stringify(f.status))}))`)
@@ -90,16 +92,16 @@ export async function search(env: Env, f: SearchFilter): Promise<SearchResults> 
   // 2. Look up what each hit points at: its project, status, parents. One query per kind.
   const idsOf = (kind: string) => JSON.stringify(hits.filter((h) => h.kind === kind).map((h) => (kind === "project" ? h.ref : Number(h.ref))))
   const [projects, cards, threads, items, comments] = await Promise.all([
-    byIds(env, `SELECT p.id, p.name, p.last_activity_at AS at FROM projects p WHERE p.person = ?2 AND p.id IN (SELECT value FROM json_each(?1))`, idsOf("project")),
+    byIds(env, `SELECT p.id, p.name, p.last_activity_at AS at FROM projects p WHERE p.id IN (SELECT project_id FROM project_access WHERE person = ?2) AND p.id IN (SELECT value FROM json_each(?1))`, idsOf("project")),
     byIds(
       env,
       `SELECT c.id, c.ask, c.status, c.project_id, p.name AS project_name, c.updated_at AS at FROM cards c JOIN projects p ON p.id = c.project_id
-       WHERE c.person = ?2 AND c.id IN (SELECT value FROM json_each(?1))`,
+       WHERE c.project_id IN (SELECT project_id FROM project_access WHERE person = ?2) AND c.id IN (SELECT value FROM json_each(?1))`,
       idsOf("card"),
     ),
     byIds(env, THREAD, idsOf("thread")),
-    byIds(env, `${ITEM} WHERE i.id IN (SELECT value FROM json_each(?1)) AND t.person = ?2 AND i.deleted_at IS NULL`, idsOf("item")),
-    byIds(env, `${COMMENT} WHERE m.id IN (SELECT value FROM json_each(?1)) AND t.person = ?2 AND i.deleted_at IS NULL`, idsOf("comment")),
+    byIds(env, `${ITEM} WHERE i.id IN (SELECT value FROM json_each(?1)) AND t.id IN (SELECT thread_id FROM thread_access WHERE person = ?2) AND i.deleted_at IS NULL`, idsOf("item")),
+    byIds(env, `${COMMENT} WHERE m.id IN (SELECT value FROM json_each(?1)) AND t.id IN (SELECT thread_id FROM thread_access WHERE person = ?2) AND i.deleted_at IS NULL`, idsOf("comment")),
   ])
 
   for (const h of hits) {
@@ -149,17 +151,17 @@ export async function search(env: Env, f: SearchFilter): Promise<SearchResults> 
 const clip = (t: string) => (t.length > 160 ? `${t.slice(0, 160).trimEnd()}…` : t)
 
 const THREAD = `SELECT t.id, t.title AS thread_title, t.id AS thread_id, t.status, t.project_id, p.name AS project_name, t.updated_at AS at
-  FROM feedback_threads t LEFT JOIN projects p ON p.id = t.project_id WHERE t.id IN (SELECT value FROM json_each(?1)) AND t.person = ?2`
+  FROM feedback_threads t LEFT JOIN projects p ON p.id = t.project_id WHERE t.id IN (SELECT value FROM json_each(?1)) AND t.id IN (SELECT thread_id FROM thread_access WHERE person = ?2)`
 const ITEM = `SELECT i.id, i.status, i.tag, i.source_url, i.source_title, i.title AS item_title, i.body, i.thread_id, t.title AS thread_title, t.project_id, p.name AS project_name, i.updated_at AS at
   FROM feedback_items i JOIN feedback_threads t ON t.id = i.thread_id LEFT JOIN projects p ON p.id = t.project_id`
 const COMMENT = `SELECT m.id, m.item_id, i.status, i.thread_id, t.title AS thread_title, t.project_id, p.name AS project_name, m.created_at AS at
   FROM feedback_comments m JOIN feedback_items i ON i.id = m.item_id JOIN feedback_threads t ON t.id = i.thread_id LEFT JOIN projects p ON p.id = t.project_id`
 
-/** Run a lookup for a JSON list of ids (`?1`) and the person (`?2`); skip when the list is empty. */
+/** Run a lookup for a JSON list of ids (`?1`) and the person (`?2`, what they can see); skip when the list is empty. */
 async function byIds(env: Env, sql: string, ids: string) {
   const map = new Map<string, Row>()
   if (ids === "[]") return map
-  const { results } = await env.DB.prepare(sql).bind(ids, PERSON).all<Row>()
+  const { results } = await env.DB.prepare(sql).bind(ids, me(env)).all<Row>()
   for (const r of results) map.set(String(r.id), r)
   return map
 }

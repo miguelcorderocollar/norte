@@ -102,10 +102,12 @@ describe("admin (#167)", () => {
   })
 
   it("only guards picking a model other than the default", () => {
-    expect(needsAdmin({ voiceModel: "gpt-realtime-2.1" })).toBe(true)
-    expect(needsAdmin({ voiceModel: "anything" })).toBe(true)
-    expect(needsAdmin({ voiceModel: "gpt-realtime-2.1-mini" })).toBe(false)
-    expect(needsAdmin({})).toBe(false)
+    expect(needsAdmin({ voiceModel: "gpt-realtime-2.1" })).toBeTruthy()
+    expect(needsAdmin({ voiceModel: "anything" })).toBeTruthy()
+    expect(needsAdmin({ voiceModel: "gpt-realtime-2.1-mini" })).toBeNull()
+    expect(needsAdmin({})).toBeNull()
+    expect(needsAdmin({ voiceDailyMinutes: 120 })).toBeTruthy()
+    expect(needsAdmin({ voiceDailyMinutes: 10 })).toBeNull()
   })
 
   it("over the API: /me says who's admin, and only the admin can save Full", async () => {

@@ -28,6 +28,10 @@ Miguel answered by voice note. What was decided:
 - The type shows as a small label on rows (not for plain questions) and on the card.
 - **Tasks sit apart from decisions (#108).** Focus, the waiting count, project doors, calls and pushes cover questions, offers and approvals only. Tasks get a "Tasks · N" row on Home and a Tasks tab in Cards, each row with Done, Can't do and Snooze. The digest adds one line ("3 tasks for you."). The MCP is unchanged.
 
+## Users and shared projects (2026-12-14, #88)
+
+Approved on Norte card #25. The admin (the `ADMINS` secret, or else the oldest user) invites people by email or GitHub login. Projects belong to their owner, who can share them; members see and answer cards and notes only in shared projects. Agent keys and connected apps act as the person who made them. Settings are per person. Access is checked on the server in the API, MCP, search, the changes feed, push and voice. Choices made to keep it simple: project ids stay global (a taken id gets a clear error), project settings are owner-only, a removed person's projects stay but are hidden, and seen flags are shared.
+
 ## Status: v0 built, running locally (2026-12-13)
 
 Every area works on your laptop: Home (doors), one-card focus, Cards (was Browse; search, project, kind, effort, status), card detail with history, Projects (per-project stage, guidelines and interrupt), Notes (was Feedback; threads, with a General thread per project that quick notes land in), Settings (notifications, push, voice, agent keys, theme). The MCP server has 18 tools. Search is in the header on every screen (also `/` or Ctrl/Cmd+K) and each feedback page has a filter box. The agent skill and an install script are in the repo. How to run it: [RUNNING.md](RUNNING.md).

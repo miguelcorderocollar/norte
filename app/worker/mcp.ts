@@ -53,9 +53,11 @@ import {
   reopenCardByAgent,
   updateCardByAgent,
   upsertProject,
+  ProjectTakenError,
   withdrawCard,
 } from "./cards"
-import type { Env } from "./env"
+import { me, type Env } from "./env"
+import { VISIBLE_ITEMS } from "./access"
 import {
   addComment,
   addItemLink,
@@ -67,7 +69,7 @@ import {
   setItemTag,
 } from "./feedback"
 import { notifyOnAsk } from "./notify"
-import { moveItem } from "./routing"
+import { MoveRefusedError, moveItem } from "./routing"
 import { changesForAgent, type AgentChange } from "./events"
 import { hasFilter, search } from "./search"
 import { slugify } from "./util"
@@ -114,11 +116,11 @@ export function cardText(c: Card, detail = false) {
   if (detail && c.choices.length) lines.push(`Choices: ${c.choices.join(" | ")}${c.recommended ? ` (agent's pick: ${c.recommended})` : ""}`)
   if (c.answer) {
     const a = [c.answer.choice && `chose "${c.answer.choice}"`, c.answer.text && `said: "${c.answer.text}"`].filter(Boolean).join(" and ")
-    lines.push(`Miguel's answer: ${a} (via ${c.answer.via}, ${fmtDate(c.answeredAt!)})`)
+    lines.push(`${c.answeredBy ? `Answered by ${c.answeredBy} (a member of this shared project, not Miguel)` : "Miguel's answer"}: ${a} (via ${c.answer.via}, ${fmtDate(c.answeredAt!)})`)
   }
-  if (c.type === "task" && c.answer?.choice === TASK_DONE) lines.push("Task outcome: Miguel did it.")
-  if (c.type === "task" && c.answer?.choice === TASK_CANT) lines.push("Task outcome: Miguel can't do it. Read his note, then adjust or pick another route.")
-  if (c.status === "declined") lines.push(`Miguel said no${c.declineReason ? `: "${c.declineReason}"` : "."} Don't ask this again; it is remembered.`)
+  if (c.type === "task" && c.answer?.choice === TASK_DONE) lines.push(`Task outcome: ${c.answeredBy ?? "Miguel"} did it.`)
+  if (c.type === "task" && c.answer?.choice === TASK_CANT) lines.push(`Task outcome: ${c.answeredBy ?? "Miguel"} can't do it. Read the note, then adjust or pick another route.`)
+  if (c.status === "declined") lines.push(`${c.answeredBy ? `${c.answeredBy} (a member of this shared project, not Miguel)` : "Miguel"} said no${c.declineReason ? `: "${c.declineReason}"` : "."} Don't ask this again; it is remembered.`)
   if (c.status === "defaulted") lines.push(`No answer by the date. Go ahead with the default: ${c.defaultAction}`)
   if (c.status === "waiting") lines.push(`If no answer by ${fmtDate(c.defaultAt)}: ${c.defaultAction}`)
   if (detail || c.status === "answered" || c.status === "defaulted") {
@@ -186,7 +188,7 @@ export function cardLine(c: Card) {
   else tail = AGENT_STATUS[c.status]
   if (c.type === "task" && a?.choice === TASK_DONE) tail = "done"
   if (c.type === "task" && a?.choice === TASK_CANT) tail = `can't do${a.text ? `: ${a.text}` : ""}`
-  return `#${c.id} [${c.projectId}] ${c.ask} → ${tail.replace(/\s+/g, " ")}`
+  return `#${c.id} [${c.projectId}] ${c.ask} → ${tail.replace(/\s+/g, " ")}${c.answeredBy && (c.status === "answered" || c.status === "picked_up" || c.status === "declined") ? ` (by ${c.answeredBy})` : ""}`
 }
 
 const ACTOR_NAME: Record<AgentChange["actor"], string> = { me: "Miguel", agent: "an agent", norte: "Norte" }
@@ -196,7 +198,7 @@ export function changeLine(e: AgentChange) {
   const [type, verb] = e.kind.split(".")
   const what = type === "card" ? `card #${e.subjectId}` : type === "note" ? `note ${e.subjectId}` : `thread #${e.subjectId}`
   const title = e.title ? `: "${e.title.replace(/\s+/g, " ").slice(0, 80)}"` : ""
-  return `- #${e.id} ${what}${e.projectId ? ` [${e.projectId}]` : ""} ${verb.replace("_", " ")} by ${ACTOR_NAME[e.actor]}${title}`
+  return `- #${e.id} ${what}${e.projectId ? ` [${e.projectId}]` : ""} ${verb.replace("_", " ")} by ${e.byName ?? ACTOR_NAME[e.actor]}${title}`
 }
 
 /** Per-item results for a batch. Every item reports on its own; the call only fails when all of them do. */
@@ -285,9 +287,16 @@ export function buildServer(env: Env, client: McpClient, ctx: ExecutionContext, 
   server.registerTool = ((name: string, config: unknown, cb: (...args: unknown[]) => unknown) => {
     const scope = TOOL_SCOPE[name]
     if (!scope) throw new Error(`MCP tool "${name}" has no scope in TOOL_SCOPE (shared/model.ts)`)
-    return register(name, config, (...args: unknown[]) =>
-      client.scopes.has(scope) ? cb(...args) : { isError: true, content: [{ type: "text", text: missingScopeText(name, scope) }] },
-    )
+    return register(name, config, async (...args: unknown[]) => {
+      if (!client.scopes.has(scope)) return { isError: true, content: [{ type: "text", text: missingScopeText(name, scope) }] }
+      try {
+        return await cb(...args)
+      } catch (e) {
+        // Someone else's project id (#88): say so plainly; nothing was written.
+        if (e instanceof ProjectTakenError) return { isError: true, content: [{ type: "text", text: `${e.message} Nothing was changed.` }] }
+        throw e
+      }
+    })
   }) as typeof server.registerTool
   const who = (agent?: string) => [agent, machine].filter(Boolean).join(" @ ")
   /** Registers a tool whose config (description and schema) is built once per isolate: see `toolConfig`. */
@@ -387,10 +396,10 @@ If Miguel already declined or answered something similar, you get that back inst
           msg = `A similar card is already waiting: #${r.card.id} "${r.card.ask}". Your ask was added to it. Carry on.`
           break
         case "declined_before":
-          msg = `Miguel already said no to something similar:\n${canRead ? show(r.card, true) : `#${r.card.id} (reading it needs the "read" scope)`}\nDon't ask again. Use your judgement or the default. If it's genuinely different, ask again with force=true.`
+          msg = `${r.card.answeredBy ? `${r.card.answeredBy} (a member of this shared project, not Miguel)` : "Miguel"} already said no to something similar:\n${canRead ? show(r.card, true) : `#${r.card.id} (reading it needs the "read" scope)`}\nDon't ask again. Use your judgement or the default. If it's genuinely different, ask again with force=true.`
           break
         case "answered_before":
-          msg = `Miguel already answered something similar:\n${canRead ? show(r.card, true) : `#${r.card.id} (reading it needs the "read" scope)`}\nUse that answer. If it's genuinely different, ask again with force=true.`
+          msg = `${r.card.answeredBy ? `${r.card.answeredBy} (a member of this shared project, not Miguel)` : "Miguel"} already answered something similar:\n${canRead ? show(r.card, true) : `#${r.card.id} (reading it needs the "read" scope)`}\nUse that answer. If it's genuinely different, ask again with force=true.`
           break
       }
       return text(msg + (r.outcome === "created" ? (r.relationErrors?.length ? `\nNot related: ${r.relationErrors.join(" ")}` : "") + actorWarning(choices) + taskChoicesWarning(a.type, a.choices) + stageWarning(stage, a.kind, a.effort) : "") + (await foot(a.project)))
@@ -978,7 +987,9 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
         else if (it.thread_id !== undefined && it.project) lines.push({ ok: false, line: `${what}: pass thread_id or project, not both.` })
         else {
           try {
-            const exists = await env.DB.prepare(`SELECT 1 AS x FROM feedback_items WHERE id = ? AND deleted_at IS NULL`).bind(it.item_id).first()
+            const exists = await env.DB.prepare(`SELECT 1 AS x FROM feedback_items WHERE id = ? AND deleted_at IS NULL AND id IN ${VISIBLE_ITEMS}`)
+              .bind(it.item_id, me(env))
+              .first()
             if (!exists) {
               lines.push({ ok: false, line: `${what}: not found (it may have been deleted).` })
               continue
@@ -990,7 +1001,14 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
             }
             if (it.thread_id !== undefined || it.project) {
               const to = it.thread_id !== undefined ? { threadId: it.thread_id } : { projectId: slugify(it.project!) }
-              const dest = await moveItem(env, it.item_id, to, fetch, { byAgent: true })
+              let dest: number | null
+              try {
+                dest = await moveItem(env, it.item_id, to, fetch, { byAgent: true })
+              } catch (e) {
+                if (!(e instanceof MoveRefusedError)) throw e
+                lines.push({ ok: false, line: `${what}: ${done.length ? `${done[0]}, but ` : ""}not moved. ${e.message}` })
+                continue
+              }
               if (dest === null) {
                 lines.push({ ok: false, line: `${what}: ${done.length ? `${done[0]}, but ` : ""}not moved (no such ${"threadId" in to ? "thread" : "project"}).` })
                 continue

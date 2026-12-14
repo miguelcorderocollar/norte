@@ -15,7 +15,7 @@ function setup() {
     `INSERT INTO cards (project_id, type, ask, why, default_action, default_at, kind, effort, status, created_at, updated_at)
      VALUES (?, 'question', ?, 'w', 'd', 1, 'ideas', 'tap', ?, 1, 1)`,
   )
-  return { db, env: { DB } as unknown as Env, card, counter }
+  return { db, env: { DB, VIEWER: { person: "me", userId: null } } as unknown as Env, card, counter }
 }
 
 describe("search filters run inside the query (#39)", () => {

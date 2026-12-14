@@ -12,7 +12,7 @@ describe("dev seed", () => {
     const { db, DB } = fakeD1()
     for (const f of readdirSync("migrations").sort())
       db.exec(readFileSync(join("migrations", f), "utf8"))
-    const env = { DB } as unknown as Env
+    const env = { DB, VIEWER: { person: "me", userId: null } } as unknown as Env
     const first = await seed(env, true)
     expect(first).toMatchObject({ seeded: true })
     expect(await seed(env)).toMatchObject({ skipped: true })

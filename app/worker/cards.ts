@@ -17,7 +17,8 @@ import type {
 } from "@shared/model"
 import { DEFAULT_PRIORITY, PRIORITIES, PRIORITY_IDS, PROJECT_ACCENTS, PROJECT_ICONS, PROJECT_STAGES } from "@shared/model"
 import { linkLabel, mergeLinks, normalizeLinks, readLinks, type Link, type LinkInput } from "@shared/links"
-import { PERSON, type Env } from "./env"
+import { VISIBLE_PROJECTS, VISIBLE_THREADS } from "./access"
+import { me, type Env } from "./env"
 import { eventStmt, pruneEventsStmt } from "./events"
 import { iconUrl } from "./project-icon"
 import { addRelation, loadRelations, type RelateResult } from "./relations"
@@ -63,6 +64,7 @@ export function rowToCard(r: Row): Card {
     deferredUntil: (r.deferred_until as number) ?? null,
     answer: parseJson<Answer | null>(r.answer, null),
     answeredAt: (r.answered_at as number) ?? null,
+    answeredBy: r.answered_by && r.answered_by !== r.person ? ((r.answered_by_name as string) ?? "Someone") : null,
     declineReason: (r.decline_reason as string) ?? null,
     pickedUpAt: (r.picked_up_at as number) ?? null,
     pickedUpBy: (r.picked_up_by as string) ?? null,
@@ -78,7 +80,7 @@ const PRIORITY_ORDER = `CASE c.priority ${PRIORITIES.map((p, i) => `WHEN '${p.id
 const CARD_SELECT = `SELECT c.*, p.name AS project_name, p.icon AS project_icon, p.accent AS project_accent, p.icon_image_at AS project_icon_image_at FROM cards c JOIN projects p ON p.id = c.project_id`
 
 export async function getCard(env: Env, id: number) {
-  const r = await env.DB.prepare(`${CARD_SELECT} WHERE c.id = ? AND c.person = ?`).bind(id, PERSON).first()
+  const r = await env.DB.prepare(`${CARD_SELECT} WHERE c.id = ? AND c.project_id IN ${VISIBLE_PROJECTS}`).bind(id, me(env)).first()
   if (!r) return null
   const card = rowToCard(r)
   card.relations = (await loadRelations(env, "card", [id])).get(id) ?? []
@@ -86,13 +88,15 @@ export async function getCard(env: Env, id: number) {
 }
 
 export async function getEvents(env: Env, cardId: number): Promise<CardEvent[]> {
+  const person = me(env)
   const { results } = await env.DB.prepare(`SELECT * FROM card_events WHERE card_id = ? ORDER BY at, id`).bind(cardId).all()
   return results.map((r) => ({
     id: r.id as number,
     cardId: r.card_id as number,
     at: r.at as number,
     actor: r.actor as CardEvent["actor"],
-    actorName: (r.actor_name as string) ?? null,
+    // A person's own actions read as "You"; someone else's (another member of a shared project) carry their name.
+    actorName: r.actor === "me" ? (r.actor_person && r.actor_person !== person ? ((r.actor_name as string) ?? "Someone") : null) : ((r.actor_name as string) ?? null),
     type: r.type as string,
     body: (r.body as string) ?? null,
   }))
@@ -111,9 +115,20 @@ function cardEventStmt(
   body: string | null,
   opts: { actorName?: string | null; at?: number; ifChanged?: boolean } = {},
 ) {
-  return env.DB.prepare(
-    `INSERT INTO card_events (card_id, at, actor, actor_name, type, body) SELECT ?, ?, ?, ?, ?, ?${opts.ifChanged ? " WHERE changes() > 0" : ""}`,
-  ).bind(cardId, opts.at ?? now(), actor, opts.actorName ?? null, type, body)
+  const cond = opts.ifChanged ? " WHERE changes() > 0" : ""
+  // A person's own action keeps who did it (#88), so a shared project's history can say which person it was.
+  if (actor === "me")
+    return env.DB.prepare(
+      `INSERT INTO card_events (card_id, at, actor, actor_name, actor_person, type, body) SELECT ?, ?, 'me', (SELECT name FROM persons WHERE person = ?), ?, ?, ?${cond}`,
+    ).bind(cardId, opts.at ?? now(), me(env), me(env), type, body)
+  return env.DB.prepare(`INSERT INTO card_events (card_id, at, actor, actor_name, type, body) SELECT ?, ?, ?, ?, ?, ?${cond}`).bind(
+    cardId,
+    opts.at ?? now(),
+    actor,
+    opts.actorName ?? null,
+    type,
+    body,
+  )
 }
 
 const touchStmt = (env: Env, projectId: string, t = now()) => env.DB.prepare(`UPDATE projects SET last_activity_at = ? WHERE id = ?`).bind(t, projectId)
@@ -129,9 +144,11 @@ async function reread(env: Env, card: Card) {
 
 // ---------- projects ----------
 
-function rowToProject(r: Row): Project {
+function rowToProject(r: Row, person: string): Project {
   return {
     id: r.id as string,
+    role: r.person === person ? "owner" : "member",
+    ownerName: r.person === person ? null : ((r.owner_name as string) ?? null),
     name: r.name as string,
     description: (r.description as string) ?? null,
     repoUrl: (r.repo_url as string) ?? null,
@@ -168,37 +185,50 @@ const PROJECT_SELECT = `SELECT p.*,
   (SELECT COUNT(*) FROM feedback_items i JOIN feedback_threads t ON t.id = i.thread_id
     WHERE t.project_id = p.id AND i.deleted_at IS NULL AND i.status IN ('new', 'seen', 'in_progress')) AS open_notes,
   (SELECT COUNT(*) FROM cards c WHERE c.project_id = p.id AND c.status = 'answered') AS answered,
-  (SELECT COUNT(*) FROM cards c WHERE c.project_id = p.id) AS total
+  (SELECT COUNT(*) FROM cards c WHERE c.project_id = p.id) AS total,
+  (SELECT name FROM persons WHERE person = p.person) AS owner_name
   FROM projects p`
 
 /** Archived projects are hidden unless asked for (the project list in the app shows them to restore). */
 const projectsQuery = (env: Env, opts: { includeArchived?: boolean } = {}) =>
-  env.DB.prepare(`${PROJECT_SELECT} WHERE p.person = ? ${opts.includeArchived ? "" : "AND p.archived_at IS NULL"} ORDER BY p.last_activity_at DESC`).bind(PERSON)
+  env.DB.prepare(`${PROJECT_SELECT} WHERE p.id IN ${VISIBLE_PROJECTS} ${opts.includeArchived ? "" : "AND p.archived_at IS NULL"} ORDER BY p.last_activity_at DESC`).bind(me(env))
 
 export async function listProjects(env: Env, opts: { includeArchived?: boolean } = {}) {
   const { results } = await projectsQuery(env, opts).all()
-  return results.map(rowToProject)
+  const person = me(env)
+  return results.map((r) => rowToProject(r, person))
 }
 
 export async function getProject(env: Env, id: string) {
-  const r = await env.DB.prepare(`${PROJECT_SELECT} WHERE p.id = ? AND p.person = ?`).bind(id, PERSON).first()
-  return r ? rowToProject(r) : null
+  const r = await env.DB.prepare(`${PROJECT_SELECT} WHERE p.id = ? AND p.id IN ${VISIBLE_PROJECTS}`).bind(id, me(env)).first()
+  return r ? rowToProject(r, me(env)) : null
 }
 
 /** The project's "General" notes thread, made if it's missing. Safe to call twice: the unique index keeps it to one. */
 export async function ensureGeneralThread(env: Env, projectId: string) {
   const t = now()
   await env.DB.prepare(
-    `INSERT OR IGNORE INTO feedback_threads (person, project_id, title, title_source, description, is_general, created_at, updated_at) VALUES (?, ?, 'General', 'manual', ?, 1, ?, ?)`,
+    `INSERT OR IGNORE INTO feedback_threads (person, project_id, title, title_source, description, is_general, created_at, updated_at)
+     SELECT person, id, 'General', 'manual', ?, 1, ?, ? FROM projects WHERE id = ?`,
   )
-    .bind(PERSON, projectId, "Notes for the whole project. Start a thread for a topic of its own.", t, t)
+    .bind( "Notes for the whole project. Start a thread for a topic of its own.", t, t, projectId)
     .run()
   // A General thread is never closed; if one was, open it again so notes aren't lost.
   await env.DB.prepare(`UPDATE feedback_threads SET status = 'open' WHERE project_id = ? AND is_general = 1 AND status = 'closed'`).bind(projectId).run()
   return (await env.DB.prepare(`SELECT id FROM feedback_threads WHERE project_id = ? AND is_general = 1`).bind(projectId).first<{ id: number }>())!.id
 }
 
-/** Finds a project by slug or name, creating it if it doesn't exist. Projects are born through MCP. */
+/** A project id someone else already uses (#88): ids are shared by everyone, like a repo name on one host. */
+export class ProjectTakenError extends Error {
+  constructor(id: string) {
+    super(`The project id "${id}" belongs to someone else in Norte. Use another project name, or ask its owner to share it with you.`)
+  }
+}
+
+/**
+ * Finds a project by slug or name, creating it if it doesn't exist. Projects are born through MCP.
+ * A new project belongs to the person who asks. One that exists but isn't theirs (or shared with them) throws.
+ */
 export async function upsertProject(
   env: Env,
   input: { project: string; name?: string; description?: string; repoUrl?: string },
@@ -207,17 +237,18 @@ export async function upsertProject(
   const existing = await getProject(env, id)
   const t = now()
   if (!existing) {
+    if (await env.DB.prepare(`SELECT 1 AS x FROM projects WHERE id = ?`).bind(id).first()) throw new ProjectTakenError(id)
     await env.DB.prepare(
       `INSERT INTO projects (id, person, name, description, repo_url, allow_merge, allow_deploy, created_at, last_activity_at) VALUES (?, ?, ?, ?, ?, 1, 1, ?, ?)`,
     )
-      .bind(id, PERSON, input.name ?? input.project, input.description ?? null, input.repoUrl ?? null, t, t)
+      .bind(id, me(env), input.name ?? input.project, input.description ?? null, input.repoUrl ?? null, t, t)
       .run()
     await ensureGeneralThread(env, id)
   } else if (input.name || input.description || input.repoUrl) {
     await env.DB.prepare(
       `UPDATE projects SET name = COALESCE(?, name), description = COALESCE(?, description), repo_url = COALESCE(?, repo_url) WHERE id = ? AND person = ?`,
     )
-      .bind(input.name ?? null, input.description ?? null, input.repoUrl ?? null, id, PERSON)
+      .bind(input.name ?? null, input.description ?? null, input.repoUrl ?? null, id, me(env))
       .run()
   }
   return (await getProject(env, id))!
@@ -277,7 +308,7 @@ export async function updateProjectSettings(env: Env, id: string, patch: Project
       patch.archived === undefined ? p.archivedAt : patch.archived ? (p.archivedAt ?? now()) : null,
       ownerSets ? now() : p.settingsOwnerAt,
       id,
-      PERSON,
+      me(env),
     )
     .run()
   return getProject(env, id)
@@ -310,7 +341,7 @@ export async function proposeProjectSettings(
   }
   if (!sets.length) return "nothing"
   const r = await env.DB.prepare(`UPDATE projects SET ${sets.join(", ")} WHERE id = ? AND person = ? AND settings_owner_at IS NULL`)
-    .bind(...binds, id, PERSON)
+    .bind(...binds, id, me(env))
     .run()
   if (r.meta.changes) return "set"
   return (await getProject(env, id)) ? "refused" : "not_found"
@@ -451,10 +482,10 @@ export async function askCard(env: Env, input: AskInput): Promise<AskOutcome> {
   const choices = (input.choices ?? []).map((c) => c.trim()).filter(Boolean).slice(0, 6)
   const insert = env.DB.prepare(
     `INSERT INTO cards (person, project_id, type, ask, why, details, choices, recommended, default_action, default_at, reply_to, links, kind, effort, blocking, priority, asked_by, status, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'waiting', ?, ?)`,
+     VALUES ((SELECT person FROM projects WHERE id = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'waiting', ?, ?)`,
   )
     .bind(
-      PERSON,
+      project.id,
       project.id,
       input.type,
       input.ask.trim(),
@@ -546,7 +577,7 @@ export async function updateCardByAgent(
  */
 export async function ackCards(env: Env, items: { id: number; note: string }[], by: string) {
   const ids = [...new Set(items.map((i) => i.id))]
-  const { results } = await env.DB.prepare(`SELECT id, project_id FROM cards WHERE id IN (${ids.map(() => "?").join(",")}) AND person = ?`).bind(...ids, PERSON).all<{ id: number; project_id: string }>()
+  const { results } = await env.DB.prepare(`SELECT id, project_id FROM cards WHERE id IN (${ids.map(() => "?").join(",")}) AND project_id IN ${VISIBLE_PROJECTS}`).bind(...ids, me(env)).all<{ id: number; project_id: string }>()
   const project = new Map(results.map((r) => [r.id, r.project_id]))
   const out: { id: number; ok: boolean; error?: string }[] = []
   const touched = new Set<string>()
@@ -608,8 +639,8 @@ export async function answerCard(env: Env, id: number, answer: Answer) {
   // One round trip for the write, its history row, its event and the project touch (#83, #153).
   await env.DB.batch([
     env.DB.prepare(
-      `UPDATE cards SET status = 'answered', answer = ?, answered_at = ?, decline_reason = NULL, deferred_until = NULL, delivered_at = NULL, updated_at = ? WHERE id = ?`,
-    ).bind(JSON.stringify(answer), t, t, id),
+      `UPDATE cards SET status = 'answered', answer = ?, answered_at = ?, answered_by = ?, answered_by_name = (SELECT name FROM persons WHERE person = ?), decline_reason = NULL, deferred_until = NULL, delivered_at = NULL, updated_at = ? WHERE id = ?`,
+    ).bind(JSON.stringify(answer), t, me(env), me(env), t, id),
     cardEventStmt(env, id, "me", card.status === "waiting" || card.status === "needs_info" ? "answered" : "reopened", body, { at: t }),
     eventStmt(env, "card.answered", id, { actor: "me", project: card.projectId, at: t }),
     touchStmt(env, card.projectId, t),
@@ -623,8 +654,8 @@ export async function declineCard(env: Env, id: number, reason?: string) {
   const t = now()
   await env.DB.batch([
     env.DB.prepare(
-      `UPDATE cards SET status = 'declined', decline_reason = ?, answered_at = ?, deferred_until = NULL, delivered_at = NULL, updated_at = ? WHERE id = ?`,
-    ).bind(reason?.trim() || null, t, t, id),
+      `UPDATE cards SET status = 'declined', decline_reason = ?, answered_at = ?, answered_by = ?, answered_by_name = (SELECT name FROM persons WHERE person = ?), deferred_until = NULL, delivered_at = NULL, updated_at = ? WHERE id = ?`,
+    ).bind(reason?.trim() || null, t, me(env), me(env), t, id),
     cardEventStmt(env, id, "me", "declined", reason?.trim() || null, { at: t }),
     eventStmt(env, "card.declined", id, { actor: "me", project: card.projectId, at: t }),
     touchStmt(env, card.projectId, t),
@@ -650,7 +681,7 @@ export async function undoAnswer(env: Env, id: number, restore: { deferredUntil?
   // so a lost race writes nothing but the (no-op) update.
   const [res] = await env.DB.batch([
     env.DB.prepare(
-      `UPDATE cards SET status = 'waiting', answer = NULL, answered_at = NULL, decline_reason = NULL, deferred_until = ?, delivered_at = NULL, default_at = MAX(default_at, ?), updated_at = ? WHERE id = ? AND status IN ('answered', 'declined') AND delivered_at IS NULL`,
+      `UPDATE cards SET status = 'waiting', answer = NULL, answered_at = NULL, answered_by = NULL, answered_by_name = NULL, decline_reason = NULL, deferred_until = ?, delivered_at = NULL, default_at = MAX(default_at, ?), updated_at = ? WHERE id = ? AND status IN ('answered', 'declined') AND delivered_at IS NULL`,
     ).bind(until, t + HOUR, t, id),
     eventStmt(env, "card.undone", id, { actor: "me", project: card.projectId, at: t, ifChanged: true }),
     cardEventStmt(env, id, "me", "undone", card.status === "declined" ? "Took back the decline" : "Took back the answer", { at: t, ifChanged: true }),
@@ -691,11 +722,13 @@ export async function reopenCardByAgent(env: Env, id: number, reason: string, de
   const t = now()
   const [res] = await env.DB.batch([
     env.DB.prepare(
-      `UPDATE cards SET status = 'waiting', answer = NULL, answered_at = NULL, decline_reason = NULL, deferred_until = NULL, delivered_at = NULL, picked_up_at = NULL, picked_up_by = NULL, pickup_note = NULL, default_at = ?, notified_at = NULL, updated_at = ? WHERE id = ? AND status IN ('answered', 'declined', 'defaulted', 'picked_up')`,
+      `UPDATE cards SET status = 'waiting', answer = NULL, answered_at = NULL, answered_by = NULL, answered_by_name = NULL, decline_reason = NULL, deferred_until = NULL, delivered_at = NULL, picked_up_at = NULL, picked_up_by = NULL, pickup_note = NULL, default_at = ?, notified_at = NULL, updated_at = ? WHERE id = ? AND status IN ('answered', 'declined', 'defaulted', 'picked_up')`,
     ).bind(t + defaultInDays * DAY, t, id),
     eventStmt(env, "card.reopened", id, { actor: "agent", project: card.projectId, at: t, ifChanged: true }),
     cardEventStmt(env, id, "agent", "reopened", `${reason} (it was ${was})`, { actorName: by, at: t, ifChanged: true }),
     env.DB.prepare(`UPDATE projects SET last_activity_at = ? WHERE id = ? AND changes() > 0`).bind(t, card.projectId),
+    // Back to waiting, so it can push again (#88 keeps who was told in card_notified).
+    env.DB.prepare(`DELETE FROM card_notified WHERE card_id = ? AND (SELECT status FROM cards WHERE id = ?) = 'waiting'`).bind(id, id),
   ])
   if (!res.meta.changes) return { ok: false as const, error: "The card changed while you reopened it. Check it with get_card." }
   return { ok: true as const, card: (await reread(env, card))! }
@@ -730,7 +763,7 @@ export async function addMyNote(env: Env, id: number, body: string) {
 /** Take back a note Miguel just added. Only his own notes. */
 export async function removeMyNote(env: Env, cardId: number, eventId: number) {
   const [res] = await env.DB.batch([
-    env.DB.prepare(`DELETE FROM card_events WHERE id = ? AND card_id = ? AND type = 'note' AND actor = 'me' AND card_id IN (SELECT id FROM cards WHERE person = ?)`).bind(eventId, cardId, PERSON),
+    env.DB.prepare(`DELETE FROM card_events WHERE id = ? AND card_id = ? AND type = 'note' AND actor = 'me' AND card_id IN (SELECT id FROM cards WHERE project_id IN ${VISIBLE_PROJECTS})`).bind(eventId, cardId, me(env)),
     eventStmt(env, "card.note_removed", cardId, { actor: "me", ifChanged: true }),
   ])
   return res.meta.changes > 0
@@ -778,6 +811,8 @@ export async function addContext(env: Env, id: number, input: { answer: string; 
       `UPDATE cards SET status = CASE WHEN status = 'needs_info' THEN 'waiting' ELSE status END, followups = ?, details = ?, choices = ?, recommended = ?, default_at = MAX(default_at, ?), notified_at = NULL, updated_at = ? WHERE id = ?`,
     ).bind(JSON.stringify(followups), input.details?.trim() || card.details, JSON.stringify(nextChoices), nextPick, t + DAY, t, id),
     cardEventStmt(env, id, "agent", "context_added", [input.answer.trim(), ...changes].join("\n\n"), { actorName: by, at: t }),
+    // Back in the next digest, for everyone who can see it.
+    env.DB.prepare(`DELETE FROM card_notified WHERE card_id = ?`).bind(id),
     eventStmt(env, "card.context_added", id, { actor: "agent", project: card.projectId, at: t }),
     touchStmt(env, card.projectId, t),
   ])
@@ -835,24 +870,24 @@ export async function guidelinesForCheck(env: Env, projectId: string, agent: str
 export async function checkForAgent(env: Env, project: string | undefined, agent: string) {
   const projectId = project ? slugify(project) : null
   const where = projectId ? `AND c.project_id = ?` : ``
-  const binds = projectId ? [PERSON, projectId] : [PERSON]
+  const binds = projectId ? [me(env), projectId] : [me(env)]
   const { results: answered } = await env.DB.prepare(
-    `${CARD_SELECT} WHERE c.person = ? AND c.status = 'answered' ${where} ORDER BY c.answered_at`,
+    `${CARD_SELECT} WHERE c.project_id IN ${VISIBLE_PROJECTS} AND c.status = 'answered' ${where} ORDER BY c.answered_at`,
   )
     .bind(...binds)
     .all()
   const { results: outcomes } = await env.DB.prepare(
-    `${CARD_SELECT} WHERE c.person = ? AND c.status IN ('declined','defaulted') AND c.delivered_at IS NULL ${where} ORDER BY c.updated_at`,
+    `${CARD_SELECT} WHERE c.project_id IN ${VISIBLE_PROJECTS} AND c.status IN ('declined','defaulted') AND c.delivered_at IS NULL ${where} ORDER BY c.updated_at`,
   )
     .bind(...binds)
     .all()
   const { results: needsInfo } = await env.DB.prepare(
-    `${CARD_SELECT} WHERE c.person = ? AND c.status = 'needs_info' ${where} ORDER BY c.updated_at`,
+    `${CARD_SELECT} WHERE c.project_id IN ${VISIBLE_PROJECTS} AND c.status = 'needs_info' ${where} ORDER BY c.updated_at`,
   )
     .bind(...binds)
     .all()
   const waitingRow = await env.DB.prepare(
-    `SELECT COUNT(*) AS n FROM cards c WHERE c.person = ? AND c.status = 'waiting' ${where}`,
+    `SELECT COUNT(*) AS n FROM cards c WHERE c.project_id IN ${VISIBLE_PROJECTS} AND c.status = 'waiting' ${where}`,
   )
     .bind(...binds)
     .first<{ n: number }>()
@@ -880,14 +915,14 @@ export async function checkForAgent(env: Env, project: string | undefined, agent
 export async function pendingCounts(env: Env, project?: string) {
   const projectId = project ? slugify(project) : null
   const where = projectId ? `AND project_id = ?` : ``
-  const binds = projectId ? [PERSON, projectId] : [PERSON]
+  const binds = projectId ? [me(env), projectId] : [me(env)]
   const r = await env.DB.prepare(
     `SELECT
       SUM(CASE WHEN status = 'answered' THEN 1 ELSE 0 END) AS answered,
       SUM(CASE WHEN status IN ('declined','defaulted') AND delivered_at IS NULL THEN 1 ELSE 0 END) AS outcomes,
       SUM(CASE WHEN status = 'needs_info' THEN 1 ELSE 0 END) AS needs_info,
       SUM(CASE WHEN status = 'waiting' THEN 1 ELSE 0 END) AS waiting
-     FROM cards WHERE person = ? ${where}`,
+     FROM cards WHERE project_id IN ${VISIBLE_PROJECTS} ${where}`,
   )
     .bind(...binds)
     .first<{ answered: number | null; outcomes: number | null; needs_info: number | null; waiting: number | null }>()
@@ -918,8 +953,8 @@ export type CardFilter = {
 }
 
 export async function listCards(env: Env, f: CardFilter) {
-  const where: string[] = [`c.person = ?`]
-  const binds: unknown[] = [PERSON]
+  const where: string[] = [`c.project_id IN ${VISIBLE_PROJECTS}`]
+  const binds: unknown[] = [me(env)]
   if (f.status?.length) {
     where.push(`c.status IN (${f.status.map(() => "?").join(",")})`)
     binds.push(...f.status)
@@ -976,36 +1011,37 @@ export async function listCards(env: Env, f: CardFilter) {
 
 export async function homeSummary(env: Env): Promise<HomeSummary> {
   const t = now()
+  const person = me(env)
   // Independent reads in one batch: one round trip, and one D1 call's worth of CPU instead of six (#83).
   const res = await env.DB.batch([
     // Counts only: no need to load and map up to 500 whole cards.
     env.DB.prepare(
       `SELECT c.kind AS kind, COUNT(*) AS n, SUM(c.effort = 'tap') AS quick, SUM(c.blocking = 1) AS blocking
-       FROM cards c WHERE c.person = ? AND c.status = 'waiting' AND c.type != 'task' AND (c.deferred_until IS NULL OR c.deferred_until <= ?)
+       FROM cards c WHERE c.project_id IN ${VISIBLE_PROJECTS} AND c.status = 'waiting' AND c.type != 'task' AND (c.deferred_until IS NULL OR c.deferred_until <= ?)
        GROUP BY c.kind`,
     )
-      .bind(PERSON, t),
-    env.DB.prepare(`SELECT COUNT(*) AS n FROM cards WHERE person = ? AND status = 'answered'`).bind(PERSON),
+      .bind(person, t),
+    env.DB.prepare(`SELECT COUNT(*) AS n FROM cards WHERE project_id IN ${VISIBLE_PROJECTS} AND status = 'answered'`).bind(person),
     projectsQuery(env),
     env.DB.prepare(
       `SELECT
-      (SELECT COUNT(*) FROM feedback_items i JOIN feedback_threads t ON t.id = i.thread_id WHERE t.person = ? AND i.deleted_at IS NULL AND i.author = 'agent' AND i.seen_by_me_at IS NULL) +
-      (SELECT COUNT(*) FROM feedback_comments m JOIN feedback_items i ON i.id = m.item_id JOIN feedback_threads t ON t.id = i.thread_id WHERE t.person = ? AND i.deleted_at IS NULL AND m.author = 'agent' AND m.seen_by_me_at IS NULL) AS n`,
+      (SELECT COUNT(*) FROM feedback_items i JOIN feedback_threads t ON t.id = i.thread_id WHERE t.id IN ${VISIBLE_THREADS} AND i.deleted_at IS NULL AND i.author = 'agent' AND i.seen_by_me_at IS NULL) +
+      (SELECT COUNT(*) FROM feedback_comments m JOIN feedback_items i ON i.id = m.item_id JOIN feedback_threads t ON t.id = i.thread_id WHERE t.id IN ${VISIBLE_THREADS} AND i.deleted_at IS NULL AND m.author = 'agent' AND m.seen_by_me_at IS NULL) AS n`,
     )
-      .bind(PERSON, PERSON),
+      .bind(person, person),
     // Tasks wait on their own list, so the project doors count decisions only.
-    env.DB.prepare(`SELECT c.project_id AS id, COUNT(*) AS n FROM cards c WHERE c.person = ? AND c.status = 'waiting' AND c.type != 'task' GROUP BY c.project_id`)
-      .bind(PERSON),
+    env.DB.prepare(`SELECT c.project_id AS id, COUNT(*) AS n FROM cards c WHERE c.project_id IN ${VISIBLE_PROJECTS} AND c.status = 'waiting' AND c.type != 'task' GROUP BY c.project_id`)
+      .bind(person),
     env.DB.prepare(
       `SELECT COUNT(*) AS n, COALESCE(SUM(c.blocking = 1), 0) AS blocking FROM cards c JOIN projects p ON p.id = c.project_id
-       WHERE c.person = ? AND c.status = 'waiting' AND c.type = 'task' AND p.archived_at IS NULL AND (c.deferred_until IS NULL OR c.deferred_until <= ?)`,
+       WHERE c.project_id IN ${VISIBLE_PROJECTS} AND c.status = 'waiting' AND c.type = 'task' AND p.archived_at IS NULL AND (c.deferred_until IS NULL OR c.deferred_until <= ?)`,
     )
-      .bind(PERSON, t),
+      .bind(person, t),
   ])
   const rows = <T>(i: number) => (res[i]?.results ?? []) as T[]
   const waitingRows = { results: rows<{ kind: string; n: number; quick: number; blocking: number }>(0) }
   const answeredRow = rows<{ n: number }>(1)[0]
-  const projects = rows<Record<string, unknown>>(2).map(rowToProject)
+  const projects = rows<Record<string, unknown>>(2).map((r) => rowToProject(r, person))
   const fb = rows<{ n: number }>(3)[0]
   const projectRows = { results: rows<{ id: string; n: number }>(4) }
   const taskRow = rows<{ n: number; blocking: number }>(5)[0]

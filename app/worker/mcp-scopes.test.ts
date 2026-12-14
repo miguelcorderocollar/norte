@@ -50,7 +50,7 @@ import { fakeD1 } from "./test/fake-d1"
 async function withData(scopes: string[]) {
   const { db, DB } = fakeD1()
   for (const f of readdirSync("migrations").sort()) db.exec(readFileSync(join("migrations", f), "utf8"))
-  const env = { DB } as unknown as Env
+  const env = { DB, VIEWER: { person: "me", userId: null } } as unknown as Env
   const full = await connectWith(env, ["read", "write", "feedback"])
   // A first card creates project "p"; the thread then belongs to it, so it shows in that project's footer.
   await full.callTool({ name: "ask", arguments: { project: "p", ask: "Set things up?", why: "needed", default_action: "skip", kind: "ideas", effort: "tap" } })

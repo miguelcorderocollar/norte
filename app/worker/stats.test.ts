@@ -11,7 +11,7 @@ const DAY = 24 * H
 describe("getStats", () => {
   const { db, DB, counter } = fakeD1()
   for (const f of readdirSync("migrations").sort()) db.exec(readFileSync(join("migrations", f), "utf8"))
-  const env = { DB } as unknown as Env
+  const env = { DB, VIEWER: { person: "me", userId: null } } as unknown as Env
   const thisWeek = weekStart(Date.now())
   const card = db.prepare(
     `INSERT INTO cards (project_id, type, ask, why, default_action, default_at, kind, effort, status, answer, created_at, answered_at, updated_at)

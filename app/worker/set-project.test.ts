@@ -12,7 +12,7 @@ import { fakeD1 } from "./test/fake-d1"
 async function setup() {
   const { db, DB } = fakeD1()
   for (const f of readdirSync("migrations").sort()) db.exec(readFileSync(join("migrations", f), "utf8"))
-  const env = { DB } as unknown as Env
+  const env = { DB, VIEWER: { person: "me", userId: null } } as unknown as Env
   const server = buildServer(env, { name: "test", scopes: new Set(MCP_SCOPE_IDS) }, { waitUntil() {} } as unknown as ExecutionContext)
   const [a, b] = InMemoryTransport.createLinkedPair()
   const client = new Client({ name: "t", version: "1" })

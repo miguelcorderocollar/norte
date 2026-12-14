@@ -1,4 +1,5 @@
-import { PERSON, type Env } from "./env"
+import { VISIBLE_PROJECTS } from "./access"
+import { me, type Env } from "./env"
 import { getSettings } from "./settings"
 import { base64 } from "./util"
 
@@ -38,7 +39,7 @@ export function looksWrongLanguage(text: string) {
 
 /** Names Whisper tends to mishear; a hint in the prompt steers both language and spelling. */
 async function hint(env: Env) {
-  const { results } = await env.DB.prepare(`SELECT name FROM projects WHERE person = ? AND archived_at IS NULL ORDER BY last_activity_at DESC LIMIT 8`).bind(PERSON).all<{ name: string }>().catch(() => ({ results: [] as { name: string }[] }))
+  const { results } = await env.DB.prepare(`SELECT name FROM projects WHERE id IN ${VISIBLE_PROJECTS} AND archived_at IS NULL ORDER BY last_activity_at DESC LIMIT 8`).bind(me(env)).all<{ name: string }>().catch(() => ({ results: [] as { name: string }[] }))
   const names = results.map((r) => r.name.slice(0, 30)).join(", ")
   return `Feedback notes for coding agents, spoken in English or Spanish.${names ? ` Projects: ${names}.` : ""}`
 }

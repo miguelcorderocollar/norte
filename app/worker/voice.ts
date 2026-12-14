@@ -1,7 +1,9 @@
 import { ACTION_KIND, callCost, DEFAULT_VOICE_MODEL, emptyCounts, emptyUsage, VOICE_TRANSCRIBE_MODEL, realtimeTools, voiceModelOf } from "@shared/voice"
 import type { VoiceAction, VoiceCall, VoiceCounts, VoiceSession, VoiceUsage, VoiceUsageToday } from "@shared/voice"
+import { DEFAULT_SETTINGS } from "@shared/model"
 import { listCards } from "./cards"
-import { PERSON, type Env } from "./env"
+import { VISIBLE_PROJECTS } from "./access"
+import { me, type Env } from "./env"
 import { getSettings } from "./settings"
 import { localParts, now, parseJson, toMinutes } from "./util"
 
@@ -34,7 +36,7 @@ function dayStart(t: number, timeZone: string) {
 async function usedToday(env: Env, settingsTz: string) {
   const t = now()
   const { results } = await env.DB.prepare(`SELECT started_at, ended_at, seconds FROM voice_calls WHERE person = ? AND started_at >= ?`)
-    .bind(PERSON, dayStart(t, settingsTz))
+    .bind(me(env), dayStart(t, settingsTz))
     .all<{ started_at: number; ended_at: number | null; seconds: number }>()
   let used = 0
   for (const r of results) used += r.ended_at ? r.seconds : Math.min(ORPHAN_SECONDS, Math.max(0, Math.round((t - r.started_at) / 1000)))
@@ -44,21 +46,28 @@ async function usedToday(env: Env, settingsTz: string) {
 /** The model a call uses: the one in Settings, but only the admin gets anything other than the default (#167). */
 export const callModel = (saved: unknown, admin: boolean) => voiceModelOf(admin ? saved : DEFAULT_VOICE_MODEL)
 
+/**
+ * Minutes a day a person may call. Calls spend the admin's OpenAI key, so only the admin can raise the limit
+ * past the default (#88); anyone else can only lower it.
+ */
+export const dailyMinutes = (saved: number, admin: boolean) => (admin ? saved : Math.min(saved, DEFAULT_SETTINGS.voiceDailyMinutes))
+
 export async function voiceUsage(env: Env, admin: boolean): Promise<VoiceUsageToday> {
   const s = await getSettings(env)
   const used = await usedToday(env, s.timezone)
-  const cap = Math.max(0, Math.round(s.voiceDailyMinutes * 60))
+  const capMinutes = dailyMinutes(s.voiceDailyMinutes, admin)
+  const cap = Math.max(0, Math.round(capMinutes * 60))
   // Cost per minute comes from calls on the chosen model only (calls from before the switch were all the default model).
   const model = callModel(s.voiceModel, admin)
   const sum = await env.DB.prepare(
     `SELECT COALESCE(SUM(cost_usd), 0) AS cost, COALESCE(SUM(seconds), 0) AS secs FROM voice_calls WHERE person = ? AND ended_at IS NOT NULL AND seconds >= 20 AND COALESCE(model, ?) = ?`,
   )
-    .bind(PERSON, voiceModelOf(null).id, model.id)
+    .bind(me(env), voiceModelOf(null).id, model.id)
     .first<{ cost: number; secs: number }>()
   const measured = !!sum && sum.secs >= 60
   return {
     enabled: s.voiceEnabled,
-    capMinutes: s.voiceDailyMinutes,
+    capMinutes,
     usedSeconds: used,
     remainingSeconds: Math.max(0, cap - used),
     costPerMinute: measured ? sum!.cost / (sum!.secs / 60) : model.baselinePerMin,
@@ -114,10 +123,12 @@ export async function createVoiceSession(env: Env, admin: boolean): Promise<{ st
   const s = await getSettings(env)
   if (!s.voiceEnabled) return { status: 403, body: { error: "Voice calls are switched off in Settings." } }
   if (!env.OPENAI_API_KEY) return { status: 503, body: { error: "Voice calls need an OpenAI key. Add OPENAI_API_KEY (see docs/RUNNING.md)." } }
-  const cap = Math.round(s.voiceDailyMinutes * 60)
+  const capMinutes = dailyMinutes(s.voiceDailyMinutes, admin)
+  const cap = Math.round(capMinutes * 60)
   const used = await usedToday(env, s.timezone)
   const remaining = Math.min(MAX_CALL_SECONDS, cap - used)
-  if (remaining < 30) return { status: 429, body: { error: `You've used today's ${s.voiceDailyMinutes} minutes of calls. Change the limit in Settings if you need more.` } }
+  if (remaining < 30)
+    return { status: 429, body: { error: `You've used today's ${capMinutes} minutes of calls.${admin ? " Change the limit in Settings if you need more." : ""}` } }
 
   const model = callModel(s.voiceModel, admin).id // never a client string: only an id from the allowlist, and Full only for the admin
   const snap = await snapshot(env)
@@ -152,7 +163,7 @@ export async function createVoiceSession(env: Env, admin: boolean): Promise<{ st
   if (!data.value) return { status: 502, body: { error: "Couldn't start the call. OpenAI sent no secret." } }
 
   const t = now()
-  const row = await env.DB.prepare(`INSERT INTO voice_calls (person, started_at, model) VALUES (?, ?, ?) RETURNING id`).bind(PERSON, t, model).first<{ id: number }>()
+  const row = await env.DB.prepare(`INSERT INTO voice_calls (person, started_at, model) VALUES (?, ?, ?) RETURNING id`).bind(me(env), t, model).first<{ id: number }>()
   return {
     status: 200,
     body: { callId: row!.id, secret: data.value, expiresAt: (data.expires_at ?? 0) * 1000, model, remainingSeconds: remaining },
@@ -164,7 +175,7 @@ export async function endVoiceCall(
   id: number,
   input: { seconds: number; summary?: string; actions?: VoiceAction[]; usage?: Partial<VoiceUsage> },
 ) {
-  const started = await env.DB.prepare(`SELECT started_at, model FROM voice_calls WHERE id = ? AND person = ? AND ended_at IS NULL`).bind(id, PERSON).first<{ started_at: number; model: string | null }>()
+  const started = await env.DB.prepare(`SELECT started_at, model FROM voice_calls WHERE id = ? AND person = ? AND ended_at IS NULL`).bind(id, me(env)).first<{ started_at: number; model: string | null }>()
   if (!started) return null
   // The phone reports its own length; never believe more than the wall clock allows.
   const wall = Math.ceil((now() - started.started_at) / 1000)
@@ -174,7 +185,7 @@ export async function endVoiceCall(
   const row = await env.DB.prepare(
     `UPDATE voice_calls SET ended_at = ?, seconds = ?, summary = ?, actions = ?, usage = ?, cost_usd = ? WHERE id = ? AND person = ? AND ended_at IS NULL RETURNING *`,
   )
-    .bind(now(), seconds, input.summary?.trim().slice(0, 1000) || null, JSON.stringify(actions), JSON.stringify(usage), callCost(usage, seconds, started.model), id, PERSON)
+    .bind(now(), seconds, input.summary?.trim().slice(0, 1000) || null, JSON.stringify(actions), JSON.stringify(usage), callCost(usage, seconds, started.model), id, me(env))
     .first()
   return row ? getVoiceCall(env, id) : null
 }
@@ -213,10 +224,10 @@ async function withTallies(env: Env, rows: Record<string, unknown>[]) {
 export async function recordVoiceAction(env: Env, callId: number, a: { tool: string; cardId?: number; text?: string; at?: number }) {
   const kind = ACTION_KIND[String(a.tool)]
   if (!kind) return { error: "Not an action tool.", status: 400 as const }
-  const call = await env.DB.prepare(`SELECT started_at FROM voice_calls WHERE id = ? AND person = ?`).bind(callId, PERSON).first<{ started_at: number }>()
+  const call = await env.DB.prepare(`SELECT started_at FROM voice_calls WHERE id = ? AND person = ?`).bind(callId, me(env)).first<{ started_at: number }>()
   if (!call || now() - call.started_at > (MAX_CALL_SECONDS + 600) * 1000) return { error: "Not found.", status: 404 as const }
   const cardId = Number.isInteger(a.cardId) ? (a.cardId as number) : null
-  const project = cardId ? await env.DB.prepare(`SELECT project_id FROM cards WHERE id = ?`).bind(cardId).first<{ project_id: string }>() : null
+  const project = cardId ? await env.DB.prepare(`SELECT project_id FROM cards WHERE id = ? AND project_id IN ${VISIBLE_PROJECTS}`).bind(cardId, me(env)).first<{ project_id: string }>() : null
   await env.DB.prepare(`INSERT INTO voice_call_actions (call_id, kind, tool, card_id, project_id, text, at) VALUES (?, ?, ?, ?, ?, ?, ?)`)
     .bind(callId, kind, a.tool, project ? cardId : null, project?.project_id ?? null, String(a.text ?? "").slice(0, 400), now())
     .run()
@@ -224,7 +235,7 @@ export async function recordVoiceAction(env: Env, callId: number, a: { tool: str
 }
 
 export async function getVoiceCall(env: Env, id: number) {
-  const row = await env.DB.prepare(`SELECT * FROM voice_calls WHERE id = ? AND person = ?`).bind(id, PERSON).first()
+  const row = await env.DB.prepare(`SELECT * FROM voice_calls WHERE id = ? AND person = ?`).bind(id, me(env)).first()
   return row ? (await withTallies(env, [row]))[0] : null
 }
 
@@ -232,7 +243,7 @@ export async function listVoiceCalls(env: Env, opts: { limit?: number; project?:
   const limit = Math.min(Math.max(opts.limit ?? 20, 1), 200)
   const filter = opts.project ? `AND id IN (SELECT call_id FROM voice_call_actions WHERE project_id = ?)` : ""
   const { results } = await env.DB.prepare(`SELECT * FROM voice_calls WHERE person = ? AND ended_at IS NOT NULL ${filter} ORDER BY started_at DESC LIMIT ?`)
-    .bind(...[PERSON, ...(opts.project ? [opts.project] : []), limit])
+    .bind(...[me(env), ...(opts.project ? [opts.project] : []), limit])
     .all()
   return withTallies(env, results)
 }
@@ -242,7 +253,7 @@ export async function removeVoiceAction(env: Env, callId: number, a: { tool: str
   await env.DB.prepare(
     `DELETE FROM voice_call_actions WHERE id = (SELECT a.id FROM voice_call_actions a JOIN voice_calls c ON c.id = a.call_id WHERE a.call_id = ? AND c.person = ? AND a.tool = ? AND a.text = ? ORDER BY a.id DESC LIMIT 1)`,
   )
-    .bind(callId, PERSON, String(a.tool), String(a.text ?? "").slice(0, 400))
+    .bind(callId, me(env), String(a.tool), String(a.text ?? "").slice(0, 400))
     .run()
   return { ok: true as const }
 }
