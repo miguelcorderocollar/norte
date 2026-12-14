@@ -32,6 +32,26 @@ Miguel answered by voice note. What was decided:
 
 Approved on Norte card #25. The admin (the `ADMINS` secret, or else the oldest user) invites people by email or GitHub login. Projects belong to their owner, who can share them; members see and answer cards and notes only in shared projects. Agent keys and connected apps act as the person who made them. Settings are per person. Access is checked on the server in the API, MCP, search, the changes feed, push and voice. Choices made to keep it simple: project ids stay global (a taken id gets a clear error), project settings are owner-only, a removed person's projects stay but are hidden, and seen flags are shared.
 
+## Voice calls with the screen locked (2026-12-14, #194)
+
+Miguel's test (note 80): a call stops hearing him once the Android screen is locked. This is Chrome, not Norte, and a PWA can't fix it.
+
+- **Why.** Chrome keeps the mic going in the background only behind a feature (`AndroidEnableBackgroundMediaCapturing`) that is off by default and switched on just for desktop-class Android. The code says there is "no conclusion whether to enable this on mobile phones yet" ([media_switches.cc](https://source.chromium.org/chromium/chromium/src/+/main:media/base/media_switches.cc), [chrome_browser_field_trials.cc](https://source.chromium.org/chromium/chromium/src/+/main:chrome/browser/chrome_browser_field_trials.cc)). Without that foreground service, Android gives a background app silence from the mic ([Android docs](https://developer.android.com/media/platform/sharing-audio-input)). The track stays live and unmuted, so the page can't tell ([crbug 40660229](https://issues.chromium.org/issues/40660229), [41480843](https://issues.chromium.org/issues/41480843)). An installed PWA and a TWA both run on Chrome, so the same applies.
+- **What works locked:** the connection and, most likely, Norte's voice. **What doesn't:** the mic. Norte hears silence.
+- **Doesn't help:** the screen wake lock (it keeps the screen on, but the power button still locks), Media Session (controls only), Document Picture-in-Picture (desktop only). Video Picture-in-Picture keeps the mic while you switch apps ([crbug 491996749](https://issues.chromium.org/issues/491996749)), but not with the screen off.
+- **iPhone:** the same or worse. Installed web apps lose the mic in the background or locked ([WebKit 239602](https://bugs.webkit.org/show_bug.cgi?id=239602)).
+- **How Meet, Discord and WhatsApp do it:** on phones they send you to their native apps.
+
+**Built (#194):** pocket mode, a moon button during a call. The screen stays on (wake lock), black and full screen, and ignores taps; hold it to come back. The page stays visible, so the mic keeps working. The call also notices when the mic was cut (no mic energy at all while hidden), tells the model so it asks Miguel to repeat, and remembers it on that phone to say "use pocket mode instead" next time. A short network blip (`disconnected`) no longer ends the call; it gets 15 seconds.
+
+**Options for real locked-screen calls, later:**
+- **A. Pocket mode only (now).** Free. Costs some battery (a black OLED screen uses little) and the power button must stay untouched.
+- **B. A thin native Android app** (for example Capacitor around the PWA) with its own microphone foreground service, started while the app is open. Works locked. About a day of agent work plus Play Store or sideloading. Would also bring native push.
+- **C. A phone number** (Twilio, about $1 a month plus about $0.01 a minute). Works anywhere, even with no app open. More moving parts.
+- **D. Wait for Chrome** to switch the feature on for phones. No date.
+
+**Recommendation:** A now. If Miguel wants to cycle with the phone locked, B, since the native app is where the phone app was going anyway (decision 5).
+
 ## Status: v0 built, running locally (2026-12-13)
 
 Every area works on your laptop: Home (doors), one-card focus, Cards (was Browse; search, project, kind, effort, status), card detail with history, Projects (per-project stage, guidelines and interrupt), Notes (was Feedback; threads, with a General thread per project that quick notes land in), Settings (notifications, push, voice, agent keys, theme). The MCP server has 18 tools. Search is in the header on every screen (also `/` or Ctrl/Cmd+K) and each feedback page has a filter box. The agent skill and an install script are in the repo. How to run it: [RUNNING.md](RUNNING.md).

@@ -1,10 +1,13 @@
-import { useEffect, useRef } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
+import { createPortal } from "react-dom"
 import { Link } from "react-router"
-import { ArrowLeft01Icon, Call02Icon, CallEnd01Icon, Mic01Icon, MicOff01Icon } from "@hugeicons/core-free-icons"
+import { ArrowLeft01Icon, Call02Icon, CallEnd01Icon, Mic01Icon, MicOff01Icon, Moon02Icon } from "@hugeicons/core-free-icons"
 import { Icon } from "@/components/icons"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { callSupported, useVoiceCall, type CallState } from "@/lib/call"
+import { isPhone, micCutSeen } from "@/lib/call-background"
+import { haptic } from "@/lib/haptics"
 import { useHome, useMe, useVoiceCalls, useVoiceUsage } from "@/lib/api"
 import { ago } from "@/lib/time"
 import { ActionList, CallSummaryCard, CountChips, mmss } from "@/components/call-summary"
@@ -47,6 +50,58 @@ function Orb({ state }: { state: CallState }) {
   )
 }
 
+/** How long a press wakes the pocket screen. Long enough that a pocket can't do it. */
+const HOLD_MS = 800
+
+/**
+ * Pocket mode: a black screen that ignores taps. The call's wake lock keeps the screen on, so the page stays
+ * visible and the phone keeps the mic (a locked Android phone gives the page silence). Hold to come back.
+ */
+function Pocket({ state, seconds, onExit }: { state: CallState; seconds: number; onExit: () => void }) {
+  const timer = useRef<number | undefined>(undefined)
+  const [holding, setHolding] = useState(false)
+  useEffect(() => {
+    // Full screen hides the status bar too. The tap on the moon button is what allows it.
+    document.documentElement.requestFullscreen?.({ navigationUI: "hide" }).catch(() => {})
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onExit()
+    window.addEventListener("keydown", onKey)
+    return () => {
+      window.removeEventListener("keydown", onKey)
+      window.clearTimeout(timer.current)
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => {})
+    }
+  }, [onExit])
+  const down = () => {
+    setHolding(true)
+    timer.current = window.setTimeout(() => {
+      haptic("tick")
+      onExit()
+    }, HOLD_MS)
+  }
+  const up = () => {
+    setHolding(false)
+    window.clearTimeout(timer.current)
+  }
+  // Pure black in both themes: on an OLED screen black pixels are off, so this costs little battery.
+  return createPortal(
+    <div
+      role="dialog"
+      aria-label="Pocket mode. Press and hold to come back."
+      className="fixed inset-0 z-[100] flex touch-none flex-col items-center justify-center gap-3 bg-black select-none"
+      onPointerDown={down}
+      onPointerUp={up}
+      onPointerCancel={up}
+      onPointerLeave={up}
+      onContextMenu={(e) => e.preventDefault()}
+    >
+      <span className={cn("size-2 rounded-full bg-white/20 transition-colors", state === "speaking" && "bg-white/50")} />
+      <p className="text-sm text-white/35 tabular-nums">{mmss(seconds)}</p>
+      <p className="text-xs text-white/25">{holding ? "Keep holding" : "Hold to come back"}</p>
+    </div>,
+    document.body,
+  )
+}
+
 export function CallPage() {
   const me = useMe()
   const home = useHome()
@@ -56,6 +111,9 @@ export function CallPage() {
   const endRef = useRef<HTMLDivElement>(null)
   const active = call.state !== "idle" && call.state !== "ended"
   const supported = callSupported()
+  const [pocket, setPocket] = useState(false)
+  const exitPocket = useCallback(() => setPocket(false), [])
+  const lockCut = isPhone() && micCutSeen()
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: "end", behavior: "smooth" })
@@ -85,7 +143,15 @@ export function CallPage() {
           <div className="flex flex-col items-center gap-1 text-center text-sm text-muted-foreground">
             <p>{home.data ? `${softCount(home.data.waiting).replace(/^./, (c) => c.toUpperCase())}. Norte will walk you through it.` : "Norte will walk you through what's waiting."}</p>
             <p>Hands-free. Say what to do and it does it, with a chime.</p>
+            {lockCut && <p>Locking this phone cuts the mic. Use pocket mode instead.</p>}
           </div>
+        )}
+
+        {active && call.micCut && (
+          <Alert className="w-full">
+            <AlertTitle>The phone cut the mic while locked</AlertTitle>
+            <AlertDescription>Norte heard nothing while the screen was off. Use pocket mode instead: the screen stays on, black, and ignores taps.</AlertDescription>
+          </Alert>
         )}
 
         {call.error && (
@@ -163,6 +229,9 @@ export function CallPage() {
             <Button size="icon-lg" variant="destructive" className="size-20 rounded-full [&_svg]:size-9" aria-label="End call" onClick={call.end}>
               <Icon icon={CallEnd01Icon} size={32} />
             </Button>
+            <Button size="icon-lg" variant="outline" className="size-16 rounded-full [&_svg]:size-7" aria-label="Pocket mode" onClick={() => setPocket(true)}>
+              <Icon icon={Moon02Icon} size={26} />
+            </Button>
           </>
         ) : (
           <div className="flex w-full flex-col items-center gap-2">
@@ -170,7 +239,10 @@ export function CallPage() {
               size="lg"
               className="h-16 w-full max-w-xs text-lg"
               disabled={!supported || !!noKey || !!blocked}
-              onClick={call.start}
+              onClick={() => {
+                setPocket(false)
+                void call.start()
+              }}
             >
               <Icon icon={Call02Icon} data-icon="inline-start" />
               {call.state === "ended" ? "Call again" : "Start the call"}
@@ -183,6 +255,7 @@ export function CallPage() {
           </div>
         )}
       </div>
+      {active && pocket && <Pocket state={call.state} seconds={call.seconds} onExit={exitPocket} />}
     </div>
   )
 }
