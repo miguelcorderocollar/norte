@@ -231,6 +231,8 @@ type Undo = (qc: QueryClient) => void
 type OptimisticOptions<V, R> = {
   /** Set for actions that survive a reload while offline (see lib/offline.ts). */
   mutationKey?: QueryKey
+  /** Run in order with other sends in this scope, without being saved for a reload. Keyed mutations use "card-actions". */
+  scope?: string
   mutationFn: (v: V) => Promise<R>
   /** Query-key prefixes this action changes. Without `apply` returning its own undo, they are snapshotted and restored on failure. */
   touches: QueryKey[] | ((v: V) => QueryKey[])
@@ -262,7 +264,7 @@ export function useOptimistic<V, R = unknown>(o: OptimisticOptions<V, R>) {
   // and saved sends share: it gets its own, unscoped and unsaved copy (the recording can't be replayed after a reload).
   const useVariant = (queued: boolean): UseMutationResult<R, Error, V, { undo: Undo }> => useMutation<R, Error, V, { undo: Undo }>({
     mutationKey: queued ? o.mutationKey : undefined,
-    scope: queued && o.mutationKey ? { id: "card-actions" } : undefined,
+    scope: queued && o.mutationKey ? { id: "card-actions" } : queued && o.scope ? { id: o.scope } : undefined,
     mutationFn: async (v) => {
       const voice = (v as { voice?: VoiceNote }).voice
       if (!voice || !o.fill) return o.mutationFn(v)
@@ -599,6 +601,40 @@ export function useCardActions() {
       (v, text) => ({ ...v, body: text })
     ),
   }
+}
+
+/** Where a card sits in each cached list, read before an action takes it out, so Undo can put it back in place. */
+export function cardPlaces(qc: QueryClient, id: number): [QueryKey, number][] {
+  return qc.getQueriesData<Card[]>({ queryKey: ["cards"] }).flatMap(([key, list]) => {
+    const index = list?.findIndex((c) => c.id === id) ?? -1
+    return index < 0 ? [] : [[key, index] as [QueryKey, number]]
+  })
+}
+
+/**
+ * Take back an answer given a moment ago (the Undo on a swipe's toast). `card` is the card as it was before the
+ * answer: it goes back where it was at once. The server refuses once an agent has the answer; then the answer stays.
+ */
+export function useUndoAnswer() {
+  return useOptimistic<{ card: Card; places: [QueryKey, number][] }, Card>({
+    failTitle: "Couldn't undo that",
+    // Behind the answer it takes back, even when that one is still on its way.
+    scope: "card-actions",
+    touches: (v) => cardKeys(v.card.id),
+    mutationFn: (v) => api<Card>(`/cards/${v.card.id}/undo-answer`, { method: "POST", json: { deferredUntil: v.card.deferredUntil } }),
+    apply: (qc, { card, places }) => {
+      qc.setQueryData<{ card: Card; events: CardEvent[] }>(["card", card.id], (d) => d && { ...d, card })
+      for (const [key, index] of places) {
+        qc.setQueryData<Card[]>(key, (list) => {
+          if (!list) return list
+          if (list.some((c) => c.id === card.id)) return list.map((c) => (c.id === card.id ? card : c))
+          const next = [...list]
+          next.splice(Math.min(index, next.length), 0, card)
+          return next
+        })
+      }
+    },
+  })
 }
 
 /** One end of a link: what the other side's chip shows. */

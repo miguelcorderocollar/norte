@@ -17,7 +17,6 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { useCards, useProjects } from "@/lib/api"
 import { useCollapsed } from "@/lib/collapsed"
-import { swipeTarget, useSwipeTabs } from "@/lib/swipe-tabs"
 import { cn } from "@/lib/utils"
 
 export const STATUS_TABS = {
@@ -97,11 +96,6 @@ export function CardsPage() {
   const active = filterCount(filters)
 
   const { search } = useLocation()
-  const tabKeys = Object.keys(STATUS_TABS) as Tab[]
-  const swipe = useSwipeTabs((step) => {
-    const to = swipeTarget(tabKeys, tab, step)
-    if (to) set("tab", to === "waiting" ? null : to)
-  })
 
   const projects = useProjects()
   const cards = useCards({
@@ -189,8 +183,8 @@ export function CardsPage() {
         </DrawerContent>
       </Drawer>
 
-      {/* Swipe sideways to change tab (phone). The list keeps scrolling up and down as usual. */}
-      <div className="flex min-h-[60svh] flex-col gap-5" {...swipe}>
+      {/* Tabs change by tap only: a sideways swipe belongs to the row under the finger (#177). */}
+      <div className="flex min-h-[60svh] flex-col gap-5">
       {cards.isLoading ? (
         <div className="flex flex-col gap-2">
           {[0, 1, 2].map((i) => (
@@ -207,7 +201,7 @@ export function CardsPage() {
               {!collapsed.has(g.key) &&
                 g.cards.map((c) =>
                   tab === "tasks" ? (
-                    <TaskRow key={c.id} card={c} queue={queue} hideProject={group === "project"} />
+                    <TaskRow key={c.id} card={c} queue={queue} swipe hideProject={group === "project"} />
                   ) : (
                     <CardRow key={c.id} card={c} queue={queue} quickSnooze hideProject={group === "project"} hidePriority={group === "priority"} />
                   ),
