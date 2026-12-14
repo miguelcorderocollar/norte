@@ -24,6 +24,7 @@ import { LinkChips } from "./link-chips"
 import { LinkToDialog } from "./link-picker"
 import { RelationChips } from "./relation-chips"
 import { VoiceInput } from "./voice-input"
+import { CantNote } from "./cant-note"
 import { focusReply, onCardCommand } from "./desktop/keys"
 import type { VoiceNote } from "@/lib/voice-note"
 
@@ -106,6 +107,8 @@ function CardForm({ card, onDone, draft, hideContext }: Props & { draft?: Stored
   const [moreOpen, setMoreOpen] = useState(false)
   const [linking, setLinking] = useState(false)
   const waiting = card.status === "waiting" || card.status === "needs_info" || changing
+  // On a desktop "Can't do" opens a small note box under the buttons; on the phone, the dialog.
+  const desktop = useIsDesktop()
 
   // Everything below is optimistic: the screen changes now, and a failure rolls back with a toast (see useOptimistic).
   const answer = (choice?: string, text?: string, via: "tap" | "text" | "voice" = "tap", voice?: VoiceNote) => {
@@ -272,7 +275,14 @@ function CardForm({ card, onDone, draft, hideContext }: Props & { draft?: Stored
                   Done
                   <KeyHint>1</KeyHint>
                 </Button>
-                <Button size="lg" data-kbd="act" variant="outline" className="h-12 flex-1 text-base" onClick={() => setCantOpen(true)}>
+                <Button
+                  size="lg"
+                  data-kbd="act"
+                  variant="outline"
+                  aria-expanded={desktop ? cantOpen : undefined}
+                  className={cn("h-12 flex-1 text-base", desktop && cantOpen && "border-primary bg-accent text-accent-foreground hover:bg-accent")}
+                  onClick={() => setCantOpen(!cantOpen)}
+                >
                   Can't do
                   <Kbd className="hidden lg:inline-flex">2</Kbd>
                 </Button>
@@ -306,6 +316,8 @@ function CardForm({ card, onDone, draft, hideContext }: Props & { draft?: Stored
               <Icon icon={MoreHorizontalIcon} size={22} />
             </Button>
           </div>
+
+          {isTask && desktop && cantOpen && <CantNote onSend={(text) => taskOutcome(TASK_CANT, text)} onCancel={() => setCantOpen(false)} />}
 
           {/* One input. Replying is the default; the dots switch it to a question or a note, and a label says so. */}
           {!isTask && (
@@ -433,7 +445,7 @@ function CardForm({ card, onDone, draft, hideContext }: Props & { draft?: Stored
         </DialogContent>
       </Dialog>
 
-      <Dialog open={cantOpen} onOpenChange={setCantOpen}>
+      <Dialog open={cantOpen && !desktop} onOpenChange={setCantOpen}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Can't do it?</DialogTitle>

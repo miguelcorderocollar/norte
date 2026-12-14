@@ -1,7 +1,9 @@
-import { useCallback, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { useLocation } from "react-router"
-import { Edit02Icon, Mic01Icon, SentIcon } from "@hugeicons/core-free-icons"
+import { Cancel01Icon, Edit02Icon, Mic01Icon, SentIcon } from "@hugeicons/core-free-icons"
 import { Button } from "@/components/ui/button"
+import { Kbd } from "@/components/ui/kbd"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { Dialog, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { toast } from "@/components/ui/toast"
 import { useVoiceNote } from "@/lib/voice"
@@ -14,6 +16,8 @@ import { cn } from "@/lib/utils"
 import { Icon } from "./icons"
 import { Waveform } from "./waveform"
 import { VoiceInput } from "./voice-input"
+import { onShellCommand } from "./desktop/commands"
+import { Keys, useKeys } from "./desktop/keys"
 
 /**
  * One button on every screen. Tap: it starts recording at once. Tap Send: the note is filed and an AI picks
@@ -21,9 +25,13 @@ import { VoiceInput } from "./voice-input"
  * give way to one panel (timer, live level bars, Cancel and Send) over a lightly blurred page.
  * Tap the blur and the panel shrinks to a small pill (dot, timer, level, Send): the page is clear and usable again,
  * and the recording goes on while you move around. Tap the pill for the panel (and Cancel) again.
- * This sits in the shell, outside the routes, so changing page never stops the recording.
+ * This sits in the shell, outside the routes and above the phone/desktop switch, so changing page or resizing
+ * the window never stops the recording.
+ *
+ * `desktop` (from 1024px): one quiet mic button, bottom right (typing is N and the sidebar's New note). Recording is a
+ * small pill in the same corner with no scrim, so the page stays fully usable. V starts it, V again sends it.
  */
-export function QuickFeedback({ aboveTabBar }: { aboveTabBar: boolean }) {
+export function QuickFeedback({ aboveTabBar, desktop = false }: { aboveTabBar: boolean; desktop?: boolean }) {
   const send = useQuickFeedback()
   const [typing, setTyping] = useState(false)
   const { pathname } = useLocation()
@@ -42,8 +50,59 @@ export function QuickFeedback({ aboveTabBar }: { aboveTabBar: boolean }) {
     void voice.start()
   }
   // The call screen has its own mic. A recording that is already running still shows, so it's never out of sight.
-  if (pathname.startsWith("/call") && !recording) return null
+  const hidden = pathname.startsWith("/call") && !recording
+  const toggle = () => (recording ? voice.stopAndSend() : !hidden && voice.state === "idle" && start())
+  useKeys(desktop ? { v: toggle } : {})
+  // The command palette's "Voice note".
+  useEffect(() => onShellCommand((c) => c === "voice-note" && !recording && !hidden && start()))
+  if (hidden) return null
   const time = `${Math.floor(voice.seconds / 60)}:${String(voice.seconds % 60).padStart(2, "0")}`
+
+  if (desktop)
+    return (
+      // Above anything docked to the bottom edge (a thread's composer): see lib/dock.ts.
+      <div className="pointer-events-none fixed right-6 bottom-[calc(var(--dock-bottom,0px)+1.5rem)] z-40 flex justify-end transition-[bottom] duration-200 ease-out">
+        {recording ? (
+          <div role="group" aria-label="Recording a voice note" className="pointer-events-auto flex h-11 origin-bottom-right items-center gap-2 rounded-full border bg-popover px-1.5 text-popover-foreground shadow-lg animate-in fade-in zoom-in-90 duration-200">
+            <Tooltip>
+              <TooltipTrigger render={<Button variant="ghost" size="icon-sm" className="rounded-full text-muted-foreground" aria-label="Cancel the recording" onClick={voice.cancel} />}>
+                <Icon icon={Cancel01Icon} size={16} />
+              </TooltipTrigger>
+              <TooltipContent>Cancel</TooltipContent>
+            </Tooltip>
+            <span className="size-2.5 shrink-0 animate-pulse rounded-full bg-destructive" aria-hidden />
+            <span className="min-w-[4ch] text-sm font-semibold tabular-nums" role="timer" aria-label={`Recording, ${time}`}>
+              {time}
+            </span>
+            <Waveform level={voice.level} bars={14} className="h-4 w-16" />
+            <Button size="sm" className="ml-1 rounded-full" onClick={voice.stopAndSend} aria-label="Send note: stop recording and file it">
+              <Icon icon={SentIcon} data-icon="inline-start" />
+              Send
+              <Kbd className="bg-primary-foreground/15 text-primary-foreground">V</Kbd>
+            </Button>
+          </div>
+        ) : (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <button
+                  type="button"
+                  onClick={start}
+                  aria-label="Add a note: record a voice note"
+                  className="pointer-events-auto flex size-11 items-center justify-center rounded-xl border bg-card text-muted-foreground shadow-md transition-[color,transform] outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 active:scale-95"
+                />
+              }
+            >
+              <Icon icon={Mic01Icon} size={20} />
+            </TooltipTrigger>
+            <TooltipContent side="left">
+              Voice note
+              <Keys keys="V" />
+            </TooltipContent>
+          </Tooltip>
+        )}
+      </div>
+    )
 
   return (
     <>
