@@ -260,6 +260,7 @@ export type FeedbackThread = {
   itemCount: number
   doneCount: number // addressed or won't do
   inProgressCount: number
+  addressedWeekCount: number // addressed in the last 7 days
   unseenByAgent: number // items + comments from me an agent hasn't seen
   unseenByMe: number // agent replies/status changes I haven't seen
 }

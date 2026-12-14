@@ -55,6 +55,43 @@ function FilterBox({ value, onChange, placeholder }: { value: string; onChange: 
   )
 }
 
+export type NoteCounts = { open: number; inProgress: number; addressedWeek: number }
+const WEEK = 7 * 24 * 3600 * 1000
+
+/** Quiet counts for the Notes header, from the threads already loaded. Open means still waiting for an agent. */
+export function threadCounts(threads: FeedbackThread[]): NoteCounts {
+  return threads.reduce((c, t) => ({ open: c.open + t.itemCount - t.doneCount - t.inProgressCount, inProgress: c.inProgress + t.inProgressCount, addressedWeek: c.addressedWeek + t.addressedWeekCount }), { open: 0, inProgress: 0, addressedWeek: 0 })
+}
+
+/** The same counts for one thread, from its items. */
+export function itemCounts(items: FeedbackItem[]): NoteCounts {
+  const week = Date.now() - WEEK
+  return {
+    open: items.filter((i) => i.status === "new" || i.status === "seen").length,
+    inProgress: items.filter((i) => i.status === "in_progress").length,
+    addressedWeek: items.filter((i) => i.status === "addressed" && i.updatedAt > week).length,
+  }
+}
+
+/** Small counts instead of a sentence. Zeros are left out, and nothing shows when all are zero. */
+export function NoteStats({ counts, className }: { counts: NoteCounts; className?: string }) {
+  const bits = [
+    { n: counts.open, label: "open" },
+    { n: counts.inProgress, label: "in progress" },
+    { n: counts.addressedWeek, label: "addressed this week" },
+  ].filter((b) => b.n > 0)
+  if (!bits.length) return null
+  return (
+    <p aria-label="Note counts" className={cn("flex flex-wrap gap-x-3 gap-y-0.5 text-sm text-muted-foreground", className)}>
+      {bits.map((b) => (
+        <span key={b.label}>
+          <span className="font-semibold text-foreground tabular-nums">{b.n}</span> {b.label}
+        </span>
+      ))}
+    </p>
+  )
+}
+
 export function NotesPage() {
   const { data, isLoading } = useThreads()
   const [show, setShow] = useState<"open" | "closed">("open")
@@ -70,11 +107,15 @@ export function NotesPage() {
       for (const h of found.data.feedback) if (h.threadId && h.kind !== "thread" && !m.has(h.threadId)) m.set(h.threadId, h)
     return m
   }, [filtering, found.data])
+  const open = useMemo(() => (data ?? []).filter((t) => t.status === "open"), [data])
   const threads = (data ?? []).filter((t) => (filtering ? matchesAll(`${t.title} ${t.description ?? ""} ${t.projectName ?? ""}`, filter) || inside.has(t.id) : t.status === show))
 
   return (
     <div className="flex flex-col gap-5">
-      <PageHeader title="Notes" action={<NewThread />} />
+      <div className="flex flex-col gap-1.5">
+        <PageHeader title="Notes" action={<NewThread />} className="mb-0" />
+        <NoteStats counts={threadCounts(open)} />
+      </div>
       <div className="flex flex-wrap items-center gap-3">
         <div className="min-w-48 flex-1">
           <FilterBox value={filter} onChange={setFilter} placeholder="Filter threads and notes" />
@@ -298,11 +339,6 @@ export function ThreadPage() {
   if (isLoading) return <Skeleton className="h-40 w-full rounded-3xl" />
   if (!data) return <p className="text-muted-foreground">Thread not found.</p>
   const { thread } = data
-  const counts = {
-    addressed: data.items.filter((i) => i.status === "addressed").length,
-    total: data.items.length,
-    unread: data.items.filter((i) => i.author === "me" && !i.seenByAgentAt).length,
-  }
 
   return (
     <div className="flex flex-col gap-5">
@@ -331,10 +367,7 @@ export function ThreadPage() {
         }
       />
 
-      <p className="-mt-3 text-sm text-muted-foreground">
-        {counts.addressed} of {counts.total} addressed
-        {counts.unread > 0 ? ` · agents haven't read ${counts.unread === 1 ? "one" : counts.unread} of yours yet` : ""}
-      </p>
+      <NoteStats counts={itemCounts(data.items)} className="-mt-3" />
 
       {thread.status === "open" && (
         <VoiceInput

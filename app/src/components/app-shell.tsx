@@ -120,9 +120,9 @@ export function AppShell() {
   )
 }
 
-export function PageHeader({ title, description, action }: { title: string; description?: string; action?: React.ReactNode }) {
+export function PageHeader({ title, description, action, className }: { title: string; description?: string; action?: React.ReactNode; className?: string }) {
   return (
-    <header className="mb-6 flex items-start justify-between gap-4">
+    <header className={cn("mb-6 flex items-start justify-between gap-4", className)}>
       <div className="flex min-w-0 flex-col gap-1">
         <h1 className="text-[28px] leading-tight font-extrabold tracking-tight">{title}</h1>
         {description && <p className="text-sm text-muted-foreground">{description}</p>}

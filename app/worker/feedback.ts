@@ -8,10 +8,11 @@ import { isPending, now, parseJson } from "./util"
 
 type Row = Record<string, unknown>
 
-const THREAD_SELECT = `SELECT t.*, p.name AS project_name,
+const threadSelect = () => `SELECT t.*, p.name AS project_name,
   (SELECT COUNT(*) FROM feedback_items i WHERE i.thread_id = t.id) AS item_count,
   (SELECT COUNT(*) FROM feedback_items i WHERE i.thread_id = t.id AND i.status IN ('addressed', 'wont_do')) AS done_count,
   (SELECT COUNT(*) FROM feedback_items i WHERE i.thread_id = t.id AND i.status = 'in_progress') AS in_progress_count,
+  (SELECT COUNT(*) FROM feedback_items i WHERE i.thread_id = t.id AND i.status = 'addressed' AND i.updated_at > ${Math.floor(now()) - 7 * 24 * 3600 * 1000}) AS addressed_week_count,
   (SELECT COUNT(*) FROM feedback_items i WHERE i.thread_id = t.id AND i.author = 'me' AND i.seen_by_agent_at IS NULL)
     + (SELECT COUNT(*) FROM feedback_comments m JOIN feedback_items i ON i.id = m.item_id WHERE i.thread_id = t.id AND m.author = 'me' AND m.seen_by_agent_at IS NULL) AS unseen_by_agent,
   (SELECT COUNT(*) FROM feedback_items i WHERE i.thread_id = t.id AND i.author = 'agent' AND i.seen_by_me_at IS NULL)
@@ -33,6 +34,7 @@ function rowToThread(r: Row): FeedbackThread {
     itemCount: (r.item_count as number) ?? 0,
     doneCount: (r.done_count as number) ?? 0,
     inProgressCount: (r.in_progress_count as number) ?? 0,
+    addressedWeekCount: (r.addressed_week_count as number) ?? 0,
     unseenByAgent: (r.unseen_by_agent as number) ?? 0,
     unseenByMe: (r.unseen_by_me as number) ?? 0,
   }
@@ -49,14 +51,14 @@ export async function listThreads(env: Env, opts: { projectId?: string; status?:
     where.push(`t.status = ?`)
     binds.push(opts.status)
   }
-  const { results } = await env.DB.prepare(`${THREAD_SELECT} WHERE ${where.join(" AND ")} ORDER BY t.status = 'closed', t.is_inbox DESC, t.is_general DESC, t.updated_at DESC`)
+  const { results } = await env.DB.prepare(`${threadSelect()} WHERE ${where.join(" AND ")} ORDER BY t.status = 'closed', t.is_inbox DESC, t.is_general DESC, t.updated_at DESC`)
     .bind(...binds)
     .all()
   return results.map(rowToThread)
 }
 
 export async function getThread(env: Env, id: number) {
-  const r = await env.DB.prepare(`${THREAD_SELECT} WHERE t.id = ? AND t.person = ?`).bind(id, PERSON).first()
+  const r = await env.DB.prepare(`${threadSelect()} WHERE t.id = ? AND t.person = ?`).bind(id, PERSON).first()
   if (!r) return null
   const thread = rowToThread(r)
   const { results: items } = await env.DB.prepare(`SELECT * FROM feedback_items WHERE thread_id = ? ORDER BY created_at, id`)
