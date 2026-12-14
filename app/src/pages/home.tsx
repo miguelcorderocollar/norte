@@ -33,8 +33,9 @@ function Doors({ children }: { children: React.ReactNode }) {
 function Latest({ blocking, projects }: { blocking: number; projects: { id: string; name: string }[] }) {
   const [filter, setFilter] = useState("all")
   const cards = useCards({ status: ["waiting", "needs_info"], excludeType: ["task"], order: "recent", deferred: true, limit: 40 })
-  // Snoozed cards stay out of sight until their time comes.
-  const all = (cards.data ?? []).filter((c) => !(c.deferredUntil && c.deferredUntil > Date.now()))
+  // Snoozed cards stay out of sight until their time comes. The clock is read once per visit, so render stays pure.
+  const [openedAt] = useState(() => Date.now())
+  const all = (cards.data ?? []).filter((c) => !(c.deferredUntil && c.deferredUntil > openedAt))
   if (all.length === 0) return null
   const filters = [{ id: "all", label: "All" }, ...(blocking > 0 ? [{ id: "blocking", label: "Blocking" }] : []), ...projects.slice(0, 2).map((p) => ({ id: p.id, label: p.name }))]
   const active = filters.some((f) => f.id === filter) ? filter : "all"
