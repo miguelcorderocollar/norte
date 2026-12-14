@@ -5,8 +5,12 @@
 
 export const ABOUT_PATH = "/about"
 export const SIGNIN_PATH = "/signin"
+export const PRIVACY_PATH = "/privacy"
 
-export type Entry = "promo" | "signin" | "app"
+export type Entry = "promo" | "privacy" | "signin" | "app"
+
+/** The pages anyone can read, signed in or not. They load without the app. */
+export const isPublicPage = (pathname: string) => pathname === ABOUT_PATH || pathname === PRIVACY_PATH
 
 /** Addresses on `/` that mean "sign in now": an app's signed OAuth request, an invite, or a sign-in that failed. */
 const wantsSignIn = (search: string) => {
@@ -15,13 +19,14 @@ const wantsSignIn = (search: string) => {
 }
 
 /**
- * - `/about` is the promo page for everyone.
+ * - `/about` is the promo page for everyone, and `/privacy` the privacy page.
  * - Signed out: `/` is the promo page, unless the address asks for sign-in or this is the installed app.
  *   Every other address is sign-in, in place, so a deep link comes back to itself.
  * - Signed in: the app.
  */
 export function entryFor(at: { pathname: string; search: string; signedIn: boolean; standalone?: boolean }): Entry {
   if (at.pathname === ABOUT_PATH) return "promo"
+  if (at.pathname === PRIVACY_PATH) return "privacy"
   if (at.signedIn) return "app"
   if (at.pathname === "/" && !wantsSignIn(at.search) && !at.standalone) return "promo"
   return "signin"
@@ -32,10 +37,10 @@ export const MAX_RETURN = 1500
 
 /**
  * Where a plain sign-in comes back to: a deep link (`/cards/12`) returns to itself, and the addresses that
- * aren't a place in the app (`/`, `/signin`, `/about`) land on Home. Shares and "Connect Norte" have their own rules.
+ * aren't a place in the app (`/`, `/signin`, `/about`, `/privacy`) land on Home. Shares and "Connect Norte" have their own rules.
  */
 export function returnAfterSignIn(at: { pathname: string; search: string; hash: string }): string {
-  if (at.pathname === "/" || at.pathname === SIGNIN_PATH || at.pathname === ABOUT_PATH) return "/"
+  if (at.pathname === "/" || at.pathname === SIGNIN_PATH || isPublicPage(at.pathname)) return "/"
   // Only a plain path back into the app. `//host/x` or a backslash would read as another site (Better Auth refuses
   // them too, but then sign-in fails instead of landing on Home).
   if (!at.pathname.startsWith("/") || at.pathname.startsWith("//") || at.pathname.includes("\\")) return "/"

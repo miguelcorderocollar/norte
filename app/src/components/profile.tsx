@@ -13,7 +13,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { toast } from "@/components/ui/toast"
 import { api, useMe, useProfile, useProjects, type Me } from "@/lib/api"
 import { authClient } from "@/lib/auth"
-import { ABOUT_PATH, rememberSignedIn } from "@/lib/entry"
+import { ABOUT_PATH, PRIVACY_PATH, rememberSignedIn } from "@/lib/entry"
 import { clearNoteOutbox } from "@/lib/note-outbox"
 import { persister } from "@/lib/offline"
 import { cn } from "@/lib/utils"
@@ -101,6 +101,9 @@ export function ProfileCard() {
         {me.data?.user && <SignOut />}
         <Link to={ABOUT_PATH} className="text-sm font-bold text-brand underline-offset-4 hover:underline">
           About Norte
+        </Link>
+        <Link to={PRIVACY_PATH} className="text-sm font-bold text-brand underline-offset-4 hover:underline">
+          Privacy
         </Link>
       </div>
     </>

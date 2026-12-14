@@ -1,24 +1,20 @@
-import { Logo, Mark } from "@/components/logo"
-import { ABOUT_PATH, SIGNIN_PATH } from "@/lib/entry"
+import { Mark } from "@/components/logo"
+import { PRIVACY_PATH } from "@/lib/entry"
 import { cn } from "@/lib/utils"
 import { COPY } from "./promo-copy"
+import { Cta, PageFooter, PageHeader, useStartAtTop, WRAP, type PageProps } from "./promo-parts"
 
 /**
  * The promo page (#201, docs/promo-page.md): `/` for a signed-out visitor, `/about` for everyone.
- * It imports no router, no data layer and no component library, so a visitor loads it without the app.
- * `go` opens an address inside the app: the router's `navigate` in the app, a hand-over from the bare page.
+ * Like its parts (promo-parts.tsx), it imports nothing from the app, so a visitor loads it without the app.
  */
-export function PromoPage({ signedIn, go }: { signedIn: boolean; go: (path: string) => void }) {
-  const cta = { href: signedIn ? "/" : SIGNIN_PATH, label: signedIn ? COPY.openApp : COPY.signIn, go }
+export function PromoPage({ signedIn, go }: PageProps) {
+  const cta = { signedIn, go }
+  useStartAtTop()
 
   return (
     <div className="min-h-svh bg-background text-foreground">
-      <header className={cn(WRAP, "flex h-16 items-center justify-between")}>
-        <a href={ABOUT_PATH} onClick={(e) => e.preventDefault()} aria-label="Norte" className={cn("rounded-md", FOCUS)}>
-          <Logo className="h-7 text-foreground" />
-        </a>
-        <Cta {...cta} quiet />
-      </header>
+      <PageHeader {...cta} />
 
       <main>
         <section className={cn(WRAP, "grid items-center gap-x-16 gap-y-10 pt-8 lg:grid-cols-[minmax(0,1fr)_auto] lg:pt-14 lg:pb-20")}>
@@ -102,34 +98,12 @@ export function PromoPage({ signedIn, go }: { signedIn: boolean; go: (path: stri
           </div>
         </section>
       </main>
+      <PageFooter go={go} link={{ href: PRIVACY_PATH, label: COPY.privacy }} />
     </div>
   )
 }
 
-const WRAP = "mx-auto w-full max-w-6xl px-5 md:px-8"
 const H2 = "text-sm font-bold text-muted-foreground"
-const FOCUS = "outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
-
-/** The page's one action. A real link, so it opens in a new tab too; a plain tap stays in the page. */
-function Cta({ href, label, go, quiet }: { href: string; label: string; go: (path: string) => void; quiet?: boolean }) {
-  return (
-    <a
-      href={href}
-      onClick={(e) => {
-        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return
-        e.preventDefault()
-        go(href)
-      }}
-      className={cn(
-        "inline-flex shrink-0 items-center justify-center rounded-lg font-bold whitespace-nowrap transition-[background-color,scale] duration-150 ease-out select-none motion-safe:active:scale-[0.97]",
-        FOCUS,
-        quiet ? "h-9 border border-input bg-card px-3.5 text-sm hover:bg-muted" : "h-12 bg-primary px-6 text-base text-primary-foreground hover:bg-primary/85",
-      )}
-    >
-      {label}
-    </a>
-  )
-}
 
 /**
  * A real screen of the app (seeded demo data, `scripts/promo-shots.mjs`) in a plain phone outline.

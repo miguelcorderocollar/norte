@@ -84,7 +84,7 @@ const STEPS: { id: string; title: string; body: string; Visual: (p: StepProps) =
   {
     id: "norte",
     title: "Agents ask. You answer.",
-    body: "Your agents leave their questions here and keep working. Answer from your phone; they pick it up and carry on.",
+    body: "Your agents leave their questions here and keep working. Answer from your phone or your desk; they pick it up and carry on.",
     Visual: NorteVisual,
   },
   {

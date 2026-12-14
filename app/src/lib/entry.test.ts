@@ -15,6 +15,11 @@ describe("entryFor", () => {
     expect(at("/about")).toBe("promo")
     expect(at("/about", "", { signedIn: true })).toBe("promo")
   })
+  it("shows the privacy page on /privacy either way", () => {
+    expect(at("/privacy")).toBe("privacy")
+    expect(at("/privacy", "", { signedIn: true })).toBe("privacy")
+    expect(at("/privacy", "", { standalone: true })).toBe("privacy")
+  })
   it("keeps sign-in on / for an OAuth request, an invite and a failed sign-in", () => {
     expect(at("/", "?client_id=abc&sig=xyz&scope=cards")).toBe("signin")
     expect(at("/", "?email=someone%40example.com")).toBe("signin")
@@ -39,7 +44,8 @@ describe("returnAfterSignIn", () => {
     expect(back("/cards/12")).toBe("/cards/12")
     expect(back("/notes/3", "?tag=bug", "#item-7")).toBe("/notes/3?tag=bug#item-7")
   })
-  it("lands on Home from /, /signin and /about, dropping an invite or an error", () => {
+  it("lands on Home from /, /signin, /about and /privacy, dropping an invite or an error", () => {
+    expect(back("/privacy")).toBe("/")
     expect(back("/", "?email=someone%40example.com")).toBe("/")
     expect(back("/signin", "?error=FORBIDDEN")).toBe("/")
     expect(back("/about")).toBe("/")

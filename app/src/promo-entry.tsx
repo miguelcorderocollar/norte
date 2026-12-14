@@ -2,7 +2,8 @@ import { StrictMode, useEffect, useState } from "react"
 import type { Root } from "react-dom/client"
 
 import { ThemeProvider } from "@/components/theme-provider"
-import { rememberSignedIn } from "@/lib/entry"
+import { isPublicPage, PRIVACY_PATH, rememberSignedIn } from "@/lib/entry"
+import { PrivacyPage } from "@/pages/privacy"
 import { PromoPage } from "@/pages/promo"
 
 type Options = {
@@ -13,9 +14,24 @@ type Options = {
   loadApp: () => Promise<unknown>
 }
 
-/** The promo page on its own, without the app around it: what a signed-out visitor loads. */
+/** The promo and privacy pages on their own, without the app around them: what a signed-out visitor loads. */
 function Standalone({ signedIn: initial, check, enter, loadApp }: Options) {
   const [signedIn, setSignedIn] = useState(initial)
+  const [pathname, setPathname] = useState(location.pathname)
+
+  // Back and forward between the two pages. Once the app takes over the root, this is gone with the page.
+  useEffect(() => {
+    const onPop = () => setPathname(location.pathname)
+    window.addEventListener("popstate", onPop)
+    return () => window.removeEventListener("popstate", onPop)
+  }, [])
+
+  /** Promo and privacy swap in place. Anything else is the app's. */
+  const go = (path: string) => {
+    if (!isPublicPage(path)) return enter(path)
+    history.pushState(null, "", path)
+    setPathname(path)
+  }
 
   useEffect(() => {
     let live = true
@@ -36,7 +52,7 @@ function Standalone({ signedIn: initial, check, enter, loadApp }: Options) {
     return () => clearTimeout(timer)
   }, [loadApp])
 
-  return <PromoPage signedIn={signedIn} go={enter} />
+  return pathname === PRIVACY_PATH ? <PrivacyPage signedIn={signedIn} go={go} /> : <PromoPage signedIn={signedIn} go={go} />
 }
 
 export function mountPromo(root: Root, options: Options) {
