@@ -1,5 +1,6 @@
 import { isNoteTag, type NoteTag } from "@shared/model"
 import type { Env } from "./env"
+import { eventStmt } from "./events"
 
 /**
  * Auto-tag (#107): Jev, TypeSafe's decision model, picks one tag for a note.
@@ -70,11 +71,15 @@ export async function autoTagItem(env: Env, itemId: number, doFetch: typeof fetc
     .first<{ body: string; author: string; tag_source: string | null }>()
   if (!row || row.author !== "me" || row.tag_source === "manual") return false
   const guess = await jevTag(env, row.body, doFetch)
-  const res = await env.DB.prepare(
-    `UPDATE feedback_items SET tag = ?, tag_source = ? WHERE id = ? AND body = ? AND coalesce(tag_source, 'auto') != 'manual'`,
-  )
-    .bind(guess?.tag ?? null, guess ? "auto" : null, itemId, row.body)
-    .run()
+  // Rows that already hold this tag aren't rewritten, so only a real change logs a `note.tagged` event.
+  const tag = guess?.tag ?? null
+  const source = guess ? "auto" : null
+  const [res] = await env.DB.batch([
+    env.DB.prepare(
+      `UPDATE feedback_items SET tag = ?, tag_source = ? WHERE id = ? AND body = ? AND coalesce(tag_source, 'auto') != 'manual' AND (tag IS NOT ? OR tag_source IS NOT ?)`,
+    ).bind(tag, source, itemId, row.body, tag, source),
+    eventStmt(env, "note.tagged", itemId, { actor: "norte", ifChanged: true }),
+  ])
   return !!guess && res.meta.changes > 0
 }
 

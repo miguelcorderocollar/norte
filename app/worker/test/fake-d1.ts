@@ -1,25 +1,31 @@
 import { DatabaseSync } from "node:sqlite"
 
-/** A minimal D1 stand-in over node:sqlite that counts every query (a batch of n counts as n, like D1 subrequests). */
+/**
+ * A minimal D1 stand-in over node:sqlite that counts every query (a batch of n counts as n) and every round trip
+ * (`calls`: one per run/all/first, one per batch, which is what costs latency and D1 subrequests).
+ */
 export function fakeD1() {
   const db = new DatabaseSync(":memory:")
-  const counter = { queries: 0 }
+  const counter = { queries: 0, calls: 0 }
   const stmt = (sql: string, args: unknown[] = []) => ({
     sql,
     args,
     bind: (...a: unknown[]) => stmt(sql, a),
     run: async () => {
       counter.queries++
+      counter.calls++
       return exec(sql, args)
     },
     all: async () => {
       counter.queries++
+      counter.calls++
       const results = db.prepare(sql).all(...(args as never[]))
       const { changes, id } = db.prepare(`SELECT changes() AS changes, last_insert_rowid() AS id`).get() as { changes: number; id: number }
       return { results, meta: { changes, last_row_id: id } }
     },
     first: async () => {
       counter.queries++
+      counter.calls++
       return db.prepare(sql).get(...(args as never[])) ?? null
     },
   })
@@ -38,6 +44,7 @@ export function fakeD1() {
     },
     batch: async (stmts: ReturnType<typeof stmt>[]) => {
       counter.queries += stmts.length
+      counter.calls++
       const out = []
       db.exec("BEGIN")
       try {

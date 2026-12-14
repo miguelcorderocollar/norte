@@ -1,4 +1,5 @@
 import type { Env } from "./env"
+import { eventStmt } from "./events"
 import { now } from "./util"
 
 /** The one place to change the model. Chosen for price and quality from OpenRouter's catalog (see docs/DECISIONS.md). */
@@ -74,11 +75,10 @@ export async function autoTitleItem(env: Env, itemId: number, doFetch: typeof fe
   if (!row || row.title_source === "manual") return false
   const title = await generateTitle(env, { threadTitle: row.thread_title, body: row.body }, doFetch)
   if (!title) return false
-  const res = await env.DB.prepare(
-    `UPDATE feedback_items SET title = ?, title_source = 'auto' WHERE id = ? AND body = ? AND coalesce(title_source, 'fallback') != 'manual'`,
-  )
-    .bind(title, itemId, row.body)
-    .run()
+  const [res] = await env.DB.batch([
+    env.DB.prepare(`UPDATE feedback_items SET title = ?, title_source = 'auto' WHERE id = ? AND body = ? AND coalesce(title_source, 'fallback') != 'manual'`).bind(title, itemId, row.body),
+    eventStmt(env, "note.titled", itemId, { actor: "norte", ifChanged: true }),
+  ])
   return res.meta.changes > 0
 }
 
@@ -90,9 +90,11 @@ export async function autoTitleThread(env: Env, threadId: number, doFetch: typeo
   if (!row || row.title_source !== "fallback" || !row.description) return false
   const title = await generateTitle(env, { body: row.description }, doFetch)
   if (!title) return false
-  const res = await env.DB.prepare(`UPDATE feedback_threads SET title = ?, title_source = 'auto', updated_at = ? WHERE id = ? AND title_source = 'fallback'`)
-    .bind(title, now(), threadId)
-    .run()
+  const t = now()
+  const [res] = await env.DB.batch([
+    env.DB.prepare(`UPDATE feedback_threads SET title = ?, title_source = 'auto', updated_at = ? WHERE id = ? AND title_source = 'fallback'`).bind(title, t, threadId),
+    eventStmt(env, "thread.updated", threadId, { actor: "norte", at: t, ifChanged: true }),
+  ])
   return res.meta.changes > 0
 }
 

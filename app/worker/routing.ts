@@ -1,5 +1,6 @@
 import { ensureGeneralThread } from "./cards"
 import { PERSON, type Env } from "./env"
+import { eventStmt } from "./events"
 import { addItem } from "./feedback"
 import { autoTitleItem } from "./titles"
 import { isPending, now } from "./util"
@@ -128,17 +129,16 @@ export async function addQuickItem(env: Env, body: string, clientId?: string) {
   const existing = cid ? await env.DB.prepare(`SELECT id, thread_id FROM feedback_items WHERE client_id = ?`).bind(cid).first<{ id: number; thread_id: number }>() : null
   if (existing) return { itemId: existing.id, threadId: existing.thread_id, created: false }
   const threadId = await inboxThreadId(env)
-  const itemId = await addItem(env, threadId, body, "me")
   try {
-    await env.DB.prepare(`UPDATE feedback_items SET routing = 'pending', client_id = ? WHERE id = ?`).bind(cid, itemId).run()
+    // Marked pending and keyed by clientId in the insert itself, so a duplicate fails before anything (or any event) is written.
+    const itemId = await addItem(env, threadId, body, "me", undefined, { routing: "pending", clientId: cid })
+    return { itemId, threadId, created: true }
   } catch (e) {
     // Two copies of the same request raced past the check: keep the first.
     const first = cid ? await env.DB.prepare(`SELECT id, thread_id FROM feedback_items WHERE client_id = ?`).bind(cid).first<{ id: number; thread_id: number }>() : null
     if (!first) throw e
-    await env.DB.prepare(`DELETE FROM feedback_items WHERE id = ?`).bind(itemId).run()
     return { itemId: first.id, threadId: first.thread_id, created: false }
   }
-  return { itemId, threadId, created: true }
 }
 
 async function loadProjects(env: Env): Promise<RouteProject[]> {
@@ -162,6 +162,8 @@ export async function moveItem(
   _doFetch: typeof fetch = fetch,
   opts: { onlyIfPending?: boolean } = {},
 ) {
+  // The router moves only pending notes; a move without that guard is Miguel's.
+  const actor = opts.onlyIfPending ? "norte" : "me"
   const item = await env.DB.prepare(`SELECT body, thread_id, routing FROM feedback_items WHERE id = ?`).bind(itemId).first<{ body: string; thread_id: number; routing: string | null }>()
   if (!item) return null
   // The router only moves a note that's still waiting for it: a manual Move in the meantime wins. Check before making any thread.
@@ -178,13 +180,12 @@ export async function moveItem(
     threadId = await ensureGeneralThread(env, proj.id)
   }
   const t = now()
-  const moved = await env.DB.prepare(
-    `UPDATE feedback_items SET thread_id = ?, routing = NULL, updated_at = ? WHERE id = ?${opts.onlyIfPending ? ` AND routing = 'pending'` : ""}`,
-  )
-    .bind(threadId, t, itemId)
-    .run()
+  const [moved] = await env.DB.batch([
+    env.DB.prepare(`UPDATE feedback_items SET thread_id = ?, routing = NULL, updated_at = ? WHERE id = ?${opts.onlyIfPending ? ` AND routing = 'pending'` : ""}`).bind(threadId, t, itemId),
+    eventStmt(env, "note.moved", itemId, { actor, at: t, ifChanged: true }),
+    env.DB.prepare(`UPDATE feedback_threads SET updated_at = ? WHERE id IN (?, ?) AND changes() > 0`).bind(t, threadId, item.thread_id),
+  ])
   if (!moved.meta.changes) return null // Lost a race with a manual Move.
-  await env.DB.prepare(`UPDATE feedback_threads SET updated_at = ? WHERE id IN (?, ?)`).bind(t, threadId, item.thread_id).run()
   return threadId
 }
 
@@ -213,7 +214,10 @@ export async function routeQuickItem(env: Env, itemId: number, doFetch: typeof f
   }
   console.warn("routing: note left in the Inbox")
   // Not placed: leave it in the Inbox.
-  await env.DB.prepare(`UPDATE feedback_items SET routing = NULL WHERE id = ? AND routing = 'pending'`).bind(itemId).run().catch(() => {})
+  await env.DB.batch([
+    env.DB.prepare(`UPDATE feedback_items SET routing = NULL WHERE id = ? AND routing = 'pending'`).bind(itemId),
+    eventStmt(env, "note.filed", itemId, { actor: "norte", ifChanged: true }),
+  ]).catch(() => {})
   await autoTitleItem(env, itemId, doFetch)
   return null
 }

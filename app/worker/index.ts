@@ -24,6 +24,7 @@ import {
   updateProjectSettings,
 } from "./cards"
 import { isDev, type Env } from "./env"
+import { listChanges, parseCursor, parseKinds } from "./events"
 import {
   addComment,
   addItem,
@@ -189,6 +190,18 @@ api.get("/me", async (c) => {
 })
 
 api.get("/home", async (c) => c.json(await homeSummary(c.env)))
+
+// What changed after a cursor (#153): `?after=<event id>&limit=&project=&kind=card,note.added`. Without `after`,
+// no events, just the current cursor to follow from. One indexed query.
+api.get("/changes", async (c) => {
+  const q = c.req.query()
+  const after = parseCursor(q.after)
+  const limit = parseCursor(q.limit)
+  if (after === "bad" || limit === "bad") return c.json({ error: "after and limit must be whole numbers." }, 400)
+  const kinds = parseKinds(list(q.kind))
+  if (!kinds.ok) return c.json({ error: kinds.error }, 400)
+  return c.json(await listChanges(c.env, { after, limit: limit ?? undefined, project: q.project || undefined, kinds: kinds.kinds }))
+})
 
 api.get("/cards", async (c) => {
   const q = c.req.query()

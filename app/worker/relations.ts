@@ -1,6 +1,7 @@
 // Relations between Norte things (#77): card to card, card to feedback item. One table, one query per page.
 import { RELATION_KINDS, type Relation, type RelationKind, type RelationRef } from "@shared/model"
 import { PERSON, type Env } from "./env"
+import { eventStmt } from "./events"
 import { now } from "./util"
 
 type Row = Record<string, unknown>
@@ -91,7 +92,7 @@ export type RelateResult = { ok: true; created: boolean; kind: RelationKind; fro
  * follows: new card → earlier card; from_feedback: card → feedback item; related: as given.
  * `from_feedback` accepts the two the other way round and swaps them.
  */
-export async function addRelation(env: Env, a: RelationRef, b: RelationRef, kind: RelationKind): Promise<RelateResult> {
+export async function addRelation(env: Env, a: RelationRef, b: RelationRef, kind: RelationKind, opts: { by?: string } = {}): Promise<RelateResult> {
   if (!RELATION_KINDS.includes(kind)) return { ok: false, error: `kind must be one of ${RELATION_KINDS.join(", ")}.` }
   let from = a
   let to = b
@@ -111,10 +112,27 @@ export async function addRelation(env: Env, a: RelationRef, b: RelationRef, kind
       .first()
     if (dup) return { ok: true, created: false, kind, from, to }
   }
-  const res = await env.DB.prepare(
-    `INSERT OR IGNORE INTO relations (person, kind, from_type, from_id, to_type, to_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-  )
-    .bind(PERSON, kind, from.type, from.id, to.type, to.id, now())
-    .run()
+  const t = now()
+  const stmts = [
+    env.DB.prepare(`INSERT OR IGNORE INTO relations (person, kind, from_type, from_id, to_type, to_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`).bind(
+      PERSON,
+      kind,
+      from.type,
+      from.id,
+      to.type,
+      to.id,
+      t,
+    ),
+  ]
+  // Each row below runs only if the one before it inserted a row, so a relation that already existed logs nothing.
+  if (from.type === "card" && opts.by !== undefined) {
+    const label = (x: RelationRef) => (x.type === "card" ? `card #${x.id}` : `feedback item ${x.id}`)
+    const body = `${kind === "follows" ? "Follows" : kind === "from_feedback" ? "From" : "Related to"} ${label(to)}`
+    stmts.push(
+      env.DB.prepare(`INSERT INTO card_events (card_id, at, actor, actor_name, type, body) SELECT ?, ?, 'agent', ?, 'linked', ? WHERE changes() > 0`).bind(from.id, t, opts.by || null, body),
+    )
+  }
+  stmts.push(eventStmt(env, from.type === "card" ? "card.linked" : "note.linked", from.id, { actor: "agent", at: t, ifChanged: true }))
+  const [res] = await env.DB.batch(stmts)
   return { ok: true, created: (res.meta.changes ?? 0) > 0, kind, from, to }
 }

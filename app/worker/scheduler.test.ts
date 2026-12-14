@@ -51,9 +51,10 @@ describe("runScheduler", () => {
   it("stops after a few queries when nothing is new", async () => {
     const { counter, env, card } = setup({ notifyMode: "digest", digestTimes: ["09:00"] })
     card(5)
-    const before = counter.queries
+    const before = counter.calls
     expect(await runScheduler(env, at("09:10"))).toEqual({ defaulted: 0, sent: null })
-    expect(counter.queries - before).toBeLessThanOrEqual(4)
+    // Round trips: defaults, their events and the event-log prune are one batch (#153).
+    expect(counter.calls - before).toBeLessThanOrEqual(3)
   })
 
   it("sends the digest once in its hour, and nothing outside it", async () => {
