@@ -34,7 +34,7 @@ export async function getStats(env: Env, weeks = 12): Promise<Stats> {
            AND ((type = 'task' AND json_extract(answer, '$.choice') = ?) OR (type != 'task' AND status IN ('answered', 'picked_up')))
        UNION ALL
        SELECT 'feedback', i.created_at FROM feedback_items i JOIN feedback_threads t ON t.id = i.thread_id
-         WHERE t.person = ? AND i.author = 'me' AND i.created_at >= ?
+         WHERE t.person = ? AND i.deleted_at IS NULL AND i.author = 'me' AND i.created_at >= ?
      ) GROUP BY s, w`,
   )
     .bind(PERSON, first, TASK_DONE, PERSON, first)

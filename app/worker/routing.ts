@@ -51,6 +51,24 @@ export function routePrompt(body: string, projects: RouteProject[]) {
   return `Projects:\n${list}\n\nNote:\n${body.slice(0, 4000)}`
 }
 
+const plain = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+
+/**
+ * The one project the note names, if it names exactly one ("this is for Cancha…"). Matches the project's name or
+ * its id (slug) as a whole word, ignoring case and accents. Several different projects, or none: null, and the model decides.
+ */
+export function projectNamedIn(body: string, projects: RouteProject[]) {
+  const text = plain(body)
+  const hits = projects.filter((p) =>
+    [p.name, p.id].some((n) => {
+      const w = plain(n).trim()
+      return w.length >= 3 && new RegExp(`(?<![\\p{L}\\p{N}])${escapeRe(w)}(?![\\p{L}\\p{N}])`, "u").test(text)
+    }),
+  )
+  return hits.length === 1 ? hits[0] : null
+}
+
 /** Ask the model. Null on any failure or when it isn't sure of a project. Never throws. */
 export async function chooseRoute(env: Env, body: string, projects: RouteProject[], doFetch: typeof fetch = fetch) {
   if (!env.OPENROUTER_API_KEY || !projects.length) return null
@@ -60,8 +78,10 @@ export async function chooseRoute(env: Env, body: string, projects: RouteProject
       headers: { Authorization: `Bearer ${env.OPENROUTER_API_KEY}`, "Content-Type": "application/json", "X-Title": "Norte" },
       body: JSON.stringify({
         model: ROUTE_MODEL,
-        max_tokens: 60,
+        max_tokens: 100,
         temperature: 0,
+        // See titles.ts: with thinking on, a small max_tokens leaves no answer. Routing is a lookup, not a puzzle.
+        reasoning: { enabled: false },
         messages: [
           { role: "system", content: ROUTE_PROMPT },
           { role: "user", content: routePrompt(body, projects) },
@@ -72,8 +92,12 @@ export async function chooseRoute(env: Env, body: string, projects: RouteProject
       console.warn(`routing failed (${res.status}): ${(await res.text()).slice(0, 200)}`)
       return null
     }
-    const data = (await res.json()) as { choices?: { message?: { content?: string } }[] }
-    return parseRoute(data.choices?.[0]?.message?.content ?? "", projects)
+    const data = (await res.json()) as { choices?: { message?: { content?: string | null }; finish_reason?: string }[] }
+    const raw = data.choices?.[0]?.message?.content ?? ""
+    const choice = parseRoute(raw, projects)
+    // Never log the note or the model's text: only that it failed, and why.
+    if (!choice) console.warn(`routing: no usable answer from the model (finish_reason ${data.choices?.[0]?.finish_reason ?? "unknown"}, ${raw ? "text did not name a known project" : "empty"})`)
+    return choice
   } catch (e) {
     console.warn("routing failed:", e instanceof Error ? e.message : e)
     return null
@@ -173,7 +197,10 @@ export async function routeQuickItem(env: Env, itemId: number, doFetch: typeof f
     const item = await env.DB.prepare(`SELECT body, routing FROM feedback_items WHERE id = ?`).bind(itemId).first<{ body: string; routing: string | null }>()
     if (!item || item.routing !== "pending") return null
     const projects = await loadProjects(env)
-    const choice = await chooseRoute(env, item.body, projects, doFetch)
+    // Naming a project settles it, with no model needed. The model still looks at that project's threads, if it can.
+    const named = projectNamedIn(item.body, projects)
+    let choice = await chooseRoute(env, item.body, named ? [named] : projects, doFetch)
+    if (named && !(choice && choice.confidence >= MIN_CONFIDENCE && choice.projectId === named.id)) choice = { projectId: named.id, threadId: null, confidence: 1 }
     if (choice && choice.confidence >= MIN_CONFIDENCE) {
       const to = choice.threadId ? { threadId: choice.threadId } : { projectId: choice.projectId }
       if (await moveItem(env, itemId, to, doFetch, { onlyIfPending: true })) {
@@ -184,6 +211,7 @@ export async function routeQuickItem(env: Env, itemId: number, doFetch: typeof f
   } catch (e) {
     console.warn("routing failed:", e instanceof Error ? e.message : e)
   }
+  console.warn("routing: note left in the Inbox")
   // Not placed: leave it in the Inbox.
   await env.DB.prepare(`UPDATE feedback_items SET routing = NULL WHERE id = ? AND routing = 'pending'`).bind(itemId).run().catch(() => {})
   await autoTitleItem(env, itemId, doFetch)

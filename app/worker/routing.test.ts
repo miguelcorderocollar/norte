@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest"
 import { ensureGeneralThread, upsertProject } from "./cards"
 import type { Env } from "./env"
 import { addItem, createThread, getThread, listThreads, updateThread } from "./feedback"
-import { addQuickItem, inboxThreadId, itemPlacement, moveItem, parseRoute, ROUTE_MODEL, routePrompt, routeQuickItem } from "./routing"
+import { addQuickItem, inboxThreadId, itemPlacement, moveItem, parseRoute, projectNamedIn, ROUTE_MODEL, routePrompt, routeQuickItem } from "./routing"
 import { search } from "./search"
 import { fakeD1 } from "./test/fake-d1"
 
@@ -55,7 +55,7 @@ describe("quick feedback routing (#32)", () => {
   it("a clear case lands in the project's General thread when no topic thread fits (AC1)", async () => {
     const { env } = setup()
     const w = await world(env)
-    const { itemId } = await addQuickItem(env, "In Norte the answer screen is slow")
+    const { itemId } = await addQuickItem(env, "The answer screen is slow")
     const f = model('{"project":"norte","thread":null,"confidence":0.95}', "Answer screen is slow")
     await routeQuickItem(env, itemId, f)
     const p = await where(env, itemId)
@@ -260,5 +260,56 @@ describe("quick feedback routing (#32)", () => {
       expect(prompt).toContain("Week two")
       expect(prompt).not.toContain('"General"')
     })
+  })
+})
+
+describe("voice notes: naming a project, and the title after (#139)", () => {
+  const ps = [
+    { id: "norte", name: "Norte", description: null, threads: [] },
+    { id: "cancha", name: "Cancha", description: null, threads: [] },
+  ]
+  it("finds the one project a note names, ignoring case and accents", () => {
+    expect(projectNamedIn("This is feedback for cancha: the table is slow", ps)?.id).toBe("cancha")
+    expect(projectNamedIn("Para CANCHA, la tabla tarda", ps)?.id).toBe("cancha")
+    expect(projectNamedIn("Norte and Cancha both need this", ps)).toBeNull()
+    expect(projectNamedIn("the dark mode is too dark", ps)).toBeNull()
+    expect(projectNamedIn("Canchas are wet", ps)).toBeNull() // whole words only
+  })
+
+  it("files a note that names a project even when the model fails", async () => {
+    const { env } = setup()
+    await world(env)
+    const down = vi.fn(async () => new Response("boom", { status: 500 })) as unknown as typeof fetch
+    const { itemId } = await addQuickItem(env, "This is for Cancha. The standings table is slow.")
+    await routeQuickItem(env, itemId, down)
+    expect((await where(env, itemId)).projectId).toBe("cancha")
+  })
+
+  it("files a named project even when the model picks another", async () => {
+    const { env } = setup()
+    await world(env)
+    const { itemId } = await addQuickItem(env, "Para Cancha: la tabla tarda mucho")
+    await routeQuickItem(env, itemId, model('{"project":"norte","thread":null,"confidence":0.9}'))
+    expect((await where(env, itemId)).projectId).toBe("cancha")
+  })
+
+  it("titles a voice note after the transcript is in, from the transcript, with thinking off", async () => {
+    const { env } = setup()
+    await world(env)
+    const calls: { sys: string; body: Record<string, unknown> }[] = []
+    const f = vi.fn(async (_u: string, init: RequestInit) => {
+      const body = JSON.parse(init.body as string)
+      calls.push({ sys: body.messages[0].content, body })
+      const sys = body.messages[0].content as string
+      return new Response(JSON.stringify({ choices: [{ message: { content: sys.startsWith("You file feedback") ? '{"project":null,"thread":null,"confidence":0}' : "Standings table loads slowly" } }] }))
+    }) as unknown as typeof fetch
+    const text = "Um, so the standings table, it is really slow to load on my phone"
+    const { itemId } = await addQuickItem(env, text)
+    await routeQuickItem(env, itemId, f)
+    const title = calls.find((c) => !c.sys.startsWith("You file feedback"))!
+    expect(JSON.stringify(title.body.messages)).toContain(text)
+    expect(title.body.reasoning).toEqual({ enabled: false })
+    const row = (await env.DB.prepare(`SELECT title, title_source FROM feedback_items WHERE id = ?`).bind(itemId).first()) as { title: string; title_source: string }
+    expect(row).toEqual({ title: "Standings table loads slowly", title_source: "auto" })
   })
 })

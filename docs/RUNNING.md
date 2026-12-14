@@ -16,7 +16,7 @@ npm run seed             # in another terminal: round-2 questions, examples, a f
 - `npm run tick` runs the scheduler once: defaults that expired, then any digest due. In production it runs every 15 minutes.
 - `npm run typecheck`, `npm run build`.
 
-**Voice notes:** put an OpenRouter key in `.dev.vars` as `OPENROUTER_API_KEY=…` and restart. Until then the mic button explains that it's missing, and typing works.
+**Voice notes:** put an OpenRouter key in `.dev.vars` as `OPENROUTER_API_KEY=…` and restart. Until then the mic button explains that it's missing, and typing works. Language is Auto (English or Spanish) by default: Norte sends a hint and retries when the text looks like another language. Pin one in Settings → Voice if you like. Titles and routing use `anthropic/claude-haiku-5.5` with thinking off; with it on, a small `max_tokens` came back empty (#139). Watch failures with `wrangler tail` (no note text is logged).
 
 **Voice calls (#15):** put an OpenAI key in `.dev.vars` as `OPENAI_API_KEY=…` and restart; in production `cf workers secrets` it as `OPENAI_API_KEY`. The Worker only uses it to mint 60-second client secrets (`POST /api/voice/session`); the phone then talks to OpenAI over WebRTC with model `gpt-realtime-2.1-mini`. Open `/call`. Settings has the on/off switch, voice and the daily minute cap (enforced when a call starts, and the phone hangs up at the limit). The call's migration is `0007_voice_calls.sql`.
 

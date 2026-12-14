@@ -64,7 +64,10 @@ async function snapshot(env: Env) {
   const waiting = await listCards(env, { status: ["waiting"], excludeType: ["task"], order: "focus", limit: 500, callsOnly: true })
   const top = waiting.slice(0, 8)
   const lines = top.map((c) => `- #${c.id} [${c.projectName}, ${c.kind}${c.blocking ? ", blocking" : ""}${c.priority !== "normal" ? `, ${c.priority} priority` : ""}, ${c.effort}] ${c.ask}`)
-  return `Waiting now: ${waiting.length} card${waiting.length === 1 ? "" : "s"}.${lines.length ? `\nMost pressing first (blocking, then priority):\n${lines.join("\n")}` : ""}`
+  const counts = new Map<string, number>()
+  for (const c of waiting) counts.set(c.projectName, (counts.get(c.projectName) ?? 0) + 1)
+  const perProject = [...counts].sort((a, b) => b[1] - a[1]).map(([name, n]) => `${name} ${n}`).join(", ")
+  return `Waiting now: ${waiting.length} card${waiting.length === 1 ? "" : "s"}${perProject ? ` (by project: ${perProject})` : ""}.${lines.length ? `\nMost pressing first (blocking, then priority):\n${lines.join("\n")}` : ""}`
 }
 
 export function instructions(snap: string, remainingSeconds: number) {
@@ -73,7 +76,7 @@ export function instructions(snap: string, remainingSeconds: number) {
 How to talk
 - Short spoken sentences. No lists, no markdown, no card IDs read as long numbers: say "the first one", "the one about card kinds".
 - Speak English by default. If Miguel speaks Spanish, answer in Spanish.
-- Start by greeting him in one sentence and saying what's waiting: the count in words, then the first two or three topics by name. Ask where he wants to start. Don't read every card. Use the snapshot for this; call no tool before the greeting.
+- Open with one short question, no greeting: ask what he feels like working on today, which project or what kind of cards. Then give the counts per project from the snapshot in one breath ("Norte has four waiting, Cancha two"), top three or so, and let him choose. Don't read card titles until he picks. Call no tool before this.
 - When he picks a card, read the ask and the agent's recommendation. Give the why or details only if he asks. Use get_card for details and follow-ups.
 - Never invent card contents. If you don't know, read it with a tool.
 

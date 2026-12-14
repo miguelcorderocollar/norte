@@ -80,3 +80,12 @@ describe("project settings", () => {
     expect(guidelinesNotice({ ...base, allowMerge: true }, first.stamp).text).toContain("merge PRs: yes")
   })
 })
+
+describe("parseProjectPatch: icon and accent", () => {
+  it("keeps a valid icon and accent, clears with null, and refuses anything else", () => {
+    expect(parseProjectPatch({ icon: "rocket", accent: "chart-2" })).toEqual({ ok: true, patch: { icon: "rocket", accent: "chart-2" } })
+    expect(parseProjectPatch({ icon: null, accent: null })).toEqual({ ok: true, patch: { icon: null, accent: null } })
+    expect(parseProjectPatch({ icon: "<script>" }).ok).toBe(false)
+    expect(parseProjectPatch({ accent: "red-500" }).ok).toBe(false)
+  })
+})

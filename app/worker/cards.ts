@@ -327,6 +327,15 @@ export function parseProjectPatch(body: unknown): { ok: true; patch: Parameters<
     if (b.stage !== "building" && b.stage !== "live") return { ok: false, error: "stage must be building or live." }
     patch.stage = b.stage
   }
+  // The app's icon and accent pickers (#68). Without these the picks were dropped and reverted on refetch.
+  if (b.icon !== undefined) {
+    if (b.icon !== null && !(PROJECT_ICONS as readonly unknown[]).includes(b.icon)) return { ok: false, error: `icon must be one of ${PROJECT_ICONS.join(", ")}, or null.` }
+    patch.icon = b.icon
+  }
+  if (b.accent !== undefined) {
+    if (b.accent !== null && !(PROJECT_ACCENTS as readonly unknown[]).includes(b.accent)) return { ok: false, error: `accent must be one of ${PROJECT_ACCENTS.join(", ")}, or null.` }
+    patch.accent = b.accent
+  }
   for (const k of ["allowMerge", "allowDeploy", "allowProdData", "allowSpend", "muted", "inCalls", "archived"] as const) if (b[k] !== undefined) {
     if (typeof b[k] !== "boolean") return { ok: false, error: `${k} must be true or false.` }
     patch[k] = b[k]
@@ -891,8 +900,8 @@ export async function homeSummary(env: Env): Promise<HomeSummary> {
     projectsQuery(env),
     env.DB.prepare(
       `SELECT
-      (SELECT COUNT(*) FROM feedback_items i JOIN feedback_threads t ON t.id = i.thread_id WHERE t.person = ? AND i.author = 'agent' AND i.seen_by_me_at IS NULL) +
-      (SELECT COUNT(*) FROM feedback_comments m JOIN feedback_items i ON i.id = m.item_id JOIN feedback_threads t ON t.id = i.thread_id WHERE t.person = ? AND m.author = 'agent' AND m.seen_by_me_at IS NULL) AS n`,
+      (SELECT COUNT(*) FROM feedback_items i JOIN feedback_threads t ON t.id = i.thread_id WHERE t.person = ? AND i.deleted_at IS NULL AND i.author = 'agent' AND i.seen_by_me_at IS NULL) +
+      (SELECT COUNT(*) FROM feedback_comments m JOIN feedback_items i ON i.id = m.item_id JOIN feedback_threads t ON t.id = i.thread_id WHERE t.person = ? AND i.deleted_at IS NULL AND m.author = 'agent' AND m.seen_by_me_at IS NULL) AS n`,
     )
       .bind(PERSON, PERSON),
     env.DB.prepare(`${CARD_SELECT} WHERE c.person = ? AND c.status = 'picked_up' AND c.picked_up_at > ? ORDER BY c.picked_up_at DESC LIMIT 5`)

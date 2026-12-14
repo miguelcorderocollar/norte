@@ -1,7 +1,7 @@
 import { useState } from "react"
 import type { HugeiconsIconProps } from "@hugeicons/react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Link, Navigate, useParams } from "react-router"
+import { Link, Navigate, useParams, useSearchParams } from "react-router"
 import { Add01Icon, Analytics01Icon, ArrowLeft01Icon, ArrowRight01Icon, ChartHistogramIcon, Copy01Icon, Delete02Icon, InboxIcon, Key01Icon, Mic01Icon, Notification03Icon, PaintBrush01Icon, PlugSocketIcon, Robot01Icon, UserCircleIcon } from "@hugeicons/core-free-icons"
 import { formatPerHour, MCP_SCOPES, shortAppName, TRANSCRIPTION_MODELS, type Connection, type Settings, type TimeWindow } from "@shared/model"
 import { PageHeader } from "@/components/app-shell"
@@ -96,6 +96,10 @@ export function SettingsPage({ section }: { section: SettingsSection }) {
 /** `/settings` on a phone: short groups of sections. `/settings/<section>` opens one, with a way back. */
 export function PhoneSettings() {
   const { section: id } = useParams()
+  const [params] = useSearchParams()
+  // Older links used `/settings?section=voice`.
+  const legacy = settingsSection(params.get("section") ?? undefined)
+  if (id === undefined && legacy) return <Navigate to={`/settings/${legacy.id}`} replace />
   if (id === undefined) return <SettingsList />
   const section = settingsSection(id)
   if (!section) return <Navigate to="/settings" replace />
@@ -395,6 +399,11 @@ function CardsCard({ s, set }: CardProps) {
   )
 }
 
+const languageItems = [
+  { value: "auto", label: "Auto (English or Spanish)" },
+  { value: "en", label: "English" },
+  { value: "es", label: "Spanish" },
+]
 const modelItems = TRANSCRIPTION_MODELS.map((m) => ({ value: m.id, label: `${m.label} · ${formatPerHour(m.perHour)}` }))
 
 function VoiceCard({ s, set }: CardProps) {
@@ -435,7 +444,20 @@ function VoiceCard({ s, set }: CardProps) {
           </Field>
           <Field>
             <FieldLabel htmlFor="lang">Language</FieldLabel>
-            <Input id="lang" placeholder="Auto-detect (or es, en…)" defaultValue={s.transcriptionLanguage} onBlur={(e) => e.target.value !== s.transcriptionLanguage && set({ transcriptionLanguage: e.target.value })} />
+            <Select items={languageItems} value={s.transcriptionLanguage || "auto"} onValueChange={(v) => v && set({ transcriptionLanguage: v === "auto" ? "" : v })}>
+              <SelectTrigger id="lang" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  {languageItems.map((l) => (
+                    <SelectItem key={l.value} value={l.value}>
+                      {l.label}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </SelectContent>
+            </Select>
           </Field>
         </FieldGroup>
       </CardContent>

@@ -1,5 +1,5 @@
 import { useRef } from "react"
-import { useNavigate, useParams } from "react-router"
+import { useLocation, useNavigate, useParams } from "react-router"
 import { ArrowLeft01Icon } from "@hugeicons/core-free-icons"
 import type { Card, CardEvent } from "@shared/model"
 import { CardView } from "@/components/card-view"
@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button"
 import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { Separator } from "@/components/ui/separator"
 import { Skeleton } from "@/components/ui/skeleton"
-import { useAutoAdvance } from "@/lib/advance"
+import { useAutoAdvance, type CardQueue } from "@/lib/advance"
 import { useCard, useCardActions } from "@/lib/api"
 import { ghostOut } from "@/lib/sounds"
 import { Arrive } from "@/components/feel"
@@ -71,7 +71,8 @@ export function CardHistory({ card, events }: { card: Card; events: CardEvent[] 
 export function CardPage() {
   const id = Number(useParams().id)
   const navigate = useNavigate()
-  const { data, isLoading } = useCard(id)
+  const { data, isLoading, isPlaceholderData } = useCard(id)
+  const from = useLocation().state as CardQueue | null
   const advance = useAutoAdvance({ prefetch: true })
   const leaveRef = useRef<HTMLDivElement>(null)
 
@@ -102,13 +103,13 @@ export function CardPage() {
                 card={data.card}
                 onDone={() => {
                   ghostOut(leaveRef.current)
-                  if (advance.enabled) advance.goNext(id)
+                  if (advance.enabled) advance.goNext(id, from ?? undefined)
                 }}
               />
             </Arrive>
           </div>
           <Separator />
-          <CardHistory card={data.card} events={data.events} />
+          {!isPlaceholderData && <CardHistory card={data.card} events={data.events} />}
         </>
       )}
     </div>
