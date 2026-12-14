@@ -84,13 +84,13 @@ describe("voice model switch (#50)", () => {
 
   it("shows the chosen model's price per minute, from its own calls", async () => {
     const { env } = setup()
-    expect(await voiceUsage(env)).toMatchObject({ model: "gpt-realtime-2.1-mini", measured: false, costPerMinute: 0.034 })
+    expect(await voiceUsage(env, true)).toMatchObject({ model: "gpt-realtime-2.1-mini", measured: false, costPerMinute: 0.034 })
     await saveSettings(env, { voiceModel: "gpt-realtime-2.1" })
-    expect(await voiceUsage(env)).toMatchObject({ model: "gpt-realtime-2.1", measured: false, costPerMinute: 0.1 })
+    expect(await voiceUsage(env, true)).toMatchObject({ model: "gpt-realtime-2.1", measured: false, costPerMinute: 0.1 })
     await call(env, "gpt-realtime-2.1-mini")
-    expect((await voiceUsage(env)).measured).toBe(false) // a mini call doesn't price the full model
+    expect((await voiceUsage(env, true)).measured).toBe(false) // a mini call doesn't price the full model
     await call(env, "gpt-realtime-2.1")
-    const u = await voiceUsage(env)
+    const u = await voiceUsage(env, true)
     expect(u.measured).toBe(true)
     expect(u.costPerMinute).toBeCloseTo(callCost(usage, 120, "gpt-realtime-2.1") / 2, 6)
   })
@@ -105,12 +105,32 @@ describe("voice model switch (#50)", () => {
       return new Response(JSON.stringify({ value: "secret", expires_at: 1 }))
     }) as typeof fetch
     try {
-      const r = await createVoiceSession(env)
+      const r = await createVoiceSession(env, true)
       expect(r.status).toBe(200)
       expect(sent!.session.model).toBe("gpt-realtime-2.1")
       expect((r.body as { model: string }).model).toBe("gpt-realtime-2.1")
       const row = await env.DB.prepare(`SELECT model FROM voice_calls`).first<{ model: string }>()
       expect(row!.model).toBe("gpt-realtime-2.1")
+    } finally {
+      globalThis.fetch = real
+    }
+  })
+
+  it("never uses Full for someone who isn't the admin (#167)", async () => {
+    const { env } = setup()
+    await saveSettings(env, { voiceModel: "gpt-realtime-2.1" })
+    expect(await voiceUsage(env, false)).toMatchObject({ model: "gpt-realtime-2.1-mini", costPerMinute: 0.034 })
+    let sent: { session: { model: string } } | undefined
+    const real = globalThis.fetch
+    globalThis.fetch = (async (_u: unknown, init?: RequestInit) => {
+      sent = JSON.parse(String(init?.body))
+      return new Response(JSON.stringify({ value: "secret", expires_at: 1 }))
+    }) as typeof fetch
+    try {
+      const r = await createVoiceSession(env, false)
+      expect(r.status).toBe(200)
+      expect(sent!.session.model).toBe("gpt-realtime-2.1-mini")
+      expect((await env.DB.prepare(`SELECT model FROM voice_calls`).first<{ model: string }>())!.model).toBe("gpt-realtime-2.1-mini")
     } finally {
       globalThis.fetch = real
     }

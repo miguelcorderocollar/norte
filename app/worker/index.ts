@@ -62,6 +62,7 @@ import { once } from "./once"
 import { addQuickItem, itemPlacement, moveItem, routeQuickItem } from "./routing"
 import { autoTitleItem, autoTitleThread, backfillTitles } from "./titles"
 import { autoTagItem, backfillTags } from "./tags"
+import { isAdmin, needsAdmin } from "./admin"
 import { createVoiceSession, endVoiceCall, listVoiceCalls, recordVoiceAction, removeVoiceAction, voiceUsage } from "./voice"
 
 /** What the voice agent can say when a card isn't open any more. */
@@ -186,6 +187,7 @@ api.get("/me", async (c) => {
     push: { configured: pushConfigured(c.env), publicKey: c.env.VAPID_PUBLIC_KEY ?? null, devices: await countSubscriptions(c.env) },
     transcription: !!c.env.OPENROUTER_API_KEY,
     voiceCalls: !!c.env.OPENAI_API_KEY,
+    isAdmin: await isAdmin(c.env, session),
   })
 })
 
@@ -424,10 +426,10 @@ api.post("/feedback/items/:id/comments", async (c) => {
 
 // Voice calls (#15). The phone gets a short-lived secret; the OpenAI key stays here.
 api.post("/voice/session", async (c) => {
-  const r = await createVoiceSession(c.env)
+  const r = await createVoiceSession(c.env, await isAdmin(c.env, c.get("session")))
   return c.json(r.body, r.status as 200, { "Cache-Control": "no-store" })
 })
-api.get("/voice/usage", async (c) => c.json(await voiceUsage(c.env)))
+api.get("/voice/usage", async (c) => c.json(await voiceUsage(c.env, await isAdmin(c.env, c.get("session")))))
 api.get("/voice/calls", async (c) => c.json(await listVoiceCalls(c.env, { limit: Number(c.req.query("limit")) || undefined, project: c.req.query("project") || undefined })))
 api.post("/voice/calls/:id/actions", async (c) => {
   const r = await recordVoiceAction(c.env, id(c), await c.req.json())
@@ -442,7 +444,11 @@ api.post("/voice/calls/:id/end", async (c) => {
 api.get("/stats", async (c) => c.json(await getStats(c.env, Number(c.req.query("weeks")) || 12)))
 
 api.get("/settings", async (c) => c.json(await getSettings(c.env)))
-api.patch("/settings", async (c) => c.json(await saveSettings(c.env, await c.req.json<Partial<Settings>>())))
+api.patch("/settings", async (c) => {
+  const patch = await c.req.json<Partial<Settings>>()
+  if (needsAdmin(patch) && !(await isAdmin(c.env, c.get("session")))) return c.json({ error: "Only the admin can pick the Full call model." }, 403)
+  return c.json(await saveSettings(c.env, patch))
+})
 
 api.get("/tokens", async (c) => c.json(await listTokens(c.env)))
 api.post("/tokens", async (c) => {

@@ -20,6 +20,8 @@ export interface Env {
   ALLOWED_GITHUB: string
   /** Emails allowed to sign in by magic link, comma-separated. */
   ALLOWED_EMAILS?: string
+  /** Optional secret: admins' emails, comma-separated. Unset, the first person who signed in is admin (worker/admin.ts). */
+  ADMINS?: string
   RESEND_API_KEY?: string
   EMAIL_FROM: string
 }

@@ -7,6 +7,7 @@ import { formatPerHour, MCP_SCOPES, shortAppName, TRANSCRIPTION_MODELS, type Con
 import { PageHeader } from "@/components/app-shell"
 import { Icon } from "@/components/icons"
 import { useTheme } from "@/components/theme-provider"
+import { VoicePicker } from "@/components/voice-picker"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -22,7 +23,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { persister } from "@/lib/offline"
 import { clearNoteOutbox } from "@/lib/note-outbox"
 import { api, useMe, useSaveSettings, useSettings, useVoiceUsage } from "@/lib/api"
-import { DEFAULT_VOICE_MODEL, VOICE_MODELS, VOICES, voiceModelOf } from "@shared/voice"
+import { DEFAULT_VOICE_MODEL, VOICE_MODELS, voiceModelOf } from "@shared/voice"
 import { analyticsConfigured, analyticsOn, setAnalyticsOn } from "@/lib/analytics"
 import { authClient } from "@/lib/auth"
 import { currentSubscription, disablePush, enablePush, pushSupported } from "@/lib/push"
@@ -465,7 +466,6 @@ const CAPS = [10, 20, 30, 45, 60, 90]
 function CallsCard({ s, set }: CardProps) {
   const me = useMe()
   const usage = useVoiceUsage()
-  const voiceItems = VOICES.map((v) => ({ value: v, label: v[0].toUpperCase() + v.slice(1) }))
   const capItems = (CAPS.includes(s.voiceDailyMinutes) ? CAPS : [...CAPS, s.voiceDailyMinutes].sort((a, b) => a - b)).map((m) => ({ value: String(m), label: `${m} minutes` }))
   const callModelItems = VOICE_MODELS.map((m) => ({ value: m.id, label: m.label }))
   const model = voiceModelOf(s.voiceModel)
@@ -492,51 +492,42 @@ function CallsCard({ s, set }: CardProps) {
             </FieldContent>
             <Switch id="calls-on" checked={s.voiceEnabled} onCheckedChange={(v) => set({ voiceEnabled: v })} />
           </Field>
-          <Field orientation="horizontal">
+          <Field>
             <FieldContent>
               <FieldLabel>Voice</FieldLabel>
               <FieldDescription>Takes effect on the next call.</FieldDescription>
             </FieldContent>
-            <Select items={voiceItems} value={s.voiceName} onValueChange={(v) => v && set({ voiceName: v })}>
-              <SelectTrigger className="w-32">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectGroup>
-                  {voiceItems.map((i) => (
-                    <SelectItem key={i.value} value={i.value}>
-                      {i.label}
-                    </SelectItem>
-                  ))}
-                </SelectGroup>
-              </SelectContent>
-            </Select>
+            <VoicePicker value={s.voiceName} onChange={(v) => set({ voiceName: v })} />
           </Field>
-          <Field orientation="horizontal">
-            <FieldContent>
-              <FieldLabel>Model</FieldLabel>
-              <FieldDescription>
-                {model.id === DEFAULT_VOICE_MODEL
-                  ? "Mini is the default. Try Full to compare by ear."
-                  : `Full follows rules more reliably and costs about ${Math.round(model.baselinePerMin / voiceModelOf(DEFAULT_VOICE_MODEL).baselinePerMin)}x more: about $${model.baselinePerMin.toFixed(2)} a minute, Mini about $${voiceModelOf(DEFAULT_VOICE_MODEL).baselinePerMin.toFixed(2)}.`}{" "}
-                Takes effect on the next call.
-              </FieldDescription>
-            </FieldContent>
-            <Select items={callModelItems} value={model.id} onValueChange={(v) => v && set({ voiceModel: v })}>
-              <SelectTrigger className="w-32">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectGroup>
-                  {callModelItems.map((i) => (
-                    <SelectItem key={i.value} value={i.value}>
-                      {i.label}
-                    </SelectItem>
-                  ))}
-                </SelectGroup>
-              </SelectContent>
-            </Select>
-          </Field>
+          {me.data?.isAdmin && (
+            <Field orientation="horizontal">
+              <FieldContent>
+                <FieldLabel>
+                  Model <Badge variant="secondary">Admin</Badge>
+                </FieldLabel>
+                <FieldDescription>
+                  {model.id === DEFAULT_VOICE_MODEL
+                    ? "Mini is the default. Try Full to compare by ear."
+                    : `Full follows rules more reliably and costs about ${Math.round(model.baselinePerMin / voiceModelOf(DEFAULT_VOICE_MODEL).baselinePerMin)}x more: about $${model.baselinePerMin.toFixed(2)} a minute, Mini about $${voiceModelOf(DEFAULT_VOICE_MODEL).baselinePerMin.toFixed(2)}.`}{" "}
+                  Takes effect on the next call.
+                </FieldDescription>
+              </FieldContent>
+              <Select items={callModelItems} value={model.id} onValueChange={(v) => v && set({ voiceModel: v })}>
+                <SelectTrigger className="w-32">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    {callModelItems.map((i) => (
+                      <SelectItem key={i.value} value={i.value}>
+                        {i.label}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+            </Field>
+          )}
           <Field orientation="horizontal">
             <FieldContent>
               <FieldLabel>Daily limit</FieldLabel>

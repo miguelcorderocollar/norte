@@ -1,4 +1,4 @@
-import { ACTION_KIND, callCost, emptyCounts, emptyUsage, VOICE_TRANSCRIBE_MODEL, realtimeTools, voiceModelOf } from "@shared/voice"
+import { ACTION_KIND, callCost, DEFAULT_VOICE_MODEL, emptyCounts, emptyUsage, VOICE_TRANSCRIBE_MODEL, realtimeTools, voiceModelOf } from "@shared/voice"
 import type { VoiceAction, VoiceCall, VoiceCounts, VoiceSession, VoiceUsage, VoiceUsageToday } from "@shared/voice"
 import { listCards } from "./cards"
 import { PERSON, type Env } from "./env"
@@ -41,12 +41,15 @@ async function usedToday(env: Env, settingsTz: string) {
   return used
 }
 
-export async function voiceUsage(env: Env): Promise<VoiceUsageToday> {
+/** The model a call uses: the one in Settings, but only the admin gets anything other than the default (#167). */
+export const callModel = (saved: unknown, admin: boolean) => voiceModelOf(admin ? saved : DEFAULT_VOICE_MODEL)
+
+export async function voiceUsage(env: Env, admin: boolean): Promise<VoiceUsageToday> {
   const s = await getSettings(env)
   const used = await usedToday(env, s.timezone)
   const cap = Math.max(0, Math.round(s.voiceDailyMinutes * 60))
   // Cost per minute comes from calls on the chosen model only (calls from before the switch were all the default model).
-  const model = voiceModelOf(s.voiceModel)
+  const model = callModel(s.voiceModel, admin)
   const sum = await env.DB.prepare(
     `SELECT COALESCE(SUM(cost_usd), 0) AS cost, COALESCE(SUM(seconds), 0) AS secs FROM voice_calls WHERE person = ? AND ended_at IS NOT NULL AND seconds >= 20 AND COALESCE(model, ?) = ?`,
   )
@@ -107,7 +110,7 @@ ${snap}`
 }
 
 /** Mint a short-lived client secret for the phone, with Norte's instructions and tools. The real key stays here. */
-export async function createVoiceSession(env: Env): Promise<{ status: number; body: VoiceSession | { error: string } }> {
+export async function createVoiceSession(env: Env, admin: boolean): Promise<{ status: number; body: VoiceSession | { error: string } }> {
   const s = await getSettings(env)
   if (!s.voiceEnabled) return { status: 403, body: { error: "Voice calls are switched off in Settings." } }
   if (!env.OPENAI_API_KEY) return { status: 503, body: { error: "Voice calls need an OpenAI key. Add OPENAI_API_KEY (see docs/RUNNING.md)." } }
@@ -116,7 +119,7 @@ export async function createVoiceSession(env: Env): Promise<{ status: number; bo
   const remaining = Math.min(MAX_CALL_SECONDS, cap - used)
   if (remaining < 30) return { status: 429, body: { error: `You've used today's ${s.voiceDailyMinutes} minutes of calls. Change the limit in Settings if you need more.` } }
 
-  const model = voiceModelOf(s.voiceModel).id // never a client string: only an id from the allowlist
+  const model = callModel(s.voiceModel, admin).id // never a client string: only an id from the allowlist, and Full only for the admin
   const snap = await snapshot(env)
   const res = await fetch("https://api.openai.com/v1/realtime/client_secrets", {
     method: "POST",
