@@ -30,17 +30,22 @@ export function duration(ms: number) {
 
 const weekLabel = (start: number) => new Date(start).toLocaleDateString(undefined, { day: "numeric", month: "short", timeZone: "UTC" })
 
-export function StatsPage() {
+/** `embedded`: inside the desktop Settings pane, which already has the way back and the title. */
+export function StatsPage({ embedded }: { embedded?: boolean } = {}) {
   const [weeks, setWeeks] = useState(12)
   const { data, isError } = useStats(weeks)
 
   return (
-    <div className="flex flex-col gap-5">
-      <Button variant="ghost" size="sm" nativeButton={false} render={<Link to="/settings" />} className="self-start">
-        <Icon icon={ArrowLeft01Icon} data-icon="inline-start" />
-        Settings
-      </Button>
-      <PageHeader title="Stats" />
+    <div className="@container flex flex-col gap-5">
+      {!embedded && (
+        <>
+          <Button variant="ghost" size="sm" nativeButton={false} render={<Link to="/settings" />} className="self-start">
+            <Icon icon={ArrowLeft01Icon} data-icon="inline-start" />
+            Settings
+          </Button>
+          <PageHeader title="Stats" />
+        </>
+      )}
       <ToggleGroup variant="outline" size="sm" value={[String(weeks)]} onValueChange={(v) => v[0] && setWeeks(Number(v[0]))} className="self-start">
         {RANGES.map((r) => (
           <ToggleGroupItem key={r.weeks} value={String(r.weeks)}>
@@ -68,11 +73,16 @@ function Body({ stats }: { stats: Stats }) {
         <Tile label="Tasks done" value={totals.tasks} />
         <Tile label="Notes" value={totals.feedback} />
       </div>
-      <WeeklyChart title="Cards answered" description="Questions, offers and approvals you answered" weeks={weeks} field="answered" unit="answered" />
-      <WeeklyChart title="Tasks done" description="Tasks you marked Done" weeks={weeks} field="tasks" unit="done" />
-      <WeeklyChart title="Notes written" description="Quick notes and thread notes" weeks={weeks} field="feedback" unit="notes" />
-      <AnswerTimes stats={stats} />
-      <Outcomes o={stats.outcomes} />
+      {/* One column on a phone; two when the page is wide enough (the desktop Settings pane). */}
+      <div className="grid gap-5 @3xl:grid-cols-2 @3xl:items-start">
+        <WeeklyChart title="Cards answered" description="Questions, offers and approvals you answered" weeks={weeks} field="answered" unit="answered" />
+        <WeeklyChart title="Tasks done" description="Tasks you marked Done" weeks={weeks} field="tasks" unit="done" />
+        <WeeklyChart title="Notes written" description="Quick notes and thread notes" weeks={weeks} field="feedback" unit="notes" />
+        <Outcomes o={stats.outcomes} />
+        <div className="@3xl:col-span-2">
+          <AnswerTimes stats={stats} />
+        </div>
+      </div>
     </>
   )
 }

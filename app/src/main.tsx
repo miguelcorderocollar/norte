@@ -11,7 +11,7 @@ import { ThemeProvider } from "@/components/theme-provider"
 import { Toaster } from "@/components/ui/toast"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { registerServiceWorker } from "@/lib/push"
-import { CardsScreen, NotesScreen, prefetchDesktop } from "@/components/desktop/routes"
+import { CardsScreen, NotesScreen, prefetchDesktop, ProjectsScreen, SettingsScreen } from "@/components/desktop/routes"
 import { DESKTOP_QUERY } from "@/lib/use-desktop"
 import { FocusPage } from "@/pages/focus"
 import { HomePage } from "@/pages/home"
@@ -22,10 +22,6 @@ import {
   CallHistoryRoute,
   CallRoute,
   prefetchRoutes,
-  ProjectRoute,
-  ProjectsRoute,
-  SettingsRoute,
-  StatsRoute,
 } from "@/lib/lazy-routes"
 import { ApiError, useMe } from "@/lib/api"
 import { OFFLINE_GC_TIME, persistOptions, registerOfflineMutations } from "@/lib/offline"
@@ -79,13 +75,12 @@ createRoot(document.getElementById("root")!).render(
                       />
                       <Route path="cards/:id?" element={<CardsScreen />} />
                       <Route path="browse" element={<Redirect to="/cards" />} />
-                      <Route path="projects" element={<ProjectsRoute />} />
-                      <Route path="projects/:id" element={<ProjectRoute />} />
+                      <Route path="projects/:id?" element={<ProjectsScreen />} />
                       <Route path="notes/:id?" element={<NotesScreen />} />
                       <Route path="feedback" element={<Redirect to="/notes" />} />
                       <Route path="feedback/:id" element={<Redirect to="/notes" withId />} />
-                      <Route path="settings" element={<SettingsRoute />} />
-                      <Route path="settings/stats" element={<StatsRoute />} />
+                      <Route path="settings" element={<SettingsScreen />} />
+                      <Route path="settings/stats" element={<SettingsScreen stats />} />
                       <Route path="*" element={<HomePage />} />
                     </Route>
                   </Routes>

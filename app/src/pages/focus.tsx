@@ -17,6 +17,7 @@ import { useCardActions, useCards, useSaveSettings, useSettings } from "@/lib/ap
 import { useFailedIds } from "@/lib/drafts"
 import { ghostOut, playSound } from "@/lib/sounds"
 import { Arrive } from "@/components/feel"
+import { cardKeys, useKeys } from "@/components/desktop/keys"
 
 /** One card at a time, from whichever door was chosen. Leave whenever; nothing is tracked. */
 export function FocusPage() {
@@ -134,6 +135,34 @@ export function FocusPage() {
     })
   }
 
+  // Snooze from the keyboard (S): until tomorrow, with an undo.
+  const keySnooze = () => {
+    if (!card) return
+    const id = card.id
+    const previous = card.deferredUntil && card.deferredUntil > Date.now() ? card.deferredUntil : null
+    const tomorrow = snoozeQuick()[0]
+    actions.defer.mutate({ id, until: tomorrow.until, from: "card" })
+    playSound("snooze")
+    const t = toast.add({
+      title: "Snoozed until tomorrow",
+      timeout: 8_000,
+      description: (
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => {
+            toast.close(t)
+            actions.defer.mutate({ id, until: previous })
+          }}
+        >
+          Undo
+        </Button>
+      ),
+    })
+  }
+  // The card's keys, as in Cards: X skips, S snoozes, E writes, 1 to 4 pick and Enter sends the pick.
+  useKeys({ x: () => skip(), s: keySnooze, ...cardKeys })
+
   // Keyboard: → or J skips, anywhere except while typing.
   const skipRef = useRef(skip)
   useEffect(() => {
@@ -155,7 +184,7 @@ export function FocusPage() {
   return (
     <div className="flex flex-col gap-6">
       <div className="flex items-center justify-between gap-2">
-        <Button variant="ghost" size="sm" className="-ml-2" onClick={() => navigate("/")}>
+        <Button variant="ghost" size="sm" className="-ml-2 lg:hidden" onClick={() => navigate("/")}>
           <Icon icon={ArrowLeft01Icon} data-icon="inline-start" />
           Home
         </Button>
@@ -205,7 +234,7 @@ export function FocusPage() {
         </Empty>
       ) : (
         <>
-          <div ref={leaveRef}>
+          <div ref={leaveRef} data-pane="detail">
           <Arrive key={card.id}>
           <SwipeCard enabled={settings.data?.swipeGestures ?? true} canSkip={left > 0} onSkip={swipeSkip} onSnooze={swipeSnooze}>
             <CardView
@@ -225,7 +254,7 @@ export function FocusPage() {
             {left > 0 && (
               <Button variant="ghost" size="sm" onClick={skip}>
                 Skip
-                <Kbd className="hidden md:inline-flex">→</Kbd>
+                <Kbd className="hidden md:inline-flex">X</Kbd>
                 <Icon icon={ArrowRight01Icon} data-icon="inline-end" />
               </Button>
             )}

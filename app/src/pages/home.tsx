@@ -44,7 +44,9 @@ export function HomePage() {
   }
 
   return (
-    <div className="flex flex-col gap-7">
+    <div className="flex flex-col gap-7 lg:grid lg:grid-cols-2 lg:items-start lg:gap-10">
+      {/* Desktop: the ways in on the left, what's been happening on the right. Phone: one column, same order. */}
+      <div className="flex min-w-0 flex-col gap-7">
       {data.blocking > 0 && (
         <section className="flex items-center justify-between gap-3 rounded-xl border bg-card py-2.5 pr-2.5 pl-4">
           <span className="flex items-center gap-2 font-bold">
@@ -108,6 +110,8 @@ export function HomePage() {
         </>
       )}
 
+      </div>
+      <div className="flex min-w-0 flex-col gap-7">
       {data.tasks > 0 && (
         <Doors>
           <Door to="/cards?tab=tasks" title={`Tasks · ${data.tasks}`} />
@@ -142,6 +146,7 @@ export function HomePage() {
         See everything
         <Icon icon={ArrowRight01Icon} data-icon="inline-end" />
       </Button>
+      </div>
     </div>
   )
 }
