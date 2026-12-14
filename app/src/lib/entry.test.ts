@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { entryFor } from "./entry"
+import { entryFor, returnAfterSignIn } from "./entry"
 
 const at = (pathname: string, search = "", more: { signedIn?: boolean; standalone?: boolean } = {}) =>
   entryFor({ pathname, search, signedIn: false, ...more })
@@ -25,5 +25,21 @@ describe("entryFor", () => {
   })
   it("skips the promo page in the installed app", () => {
     expect(at("/", "", { standalone: true })).toBe("signin")
+  })
+})
+
+describe("returnAfterSignIn", () => {
+  const back = (pathname: string, search = "", hash = "") => returnAfterSignIn({ pathname, search, hash })
+  it("returns a deep link to itself, with its query and hash", () => {
+    expect(back("/cards/12")).toBe("/cards/12")
+    expect(back("/notes/3", "?tag=bug", "#item-7")).toBe("/notes/3?tag=bug#item-7")
+  })
+  it("lands on Home from /, /signin and /about, dropping an invite or an error", () => {
+    expect(back("/", "?email=someone%40example.com")).toBe("/")
+    expect(back("/signin", "?error=FORBIDDEN")).toBe("/")
+    expect(back("/about")).toBe("/")
+  })
+  it("drops a query too long to carry", () => {
+    expect(back("/cards", `?q=${"x".repeat(2000)}`)).toBe("/cards")
   })
 })

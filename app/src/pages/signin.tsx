@@ -10,14 +10,8 @@ import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { Link } from "react-router"
 import { afterSignIn, authClient, oauthQuery } from "@/lib/auth"
-import { ABOUT_PATH, SIGNIN_PATH } from "@/lib/entry"
+import { ABOUT_PATH, MAX_RETURN, returnAfterSignIn, SIGNIN_PATH } from "@/lib/entry"
 import { stashShare } from "@/lib/share"
-
-/** Longest callback URL worth sending as it is. Longer shares only come back if the device can keep them. */
-const MAX_RETURN = 1500
-
-/** Addresses that aren't a place in the app: after signing in from them you land on Home. */
-const NOT_A_PLACE = ["/", SIGNIN_PATH, ABOUT_PATH]
 
 /**
  * Where sign-in comes back to (docs/promo-page.md).
@@ -31,9 +25,7 @@ const returnTo = () => {
     if (new URLSearchParams(location.search).has("s")) return here
     return stashShare(location.search) ?? (here.length <= MAX_RETURN ? here : "/share")
   }
-  if (NOT_A_PLACE.includes(location.pathname)) return "/"
-  const deep = here + location.hash
-  return deep.length <= MAX_RETURN ? deep : location.pathname
+  return returnAfterSignIn(location)
 }
 
 /** Shown when the API says nobody is signed in. Only allow-listed people get past it. */

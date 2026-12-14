@@ -27,6 +27,19 @@ export function entryFor(at: { pathname: string; search: string; signedIn: boole
   return "signin"
 }
 
+/** Longest address worth sending through sign-in as it is. */
+export const MAX_RETURN = 1500
+
+/**
+ * Where a plain sign-in comes back to: a deep link (`/cards/12`) returns to itself, and the addresses that
+ * aren't a place in the app (`/`, `/signin`, `/about`) land on Home. Shares and "Connect Norte" have their own rules.
+ */
+export function returnAfterSignIn(at: { pathname: string; search: string; hash: string }): string {
+  if (at.pathname === "/" || at.pathname === SIGNIN_PATH || at.pathname === ABOUT_PATH) return "/"
+  const deep = at.pathname + at.search + at.hash
+  return deep.length <= MAX_RETURN ? deep : at.pathname
+}
+
 /** Opened from the home screen, not a browser tab. */
 export const isStandalone = () => window.matchMedia("(display-mode: standalone)").matches
 
