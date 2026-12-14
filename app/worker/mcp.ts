@@ -15,6 +15,7 @@ import {
   FEEDBACK_STATUSES,
   KIND_IDS,
   normalizeKind,
+  NOTE_TAGS,
   KINDS,
   PRIORITIES,
   PRIORITY_IDS,
@@ -64,7 +65,7 @@ import {
 } from "./feedback"
 import { notifyOnAsk } from "./notify"
 import { changesForAgent, type AgentChange } from "./events"
-import { search } from "./search"
+import { hasFilter, search } from "./search"
 import { slugify } from "./util"
 import { addRelation, parseTarget, withRelations } from "./relations"
 import { RELATION_KINDS, relationLabel, type Relation } from "@shared/model"
@@ -522,23 +523,43 @@ If Miguel already declined or answered something similar, you get that back inst
     () => ({
       title: "Search everything",
       description:
-        "Full-text search over cards (ask, why, details, answers, follow-ups), notes, called feedback here (threads, items, comments) and projects. Best matches first, grouped by type, with a snippet around the match. Use it to find an earlier decision or a feedback note; then `get_card` or `feedback_read` with the id. Words match as whole words (stemmed), the last one as a prefix.",
+        "Full-text search over cards (ask, why, details, answers, follow-ups), notes, called feedback here (threads, items, comments) and projects. Best matches first, grouped by type, with a snippet around the match. Use it to find an earlier decision or a feedback note; then `get_card` or `feedback_read` with the id. Words match as whole words (stemmed), the last one as a prefix. Leave `query` out to list by filter, newest first, across all threads and projects: `tag=bug status=[new,seen,in_progress] project=norte` is every open bug in one call (notes and cards only). `url` finds notes shared from a page: any form of the link matches ('was this already shared?').",
       inputSchema: {
-        query: z.string().min(1).describe("Words to find. All of them must match."),
-        type: z.array(z.enum(SEARCH_TYPES)).optional().describe("Limit to project, card or feedback. Default: all."),
+        query: z.string().optional().describe("Words to find. All of them must match. Leave out to list by filter."),
+        type: z.array(z.enum(SEARCH_TYPES)).optional().describe("Limit to project, card or feedback. Default: all (without a query: cards and notes)."),
         project: z.string().optional().describe("Only this project"),
         status: z
           .array(z.string())
           .optional()
           .describe("Only hits with one of these statuses: card (waiting, answered, …), feedback item (new, seen, in_progress, addressed, wont_do) or thread (open, closed). Leaves out projects."),
+        tag: z.enum(NOTE_TAGS).optional().describe("Only notes with this tag"),
+        priority: z.enum(PRIORITY_IDS).optional().describe("Only cards with this priority"),
+        kind: z.preprocess((v) => (typeof v === "string" ? normalizeKind(v) : v), z.enum(KIND_IDS)).optional().describe("Only cards of this kind"),
+        after: z.string().optional().describe("Created on or after this date or time (ISO, like 2026-12-01)"),
+        before: z.string().optional().describe("Created before this date or time (ISO)"),
+        url: z.string().optional().describe("Only notes shared from this page"),
         limit: z.number().int().min(1).max(50).default(8).describe("Per type"),
       },
       annotations: { readOnlyHint: true },
     }),
-    async ({ query, type, project, status, limit }) => {
+    async ({ query, type, project, status, tag, priority, kind, after, before, url, limit }) => {
+      const when = (v: string | undefined) => (v === undefined ? undefined : Date.parse(v))
+      const [afterMs, beforeMs] = [when(after), when(before)]
+      if (Number.isNaN(afterMs) || Number.isNaN(beforeMs)) return text(`Couldn't read the date. Use an ISO date like 2026-12-01.`)
       // No feedback scope, no feedback hits: ask the search for projects and cards only.
+      // A note-only filter (tag, url) has nothing to find without it.
       const types = canFeedback ? type : (type ?? [...SEARCH_TYPES]).filter((t) => t !== "feedback")
-      const r = types && types.length === 0 ? { q: query, projects: [], cards: [], feedback: [] } : await search(env, { q: query, type: types, project: project ? slugify(project) : undefined, status, limit })
+      const filters = { tag, priority, cardKind: kind, after: afterMs, before: beforeMs, url }
+      const q = query?.trim() ?? ""
+      const empty = { q, projects: [], cards: [], feedback: [] }
+      // The tag and link filters only match notes, so without the feedback scope they match nothing.
+      const r =
+        (types && types.length === 0) || (!canFeedback && (tag || url))
+          ? empty
+          : q || hasFilter({ q, project, status, ...filters })
+            ? await search(env, { q, type: types, project: project ? slugify(project) : undefined, status, limit, ...filters })
+            : null
+      if (!r) return text("Give words to find, or a filter (project, status, tag, priority, kind, after, before, url).")
       const plain = (t: string) => t.split(MARK_OPEN).join("**").split(MARK_CLOSE).join("**")
       const line = (h: SearchHit) => {
         const where = h.projectId ? ` [${h.projectId}]` : ""
@@ -546,14 +567,16 @@ If Miguel already declined or answered something similar, you get that back inst
         if (h.kind === "project") return `- project ${h.id}: ${plain(h.title)}${snip}`
         if (h.kind === "card") return `- card #${h.id}${where} (${h.status}): ${plain(h.title)}${snip}`
         const what = h.kind === "thread" ? "thread" : h.kind === "item" ? `item #${h.id} in thread` : `comment on item #${h.itemId} in thread`
-        return `- feedback ${what} #${h.threadId}${where} (${h.status}): ${h.kind === "thread" ? plain(h.title) : h.title}${snip}`
+        const tagged = h.kind === "item" && h.tag ? ` [${h.tag}]` : ""
+        const from = h.kind === "item" && h.sourceUrl ? `\n  from ${h.sourceTitle ? `${h.sourceTitle} ` : ""}<${h.sourceUrl}>` : ""
+        return `- feedback ${what} #${h.threadId}${where}${tagged} (${h.status}): ${h.kind === "thread" ? plain(h.title) : h.title}${snip}${from}`
       }
       const parts = [
         r.projects.length && `Projects:\n${r.projects.map(line).join("\n")}`,
         r.cards.length && `Cards (get_card):\n${r.cards.map(line).join("\n")}`,
         r.feedback.length && `Feedback (feedback_read with the thread id):\n${r.feedback.map(line).join("\n")}`,
       ].filter(Boolean)
-      return text(parts.length ? parts.join("\n\n") : `Nothing found for "${query}".`)
+      return text(parts.length ? parts.join("\n\n") : q ? `Nothing found for "${q}".` : "No matches.")
     },
   )
 
@@ -812,7 +835,8 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
           const links = [...i.relations.map((x) => `    ${relationText(x)}`), ...i.links.map((l) => `    link ${linkText(l)}`)].join("\n")
           const tag = i.tag ? ` [${i.tag}${i.tagSource === "auto" ? ", auto" : ""}]` : ""
           const note = i.statusNote ? `\n    status note: ${i.statusNote}` : ""
-          return `- ${isNew ? "[NEW] " : ""}item ${i.id} "${i.title}"${tag} (${i.status}) ${i.author === "me" ? "Miguel" : (i.authorName ?? "agent")}: ${i.body}${note}${links ? `\n${links}` : ""}${comments ? `\n${comments}` : ""}`
+          const source = i.sourceUrl ? `\n    shared from: ${i.sourceTitle ? `${i.sourceTitle} ` : ""}<${i.sourceUrl}>` : ""
+          return `- ${isNew ? "[NEW] " : ""}item ${i.id} "${i.title}"${tag} (${i.status}) ${i.author === "me" ? "Miguel" : (i.authorName ?? "agent")}: ${i.body}${note}${source}${links ? `\n${links}` : ""}${comments ? `\n${comments}` : ""}`
         })
         .join("\n")
       if (mark_seen) await markSeenByAgent(env, thread_id)

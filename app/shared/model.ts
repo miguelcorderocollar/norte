@@ -300,6 +300,9 @@ export type FeedbackItem = {
   seenByMeAt: number | null
   createdAt: number
   updatedAt: number
+  /** The page a shared note came from. The note's text is as it was sent. */
+  sourceUrl?: string | null
+  sourceTitle?: string | null
   comments: FeedbackComment[]
   links: Link[]
   relations: Relation[]
@@ -455,6 +458,10 @@ export type SearchHit = {
   threadId: number | null
   itemId: number | null
   updatedAt: number
+  /** A note's tag (bug, idea, …), and the page it was shared from (#157). */
+  tag?: string | null
+  sourceUrl?: string | null
+  sourceTitle?: string | null
 }
 
 export type SearchResults = {

@@ -106,6 +106,8 @@ export async function getThread(env: Env, id: number) {
     relations: rels.get(i.id as number) ?? [],
     statusNote: (i.status_note as string) ?? null,
     statusNoteAt: (i.status_note_at as number) ?? null,
+    sourceUrl: (i.source_url as string) ?? null,
+    sourceTitle: (i.source_title as string) ?? null,
   }))
   return { thread, items: list }
 }
@@ -155,13 +157,13 @@ export async function addItem(
   body: string,
   author: "me" | "agent",
   authorName?: string,
-  quick: { routing?: "pending"; clientId?: string | null } = {},
+  quick: { routing?: "pending"; clientId?: string | null; sourceUrl?: string | null; sourceTitle?: string | null } = {},
 ) {
   const t = now()
   const [res] = await env.DB.batch([
     env.DB.prepare(
-      `INSERT INTO feedback_items (thread_id, author, author_name, body, title, title_source, status, seen_by_agent_at, seen_by_me_at, routing, client_id, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, 'fallback', 'new', ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO feedback_items (thread_id, author, author_name, body, title, title_source, status, seen_by_agent_at, seen_by_me_at, routing, client_id, source_url, source_title, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, 'fallback', 'new', ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).bind(
       threadId,
       author,
@@ -172,6 +174,8 @@ export async function addItem(
       author === "me" ? t : null,
       quick.routing ?? null,
       quick.clientId ?? null,
+      quick.sourceUrl ?? null,
+      quick.sourceTitle ?? null,
       t,
       t,
     ),

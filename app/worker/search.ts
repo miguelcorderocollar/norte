@@ -1,4 +1,5 @@
 import { MARK_CLOSE, MARK_OPEN, type SearchHit, type SearchResults, type SearchType } from "@shared/model"
+import { normalizeSourceUrl } from "@shared/source"
 import { PERSON, type Env } from "./env"
 
 export type SearchFilter = {
@@ -6,9 +7,23 @@ export type SearchFilter = {
   type?: SearchType[]
   project?: string
   status?: string[]
+  /** Notes with this tag (bug, idea, ui, task, question). */
+  tag?: string
+  /** Cards with this priority. */
+  priority?: string
+  /** Cards of this kind (direction, architecture, …). */
+  cardKind?: string
+  /** Created at or after this time, and before this time (ms). */
+  after?: number
+  before?: number
+  /** Notes shared from this page. Any form of the link matches. */
+  url?: string
   /** Hits kept per group. */
   limit?: number
 }
+
+/** True when a search has something to narrow by besides words. */
+export const hasFilter = (f: SearchFilter) => !!(f.tag || f.priority || f.cardKind || f.after !== undefined || f.before !== undefined || f.url || f.project || f.status?.length)
 
 /**
  * Turn what someone typed into a safe FTS5 query: every word must match (as a whole word),
@@ -29,26 +44,45 @@ const kindType: Record<string, SearchType> = { project: "project", card: "card",
 
 export async function search(env: Env, f: SearchFilter): Promise<SearchResults> {
   const out: SearchResults = { q: f.q, projects: [], cards: [], feedback: [] }
-  const match = ftsQuery(f.q)
-  if (!match) return out
+  const hasWords = f.q.trim() !== ""
+  const match = hasWords ? ftsQuery(f.q) : null
+  // Words that hold no letters or digits find nothing. No words at all lists by filter, newest first.
+  if (hasWords ? !match : !hasFilter(f)) return out
+  // A link filter that isn't a link can't match anything.
+  const url = f.url ? normalizeSourceUrl(f.url) : null
+  if (f.url && !url) return out
 
   // 1. Best candidates from the index. bm25 weights: title counts 6x the body.
-  // Type, project and status filters run inside the query, so a narrow filter on a broad query still finds its hits.
-  const binds: unknown[] = [MARK_OPEN, MARK_CLOSE, match, CANDIDATES]
-  const where: string[] = []
-  const kinds = f.type?.length ? Object.keys(kindType).filter((k) => f.type!.includes(kindType[k])) : null
-  if (kinds) where.push(`kind IN (SELECT value FROM json_each(?${binds.push(JSON.stringify(kinds))}))`)
-  const meta: string[] = []
+  // Every filter runs inside the query, so a narrow filter on a broad query still finds its hits.
+  // One query either way; `search_meta` scopes by person and carries what each filter needs.
+  const binds: unknown[] = match ? [MARK_OPEN, MARK_CLOSE, match, CANDIDATES] : [CANDIDATES]
+  // Without words, only cards and notes are listed (not every thread, comment and project).
+  const listKinds: Record<SearchType, string[]> = { project: ["project"], card: ["card"], feedback: ["item"] }
+  const kinds = match
+    ? f.type?.length
+      ? Object.keys(kindType).filter((k) => f.type!.includes(kindType[k]))
+      : null
+    : f.type?.length
+      ? f.type.flatMap((t) => listKinds[t])
+      : ["card", "item"]
+  const meta: string[] = [`person = ?${binds.push(PERSON)}`]
+  if (kinds) meta.push(`kind IN (SELECT value FROM json_each(?${binds.push(JSON.stringify(kinds))}))`)
   if (f.project) meta.push(`project_id = ?${binds.push(f.project)}`)
   if (f.status?.length) meta.push(`status IN (SELECT value FROM json_each(?${binds.push(JSON.stringify(f.status))}))`)
-  if (meta.length) where.push(`(kind, ref) IN (SELECT kind, ref FROM search_meta WHERE ${meta.join(" AND ")})`)
-  const { results: hits } = await env.DB.prepare(
-    `SELECT kind, ref, parent,
-            bm25(search_index, 0, 0, 0, 6, 1) AS rank,
-            highlight(search_index, 3, ?1, ?2) AS title,
-            snippet(search_index, 4, ?1, ?2, '…', 16) AS snip
-     FROM search_index WHERE search_index MATCH ?3 ${where.map((w) => `AND ${w}`).join(" ")} ORDER BY rank LIMIT ?4`,
-  )
+  if (f.tag) meta.push(`tag = ?${binds.push(f.tag)}`)
+  if (f.priority) meta.push(`priority = ?${binds.push(f.priority)}`)
+  if (f.cardKind) meta.push(`card_kind = ?${binds.push(f.cardKind)}`)
+  if (f.after !== undefined) meta.push(`at >= ?${binds.push(f.after)}`)
+  if (f.before !== undefined) meta.push(`at < ?${binds.push(f.before)}`)
+  if (url) meta.push(`source_url = ?${binds.push(url)}`)
+  const sql = match
+    ? `SELECT kind, ref, parent,
+              bm25(search_index, 0, 0, 0, 6, 1) AS rank,
+              highlight(search_index, 3, ?1, ?2) AS title,
+              snippet(search_index, 4, ?1, ?2, '…', 16) AS snip
+       FROM search_index WHERE search_index MATCH ?3 AND (kind, ref) IN (SELECT kind, ref FROM search_meta WHERE ${meta.join(" AND ")}) ORDER BY rank LIMIT ?4`
+    : `SELECT kind, ref, '' AS parent, 0 AS rank, '' AS title, '' AS snip FROM search_meta WHERE ${meta.join(" AND ")} ORDER BY at DESC LIMIT ?1`
+  const { results: hits } = await env.DB.prepare(sql)
     .bind(...binds)
     .all<{ kind: string; ref: string; parent: string; rank: number; title: string; snip: string }>()
   if (!hits.length) return out
@@ -59,7 +93,7 @@ export async function search(env: Env, f: SearchFilter): Promise<SearchResults> 
     byIds(env, `SELECT p.id, p.name, p.last_activity_at AS at FROM projects p WHERE p.person = ?2 AND p.id IN (SELECT value FROM json_each(?1))`, idsOf("project")),
     byIds(
       env,
-      `SELECT c.id, c.status, c.project_id, p.name AS project_name, c.updated_at AS at FROM cards c JOIN projects p ON p.id = c.project_id
+      `SELECT c.id, c.ask, c.status, c.project_id, p.name AS project_name, c.updated_at AS at FROM cards c JOIN projects p ON p.id = c.project_id
        WHERE c.person = ?2 AND c.id IN (SELECT value FROM json_each(?1))`,
       idsOf("card"),
     ),
@@ -73,14 +107,14 @@ export async function search(env: Env, f: SearchFilter): Promise<SearchResults> 
     let hit: SearchHit | null = null
     // An item's own title is indexed too: show it in front of the snippet.
     const snippet = h.kind === "item" && h.title ? `${h.title} · ${h.snip.trim()}` : h.snip.trim()
-    const base = { type, snippet, threadId: null, itemId: null }
+    const base = { type, snippet, threadId: null, itemId: null, tag: null, sourceUrl: null, sourceTitle: null }
     if (h.kind === "project") {
       const r = projects.get(h.ref)
       if (r) hit = { ...base, kind: "project", id: h.ref, title: h.title, projectId: h.ref, projectName: r.name as string, status: null, updatedAt: r.at as number }
     } else if (h.kind === "card") {
       const r = cards.get(h.ref)
       if (r)
-        hit = { ...base, kind: "card", id: Number(h.ref), title: h.title, projectId: r.project_id as string, projectName: r.project_name as string, status: r.status as string, updatedAt: r.at as number }
+        hit = { ...base, kind: "card", id: Number(h.ref), title: match ? h.title : (r.ask as string), projectId: r.project_id as string, projectName: r.project_name as string, status: r.status as string, updatedAt: r.at as number }
     } else if (h.kind === "thread") {
       const r = threads.get(h.ref)
       if (r) hit = { ...base, kind: "thread", id: Number(h.ref), title: h.title, projectId: r.project_id as string | null, projectName: r.project_name as string | null, status: r.status as string, threadId: Number(h.ref), updatedAt: r.at as number }
@@ -89,6 +123,11 @@ export async function search(env: Env, f: SearchFilter): Promise<SearchResults> 
       if (r)
         hit = {
           ...base,
+          // Listed without words, a note shows its own title and the start of its text.
+          snippet: !match && h.kind === "item" ? [r.item_title, clip(r.body as string)].filter(Boolean).join(" · ") : snippet,
+          tag: (r.tag as string | null) ?? null,
+          sourceUrl: (r.source_url as string | null) ?? null,
+          sourceTitle: (r.source_title as string | null) ?? null,
           kind: h.kind as "item" | "comment",
           id: Number(h.ref),
           title: r.thread_title as string,
@@ -107,9 +146,11 @@ export async function search(env: Env, f: SearchFilter): Promise<SearchResults> 
   return out
 }
 
+const clip = (t: string) => (t.length > 160 ? `${t.slice(0, 160).trimEnd()}…` : t)
+
 const THREAD = `SELECT t.id, t.title AS thread_title, t.id AS thread_id, t.status, t.project_id, p.name AS project_name, t.updated_at AS at
   FROM feedback_threads t LEFT JOIN projects p ON p.id = t.project_id WHERE t.id IN (SELECT value FROM json_each(?1)) AND t.person = ?2`
-const ITEM = `SELECT i.id, i.status, i.thread_id, t.title AS thread_title, t.project_id, p.name AS project_name, i.updated_at AS at
+const ITEM = `SELECT i.id, i.status, i.tag, i.source_url, i.source_title, i.title AS item_title, i.body, i.thread_id, t.title AS thread_title, t.project_id, p.name AS project_name, i.updated_at AS at
   FROM feedback_items i JOIN feedback_threads t ON t.id = i.thread_id LEFT JOIN projects p ON p.id = t.project_id`
 const COMMENT = `SELECT m.id, m.item_id, i.status, i.thread_id, t.title AS thread_title, t.project_id, p.name AS project_name, m.created_at AS at
   FROM feedback_comments m JOIN feedback_items i ON i.id = m.item_id JOIN feedback_threads t ON t.id = i.thread_id LEFT JOIN projects p ON p.id = t.project_id`

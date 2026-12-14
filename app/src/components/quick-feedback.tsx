@@ -8,7 +8,7 @@ import { useVoiceNote } from "@/lib/voice"
 import { transcribeNote, type VoiceNote } from "@/lib/voice-note"
 import { useKeyboardInset } from "@/lib/use-keyboard-inset"
 import { useByKey } from "@/lib/motion"
-import { useQuickFeedback } from "@/lib/quick-feedback"
+import { useQuickFeedback, type NoteSource } from "@/lib/quick-feedback"
 import { cn } from "@/lib/utils"
 import { Icon } from "./icons"
 import { VoiceInput } from "./voice-input"
@@ -97,6 +97,7 @@ export function TypedNoteDialog({
   onOpenChange,
   onSend,
   initialText,
+  source,
   title = "Note",
   description = "Norte files it in the right project. You can move it after.",
   placeholder = "What did you notice, like or want changed?",
@@ -104,8 +105,10 @@ export function TypedNoteDialog({
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
-  onSend: (input: { text: string } | { voice: VoiceNote }) => void
+  onSend: (input: { text: string; source?: NoteSource } | { voice: VoiceNote }) => void
   initialText?: string
+  /** The page this text was shared from. Sent with the note as fields. */
+  source?: NoteSource
   title?: string
   description?: string
   placeholder?: string
@@ -135,7 +138,7 @@ export function TypedNoteDialog({
           submitLabel="File it"
           onSubmit={(text, _via, v) => {
             onOpenChange(false)
-            onSend(v ? { voice: v } : { text })
+            onSend(v ? { voice: v } : { text, source })
           }}
         />
       </DialogContent>

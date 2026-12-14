@@ -91,3 +91,16 @@ describe("a share waits on the device during sign-in (#148)", () => {
     expect(readShare("?text=hi", memory()).text).toBe("hi")
   })
 })
+
+describe("parseShare source (#157)", () => {
+  it("keeps the page URL and title as fields, apart from the text", () => {
+    const s = parseShare("?title=A%20post&text=Nice&url=" + encodeURIComponent("https://a.dev/p?utm_source=x#h"))
+    expect(s).toMatchObject({ url: "https://a.dev/p", title: "A post", text: "A post\nNice\nhttps://a.dev/p?utm_source=x#h" })
+  })
+  it("finds the link in the text when there is no url param", () => {
+    expect(parseShare("?text=" + encodeURIComponent("look https://a.dev/x")).url).toBe("https://a.dev/x")
+  })
+  it("has no source for plain text", () => {
+    expect(parseShare("?text=hello").url).toBeUndefined()
+  })
+})
