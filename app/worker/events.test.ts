@@ -401,7 +401,7 @@ describe("hot paths: no extra D1 round trip (#83)", () => {
 
     counter.queries = counter.calls = 0
     expect((await worker.fetch(new Request("http://localhost/api/home"), env, ctx)).status).toBe(200)
-    expect(counter).toEqual({ queries: 7, calls: 1 })
+    expect(counter).toEqual({ queries: 6, calls: 1 })
 
     counter.queries = counter.calls = 0
     const res = await worker.fetch(

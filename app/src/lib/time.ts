@@ -13,6 +13,20 @@ export function ago(ms: number, now = Date.now()) {
   return new Date(ms).toLocaleDateString(undefined, { day: "numeric", month: "short" })
 }
 
+/** The same moment as a compact figure for tight rows: now, 12m, 2h, 1d, 3w, 5mo, 2y. */
+export function agoShort(ms: number, now = Date.now()) {
+  const min = Math.floor(Math.abs(now - ms) / 60_000)
+  if (min < 1) return "now"
+  if (min < 60) return `${min}m`
+  const h = Math.floor(min / 60)
+  if (h < 24) return `${h}h`
+  const d = Math.floor(h / 24)
+  if (d < 14) return `${d}d`
+  if (d < 60) return `${Math.floor(d / 7)}w`
+  if (d < 365) return `${Math.floor(d / 30)}mo`
+  return `${Math.floor(d / 365)}y`
+}
+
 export function when(ms: number) {
   return new Date(ms).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })
 }

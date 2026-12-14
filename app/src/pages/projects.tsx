@@ -1,7 +1,7 @@
 import { useRef, useState } from "react"
 import { Link, useParams } from "react-router"
-import { ArrowRight01Icon, BubbleChatIcon, LinkSquare02Icon } from "@hugeicons/core-free-icons"
-import { PROJECT_ACCENTS, PROJECT_ICONS, softCount, type Project, type ProjectStage } from "@shared/model"
+import { BubbleChatIcon, LinkSquare02Icon } from "@hugeicons/core-free-icons"
+import { PROJECT_ACCENTS, PROJECT_ICONS, type Project, type ProjectStage } from "@shared/model"
 import { PageHeader } from "@/components/app-shell"
 import { CardRow } from "@/components/card-row"
 import { Icon } from "@/components/icons"
@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { Field, FieldContent, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field"
-import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@/components/ui/item"
+import { Item, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@/components/ui/item"
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Kbd } from "@/components/ui/kbd"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -24,7 +24,34 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { useAllProjects, useCards, useProject, useSaveProject, useSaveProjectIcon, useThreads } from "@/lib/api"
 import { prepareIcon } from "@/lib/icon-image"
 import { toast } from "@/components/ui/toast"
-import { ago } from "@/lib/time"
+import { agoShort } from "@/lib/time"
+import { cn } from "@/lib/utils"
+
+/**
+ * A project at a glance: decisions, tasks and open notes as numbers (zeros left out), then "Muted" or "Archived".
+ * Nothing to count and nothing to say: no line at all.
+ */
+export function ProjectStats({ p, className }: { p: Project; className?: string }) {
+  const stats = p.archivedAt
+    ? []
+    : ([
+        [p.waiting - p.tasks, "card", "cards"],
+        [p.tasks, "task", "tasks"],
+        [p.openNotes, "note", "notes"],
+      ] as const).filter(([n]) => n > 0)
+  const state = p.archivedAt ? "Archived" : p.muted ? "Muted" : null
+  if (!stats.length && !state) return null
+  return (
+    <span className={cn("flex min-w-0 items-center gap-x-2.5 truncate text-sm text-muted-foreground", className)}>
+      {stats.map(([n, one, many]) => (
+        <span key={many}>
+          <span className="font-semibold text-foreground tabular-nums [[aria-current]_&]:text-inherit">{n}</span> {n === 1 ? one : many}
+        </span>
+      ))}
+      {state && <span>{state}</span>}
+    </span>
+  )
+}
 
 export function ProjectsPage() {
   const all = useAllProjects()
@@ -32,20 +59,23 @@ export function ProjectsPage() {
   const data = all.data?.filter((p) => !p.archivedAt)
   const archived = all.data?.filter((p) => p.archivedAt) ?? []
   const row = (p: Project) => (
-    <Item key={p.id} variant="outline" className={`rounded-2xl bg-card ${p.archivedAt ? "opacity-70" : ""}`} render={<Link to={`/projects/${p.id}`} />}>
-      <ItemMedia variant="icon">
-        <ProjectMark name={p.name} icon={p.icon} accent={p.accent} imageUrl={p.iconUrl} />
-      </ItemMedia>
-      <ItemContent>
-        <ItemTitle>{p.name}</ItemTitle>
-        <ItemDescription>
-          {p.archivedAt ? "Archived" : `${softCount(p.waiting)}${p.muted ? " · muted" : ""} · active ${ago(p.lastActivityAt)}`}
-        </ItemDescription>
-      </ItemContent>
-      <ItemActions>
-        <Icon icon={ArrowRight01Icon} size={16} className="text-muted-foreground" />
-      </ItemActions>
-    </Item>
+    <Link
+      key={p.id}
+      to={`/projects/${p.id}`}
+      className={cn(
+        "flex min-h-16 items-center gap-3 rounded-2xl border bg-card px-3.5 py-2.5 transition-colors outline-none hover:bg-muted/60 focus-visible:ring-[3px] focus-visible:ring-ring/50 active:bg-muted",
+        p.archivedAt && "opacity-70",
+      )}
+    >
+      <ProjectMark name={p.name} icon={p.icon} accent={p.accent} imageUrl={p.iconUrl} size="md" className="rounded-xl" />
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="flex items-baseline gap-2">
+          <span className="min-w-0 flex-1 truncate font-bold">{p.name}</span>
+          <span className="text-xs text-muted-foreground tabular-nums">{agoShort(p.lastActivityAt)}</span>
+        </span>
+        <ProjectStats p={p} />
+      </span>
+    </Link>
   )
   return (
     <div className="flex flex-col gap-4">
@@ -365,7 +395,6 @@ export function ProjectPage({ id: idProp }: { id?: string } = {}) {
       <PageHeader
         back={{ to: "/projects", label: "Projects", desktop: false }}
         title={p.name}
-        description={p.description ?? undefined}
         action={
           p.waiting > 0 ? (
             <Button nativeButton={false} data-kbd="answer" render={<Link to={`/focus?project=${p.id}`} />}>

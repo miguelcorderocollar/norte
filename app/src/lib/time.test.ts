@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { snoozeOptions, snoozeQuick } from "./time"
+import { agoShort, snoozeOptions, snoozeQuick } from "./time"
 
 const nextWeek = (d: Date) => new Date(snoozeQuick(d).find((o) => o.label === "Next week")!.until)
 
@@ -26,5 +26,24 @@ describe("snoozeOptions", () => {
   })
   it("leaves out Later today when +3h is tomorrow", () => {
     expect(snoozeOptions(new Date(2026, 11, 14, 22, 0)).map((x) => x.label)).toEqual(["Tomorrow", "Next week"])
+  })
+})
+
+describe("agoShort", () => {
+  const now = Date.UTC(2026, 11, 14, 12)
+  const min = 60_000
+  const day = 24 * 60 * min
+  it("gives one compact figure", () => {
+    const cases: [number, string][] = [
+      [20_000, "now"],
+      [12 * min, "12m"],
+      [2 * 60 * min + 59 * min, "2h"],
+      [day, "1d"],
+      [13 * day, "13d"],
+      [21 * day, "3w"],
+      [90 * day, "3mo"],
+      [800 * day, "2y"],
+    ]
+    for (const [gone, text] of cases) expect(agoShort(now - gone, now)).toBe(text)
   })
 })

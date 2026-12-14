@@ -249,7 +249,12 @@ export type Project = {
   archivedAt: number | null
   createdAt: number
   lastActivityAt: number
+  /** Everything waiting for Miguel here: decisions and tasks. */
   waiting: number
+  /** Of `waiting`, how many are tasks. */
+  tasks: number
+  /** Notes not finished with yet (new, seen or in progress), across the project's threads. */
+  openNotes: number
   answered: number
   total: number
 }
@@ -414,7 +419,6 @@ export type HomeSummary = {
   projects: { id: string; name: string; waiting: number; lastActivityAt: number; icon: ProjectIcon | null; accent: ProjectAccent | null; iconUrl: string | null }[]
   kinds: { kind: Kind; waiting: number }[]
   feedbackUnseenByMe: number
-  recentlyPickedUp: { id: number; ask: string; projectName: string; pickupNote: string | null; at: number }[]
 }
 
 export function kindLabel(kind: string) {
@@ -424,7 +428,7 @@ export function effortLabel(effort: string) {
   return EFFORTS.find((e) => e.id === effort)?.label ?? effort
 }
 
-/** Words for a count, so the app never shows a number going up. */
+/** Words for a count, for spoken or running text (the call screen). Lists and tiles show the number itself. */
 export function softCount(n: number) {
   if (n <= 0) return "nothing waiting"
   if (n === 1) return "one waiting"

@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import type { Env } from "./env"
-import { homeSummary, listCards } from "./cards"
+import { homeSummary, listCards, listProjects } from "./cards"
 import { notifyOnAsk, runScheduler, taskLine } from "./notify"
 import { fakeD1 } from "./test/fake-d1"
 
@@ -30,6 +30,18 @@ describe("tasks apart from decisions", () => {
     expect(h.tasks).toBe(2)
     expect(h.projects[0].waiting).toBe(1)
     expect(h.kinds).toEqual([{ kind: "ideas", waiting: 1 }])
+  })
+
+  it("a project counts its tasks and its open notes", async () => {
+    const { db, env } = setup()
+    db.exec(`INSERT INTO feedback_threads (id, project_id, title, created_at, updated_at) VALUES (1, 'p', 'T', 1, 1)`)
+    const note = db.prepare(`INSERT INTO feedback_items (thread_id, author, body, status, deleted_at, created_at, updated_at) VALUES (1, 'me', 'n', ?, ?, 1, 1)`)
+    note.run("new", null)
+    note.run("in_progress", null)
+    note.run("addressed", null)
+    note.run("new", 5)
+    const [p] = await listProjects(env)
+    expect({ waiting: p.waiting, tasks: p.tasks, openNotes: p.openNotes }).toEqual({ waiting: 4, tasks: 3, openNotes: 2 })
   })
 
   it("lists filter by type", async () => {

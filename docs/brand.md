@@ -221,6 +221,7 @@ These came from Miguel's feedback on rounds 2 and 3 and are part of the brand.
 - **Switch:** a 40 × 24 px track with a 20 px thumb. Off track is `input`, on track is `primary`.
 - **Icons** only where they speed up reading: the bottom bar, the mic, project tiles.
 - **Page tops are tight.** `PageHeader` adds no space under itself: the back link sits right on the title, and the page's own gap (16px) is the only space before the content. Small facts that belong to the title (counts, a repository link) go inside the header.
+- **On a phone the heading lives in the top bar** (#165). The bar shows the mark, the page's heading, the page's one action and search; a page with a way back gets a back arrow before the heading. The page doesn't repeat the heading below. Home has no heading, so its bar keeps the wordmark. Pages get this by using `PageHeader`.
 - **Keys (desktop).** Every main action has a key, and `?` lists them by screen (`app/src/components/desktop/keys.tsx`). Keys show quietly next to the action (a `Kbd` in a tooltip, a menu row or at the end of a button), only from 1024px. A new action gets a key, a line in the `?` list and a hint. Keys never fire while typing.
 - **No filler words.** No greetings, no page subtitles, no text that explains what is already on screen. Keep a line only if it changes what Miguel does next (what a setting does, where his audio goes, what happens if he doesn't answer).
 
@@ -244,7 +245,8 @@ How the app should feel. The layout rules above are the specifics; these are the
 - Put extra detail and rare actions one tap away.
 - Use blue for the mark, the main button and where you are.
 - Use red only for what is holding work up, and for errors.
-- Use words for amounts that pressure ("a few waiting"). Notes headers may show quiet counts (open, in progress, addressed this week), left out when zero.
+- Show amounts as small quiet numbers (`3 cards · 1 task`), left out when zero. Words like "a few waiting" are gone from lists and tiles (Miguel's notes 58 and 70, #165); only the call screen's spoken-style line still uses them.
+- Show the latest update in lists as a compact figure: `now`, `12m`, `2h`, `1d`, `3w` (`agoShort`).
 - Write in plain, short sentences.
 
 **Don't**
@@ -268,6 +270,8 @@ How the app should feel. The layout rules above are the specifics; these are the
 
 ## Phone layout notes
 
-- **Home projects** are tiles, two to a row on a phone (three on a wide pane): the project's icon, its name and a quiet waiting count in words.
+- **Home** (#165), top to bottom: what's blocking, two buttons (Something quick, and Talk it through, the call, as the main button), small project tiles, then tasks and replies, then the latest cards. No timeline of what agents picked up, and no links that only repeat the nav.
+- **Home projects** are small tiles, two to a row on a phone (three on a wide pane): the project's icon, its name and the number of decisions waiting.
+- **Projects** rows show the image, the name, the latest update (`2h`) and counts: cards, tasks, open notes. The project page shows no description.
 - **Settings** is a short list of sections in three groups. Each opens `/settings/<section>` with a back button; desktop lists the same sections on the left.
 - **Sheets with a text box sit above the keyboard.** On iOS Safari and Android Chrome (108+) the keyboard shrinks only the *visual* viewport, so `fixed; bottom: 0` ends up behind it. `useKeyboardInset` (`app/src/lib/use-keyboard-inset.ts`) reads `visualViewport` and the typed note (`TypedNoteDialog`) anchors to its bottom edge below 1024px. We don't use `interactive-widget=resizes-content`: iOS ignores it and on Android it would resize the whole layout and lift the tab bar. Checked by faking a 330px keyboard in a desktop browser (sheet bottom landed on the visual viewport's bottom); not yet on a real phone.
