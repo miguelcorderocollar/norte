@@ -134,8 +134,9 @@ export async function notifyOnAsk(env: Env, card: Card, interruptProject: boolea
   if (card.type === "task" && !card.blocking) return // tasks wait quietly; the digest counts them. A blocking one still interrupts.
   const s = await getSettings(env)
   const t = now()
-  const quiet = s.quietHours && inRange(localParts(t, s.timezone).hhmm, s.quietHours.start, s.quietHours.end)
-  if (card.blocking && interruptProject && s.interruptBlocking && !quiet) {
+  // Local time only when it matters: the first date formatter in an isolate costs milliseconds (#83).
+  const quiet = () => !!s.quietHours && inRange(localParts(t, s.timezone).hhmm, s.quietHours.start, s.quietHours.end)
+  if (card.blocking && interruptProject && s.interruptBlocking && !quiet()) {
     return recordAndPush(
       env,
       { kind: "interrupt", title: `${card.projectName}: holding work up`, body: card.ask, url: `/cards/${card.id}`, cardIds: [card.id] },
@@ -157,10 +158,15 @@ export async function runScheduler(env: Env, t = now()) {
   const defaulted = await expireDefaults(env)
   const s = await getSettings(env)
   if (s.notifyMode === "off") return { defaulted, sent: null }
+  // Only cards that no notification has mentioned yet trigger a new one. With none, nothing is due,
+  // so stop before reading the clock (the first date formatter costs milliseconds) or any cards (#83).
+  const unnotified = await env.DB.prepare(`SELECT id FROM cards WHERE person = ? AND status = 'waiting' AND notified_at IS NULL AND project_id NOT IN (SELECT id FROM projects WHERE muted = 1)`)
+    .bind(PERSON)
+    .all()
+  if (unnotified.results.length === 0) return { defaulted, sent: null }
   if (!allowedNow(s, t)) return { defaulted, sent: null }
   const { date, hhmm, weekday } = localParts(t, s.timezone)
 
-  // Most ticks have nothing due: decide that before reading any cards (#83).
   let slot: string | null = null
   if (s.notifyMode === "digest") {
     const due = s.digestTimes.find((d) => toMinutes(hhmm) >= toMinutes(d) && toMinutes(hhmm) - toMinutes(d) < 60)
@@ -181,10 +187,6 @@ export async function runScheduler(env: Env, t = now()) {
   // Tasks don't count toward urgency; the digest mentions them in one line.
   const waiting = await listCards(env, { status: ["waiting"], limit: 500, excludeMuted: true, excludeType: ["task"] })
   const tasks = await listCards(env, { status: ["waiting"], limit: 500, excludeMuted: true, type: ["task"] })
-  // Only cards that no notification has mentioned yet trigger a new one.
-  const unnotified = await env.DB.prepare(`SELECT id FROM cards WHERE person = ? AND status = 'waiting' AND notified_at IS NULL AND project_id NOT IN (SELECT id FROM projects WHERE muted = 1)`)
-    .bind(PERSON)
-    .all()
   const freshIds = new Set(unnotified.results.map((r) => r.id as number))
   const pending = waiting.filter((c) => freshIds.has(c.id))
 

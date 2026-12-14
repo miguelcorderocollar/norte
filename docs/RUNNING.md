@@ -136,7 +136,7 @@ BENCH_ROUTES="home,mcp check" node scripts/cpu-bench/workerd.mjs   # some routes
 BENCH_PROF=/tmp/prof node scripts/cpu-bench/workerd.mjs            # also save each route's cold profile
 ```
 
-What keeps it low (#83): the API checks sessions without Better Auth, Better Auth is a lazy import, the router has no build step (`LinearRouter`), MCP tool schemas and the `tools/list` answer are built once per isolate and a `tools/call` registers only its tool, `/api/home` reads in one D1 batch, and the scheduler reads cards only when a notification is due. Each D1 query also costs Worker CPU (the binding runs in the isolate), so batch reads where you can.
+What keeps it low (#83): the API checks sessions without Better Auth, Better Auth is a lazy import, the router has no build step (`LinearRouter`), MCP tool schemas and the `tools/list` answer are built once per isolate and a `tools/call` registers only its tool, `/api/home` reads in one D1 batch, `ask`'s duplicate check reads titles only, and the scheduler reads cards only when a notification is due. Two habits: each D1 query costs Worker CPU too (the binding runs in the isolate), so batch reads; and the first `Intl.DateTimeFormat` in an isolate costs about 5 ms, so only read local time (`localParts`) when the answer matters.
 
 ## CI
 

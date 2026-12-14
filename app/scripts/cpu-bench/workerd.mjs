@@ -170,9 +170,14 @@ const ROUTES = {
       arguments: { project: "norte", ask: `Bench ask ${Math.random()}`, why: "Bench.", default_action: "Agent goes on.", kind: "direction", effort: "tap", force: true },
     }),
   ],
+  // Without force: the duplicate check runs, as for most real asks.
+  "mcp ask (dedupe)": (s) => ["/mcp", rpcInit(s.key, "tools/call", { name: "ask", arguments: { project: "norte", ask: `Plan ${words()}?`, why: "Bench.", default_action: "Agent goes on.", kind: "direction", effort: "tap" } })],
   "mcp ack": (s) => ["/mcp", rpcInit(s.key, "tools/call", { name: "ack", arguments: { card_id: s.waiting[s.waiting.length - 1 - used++], what_i_did: "Bench ack." } })],
   cron: () => ["/cdn-cgi/handler/scheduled?cron=*/15+*+*+*+*", {}],
 }
+
+/** Three random words, so each ask is new and the duplicate check finds nothing. */
+const words = () => Array.from({ length: 3 }, () => Math.random().toString(36).slice(2, 8)).join(" ")
 
 const median = (a) => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)]
 

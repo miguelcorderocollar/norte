@@ -122,6 +122,8 @@ const ROUTES = {
       name: "ask",
       arguments: { project: "norte", ask: `Bench ask ${i} ${Math.random()}`, why: "Bench.", default_action: "Agent goes on.", kind: "direction", effort: "tap", force: true },
     }),
+  // Without force: the duplicate check runs, as for most real asks.
+  "mcp ask (dedupe)": (s) => rpc(s, "tools/call", { name: "ask", arguments: { project: "norte", ask: `Plan ${words()}?`, why: "Bench.", default_action: "Agent goes on.", kind: "direction", effort: "tap" } }),
   "mcp ack": (s, i) => rpc(s, "tools/call", { name: "ack", arguments: { card_id: s.waiting[s.waiting.length - 1 - i], what_i_did: "Bench ack." } }),
   cron: () => ({ cron: true }),
 }
@@ -147,11 +149,13 @@ async function run(bundle, dir, route, warm) {
   const prof = process.env.BENCH_PROF ? await profiler() : null
   const profAt = Number(process.env.BENCH_PROF_AT ?? 0)
   const samples = []
+  let queries = 0
   for (let i = 0; i <= warm; i++) {
     const r = ROUTES[route](state, i)
     const c = ctx()
     const env = baseEnv(DB)
     const d1Before = clock.ms
+    const qBefore = clock.queries
     if (prof && i === profAt) await prof.start()
     const t = performance.now()
     let status = 0
@@ -168,8 +172,9 @@ async function run(bundle, dir, route, warm) {
     if (prof && i === profAt) await prof.stop(process.env.BENCH_PROF)
     if (!r.cron && status >= 400) throw new Error(`${route}: HTTP ${status}`)
     samples.push(ms)
+    if (i === 0) queries = clock.queries - qBefore
   }
-  process.stdout.write(JSON.stringify({ route, cold: samples[0], warm: median(samples.slice(1)) }))
+  process.stdout.write(JSON.stringify({ route, cold: samples[0], warm: median(samples.slice(1)), queries }))
 }
 
 /**
@@ -204,6 +209,9 @@ async function profiler() {
   }
 }
 
+/** Three random words, so each ask is new and the duplicate check finds nothing. */
+const words = () => Array.from({ length: 3 }, () => Math.random().toString(36).slice(2, 8)).join(" ")
+
 const median = (a) => {
   const s = [...a].sort((x, y) => x - y)
   return s.length ? s[Math.floor(s.length / 2)] : NaN
@@ -218,19 +226,21 @@ async function all(bundle, coldRuns, warm) {
   for (const route of Object.keys(ROUTES)) {
     const colds = []
     const warms = []
+    let last
     for (let k = 0; k < coldRuns; k++) {
       const p = spawnSync(process.execPath, [process.argv[1], "run", bundle, dir, route, String(warm)], { encoding: "utf8" })
       if (p.status !== 0) throw new Error(`${route} failed:\n${p.stderr}`)
       const r = JSON.parse(p.stdout.trim().split("\n").pop())
+      last = r
       colds.push(r.cold)
       warms.push(r.warm)
     }
-    rows.push({ route, cold: median(colds), warm: median(warms) })
+    rows.push({ route, cold: median(colds), warm: median(warms), queries: last.queries })
   }
   const pad = (s, n) => String(s).padEnd(n)
   console.log(`bundle ${bundle}: ${(readFileSync(bundle).length / 1024).toFixed(0)} KiB entry`)
-  console.log(`${pad("route", 26)}cold ms   warm ms`)
-  for (const r of rows) console.log(`${pad(r.route, 26)}${pad(r.cold.toFixed(1), 10)}${r.warm.toFixed(2)}`)
+  console.log(`${pad("route", 26)}cold ms   warm ms   D1 queries (cold)`)
+  for (const r of rows) console.log(`${pad(r.route, 26)}${pad(r.cold.toFixed(1), 10)}${pad(r.warm.toFixed(2), 10)}${r.queries}`)
   if (process.env.BENCH_JSON) writeFileSync(process.env.BENCH_JSON, JSON.stringify(rows, null, 2))
 }
 

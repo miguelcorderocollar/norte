@@ -385,17 +385,18 @@ export async function askCard(env: Env, input: AskInput): Promise<AskOutcome> {
 
   // A second round is meant to look like the first one: don't fold it into the old card.
   if (!input.force && !input.follows) {
+    // Only the titles to compare, then the one card that matched: not 300 whole cards (#83).
     const { results } = await env.DB.prepare(
-      `${CARD_SELECT} WHERE c.project_id = ? AND c.status IN ('waiting','needs_info','declined','answered','picked_up') AND c.created_at > ? ORDER BY c.created_at DESC LIMIT 300`,
+      `SELECT c.id, c.ask FROM cards c WHERE c.project_id = ? AND c.status IN ('waiting','needs_info','declined','answered','picked_up') AND c.created_at > ? ORDER BY c.created_at DESC LIMIT 300`,
     )
       .bind(project.id, now() - 180 * DAY)
-      .all()
-    const similar = results
-      .map(rowToCard)
-      .map((c) => ({ c, s: similarity(c.ask, input.ask) }))
+      .all<{ id: number; ask: string }>()
+    const best = results
+      .map((c) => ({ id: c.id, s: similarity(c.ask, input.ask) }))
       .filter((x) => x.s >= SIMILAR)
-      .sort((a, b) => b.s - a.s)
-    const hit = similar[0]?.c
+      .sort((a, b) => b.s - a.s)[0]
+    const row = best ? await env.DB.prepare(`${CARD_SELECT} WHERE c.id = ?`).bind(best.id).first() : null
+    const hit = row ? rowToCard(row) : undefined
     if (hit?.status === "declined") return { outcome: "declined_before", card: hit }
     if (hit && (hit.status === "answered" || hit.status === "picked_up")) return { outcome: "answered_before", card: hit }
     if (hit && (hit.status === "waiting" || hit.status === "needs_info")) {
