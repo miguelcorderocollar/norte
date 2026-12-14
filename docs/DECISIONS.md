@@ -34,6 +34,16 @@ Approved on Norte card #25. The admin (the `ADMINS` secret, or else the oldest u
 
 **Profile and the Admin area (#192, Miguel's note 82).** Settings starts with your profile for everyone: name (editable), email, picture, sign-in methods, role, member since, your projects and the ones shared with you, and Sign out (it replaced Account). The admin's sections sit last under an "Admin" heading: People (everyone with last active and visible projects, invites with Resend and Cancel, Remove on tap) and Usage (today's call minutes and model uses per person against their limits). The admin's own model uses are now counted too, with no limit, so Usage shows everyone.
 
+## Images on notes, cards and answers (2026-12-14, #91, #31)
+
+From Miguel's note 24 ("this is key") and card #24; R2 turned on by Miguel (task card #27). Then: "make sure cost does not go crazy, we need limits in the app, I don't want to pay."
+
+- **Where:** a private R2 bucket, `norte-attachments`. Only the Worker reads or writes it: no public bucket, no S3 tokens, no presigned URLs. D1 keeps the index (`attachments`, migration `0030`).
+- **What:** Miguel adds photos (camera or library) to a note, a comment or a card answer. The phone resizes to about 1600 px, WebP (JPEG where it can't), and the server checks the magic bytes (PNG, JPEG, WebP, GIF only). Agents attach images to a card (`ask`) or a reply (`feedback_reply`) in base64, and read images by URL with their own token or with `get_attachment`.
+- **Who sees an image:** whoever can see what it belongs to (the card's project, the note's thread), checked on every request. A pending upload is its uploader's only. Moving a note or sharing a project needs no change.
+- **Cost guard:** Norte is the spending cap, because R2 has none. 5 GB stored, 20,000 uploads a month, 200 a day for the admin and 30 for others, 3 MB a file, 10 images per item, a kill switch (`ATTACHMENTS_ENABLED`). Details and reasoning: [RUNNING.md, Cost guard](RUNNING.md#cost-guard-images-and-r2).
+- **Made on my own (easy to change):** an image-only note or comment gets the text "Photo" (or "3 photos"); a new answer replaces the old answer's images (deleted); uploads not attached within a day, and images on notes deleted 30 days ago, are deleted by the scheduler; the storage line sits in Settings → Usage (admin only).
+
 ## Promo page and where sign-in sends you (2026-12-14, #201)
 
 From Miguel's note 84. Copy, the full table and how to remake the pictures: [promo-page.md](promo-page.md).

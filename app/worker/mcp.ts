@@ -74,7 +74,10 @@ import { changesForAgent, type AgentChange } from "./events"
 import { hasFilter, search } from "./search"
 import { slugify } from "./util"
 import { addRelation, parseTarget, withRelations } from "./relations"
-import { RELATION_KINDS, relationLabel, type Relation } from "@shared/model"
+import { ATTACHMENT_TYPES, RELATION_KINDS, relationLabel, type Attachment, type AttachmentTarget, type Relation } from "@shared/model"
+import { UPLOADS_OFF, attachPending, checkImage, decodeImageBase64, uploadAttachment, visibleAttachment, withAttachments } from "./attachments"
+import { MAX_FILE_BYTES, MAX_PER_TARGET, fmtBytes, quotaRefusalFor, readQuota, uploadsEnabled } from "./attachments-quota"
+import { isAdminPerson } from "./admin"
 import { LINK_KINDS, LINK_PROVIDERS, LINK_STATES, linkIdentity, linkLabel, normalizeLink, type Link } from "@shared/links"
 
 const INSTRUCTIONS = `Norte is where things that need Miguel wait for him. He answers from his phone, often hours or days later.
@@ -132,8 +135,22 @@ export function cardText(c: Card, detail = false) {
     if (c.links.length) lines.push(`Links:\n${c.links.map((l) => `  ${linkText(l)}`).join("\n")}`)
   }
   if (c.status === "picked_up") lines.push(`Picked up by ${c.pickedUpBy}: ${c.pickupNote}`)
+  if (c.attachments?.length) lines.push(`Images (${IMAGES_HOW}):\n${c.attachments.map((a) => `  ${attachmentText(a)}`).join("\n")}`)
   return lines.join("\n")
 }
+
+/** How an agent reads an image: shown once next to each list of them. */
+const IMAGES_HOW = "fetch with the bearer token you use for Norte, or call get_attachment with the id"
+const TARGET_LABEL: Record<string, string> = { card: "on the card", card_answer: "with the answer", feedback_item: "on the note", feedback_comment: "on the comment" }
+
+/** `[with the answer] id 3f2… https://…/api/attachments/3f2… (image/webp, 1600×1200, 210 KB, from Miguel)` */
+export function attachmentText(a: Attachment) {
+  const size = [a.contentType, a.width && a.height ? `${a.width}×${a.height}` : null, fmtBytes(a.size), a.createdBy === "agent" ? `from ${a.createdByName ?? "an agent"}` : null].filter(Boolean).join(", ")
+  return `${a.target ? `[${TARGET_LABEL[a.target]}] ` : ""}id ${a.id} ${a.url} (${size})`
+}
+
+/** Attachment urls are relative in the data; agents get them absolute. */
+const absolute = (origin: string | undefined, list: Attachment[]) => (origin ? list.map((a) => (a.url.startsWith("/") ? { ...a, url: origin + a.url } : a)) : list)
 
 async function footer(env: Env, project?: string, withFeedback = true) {
   // Independent reads, so they wait on D1 together.
@@ -173,6 +190,13 @@ const linkInput = z
     }),
   ])
   .refine((v) => normalizeLink(v) !== null, "Links must be http(s) URLs")
+
+const IMAGES_HELP = `Up to ${MAX_PER_TARGET}, each at most ${MAX_FILE_BYTES / 1024 / 1024} MB: resize to about 1600 px on the long edge, WebP or JPEG. PNG, JPEG, WebP or GIF; the bytes are checked. Uploads have daily and monthly limits, so send only what helps.`
+const imagesInput = z
+  .array(z.object({ data: z.string().describe("The image's bytes in base64 (a data: URL works too)."), content_type: z.enum(ATTACHMENT_TYPES) }))
+  .max(MAX_PER_TARGET)
+  .optional()
+  .describe(`Images. ${IMAGES_HELP}`)
 
 /** Quick notes land in the Inbox until they are filed to a project. Agents see them, marked, since the feedback is for them. */
 const INBOX_NOTE = " (Inbox: not filed to a project yet)"
@@ -257,7 +281,7 @@ function cacheToolList(server: McpServer) {
 }
 
 /** Who is calling: a machine with a bearer key (every scope) or an app signed in with OAuth (the scopes Miguel approved). */
-export type McpClient = { name: string; scopes: ReadonlySet<string> }
+export type McpClient = { name: string; scopes: ReadonlySet<string>; /** This Norte's address, for absolute attachment URLs. */ origin?: string }
 
 /** What an app gets back for a tool it has no scope for. Names the scope so the person knows what to grant. */
 export const missingScopeText = (tool: string, scope: McpScope) =>
@@ -275,7 +299,8 @@ export function buildServer(env: Env, client: McpClient, ctx: ExecutionContext, 
   // Write without read: write tools confirm with the card number and don't print the card back.
   const canRead = client.scopes.has("read")
   const foot = (project?: string) => footer(env, project, canFeedback)
-  const show = (c: Card, detail = false) => cardText(canFeedback ? c : { ...c, relations: (c.relations ?? []).filter((r) => r.other.type === "card") }, detail)
+  const show = (c: Card, detail = false) =>
+    cardText({ ...c, attachments: absolute(client.origin, c.attachments ?? []), relations: canFeedback ? c.relations : (c.relations ?? []).filter((r) => r.other.type === "card") }, detail)
   const needsFeedback = (what: string) => `This connection can't ${what}: it needs the "feedback" scope, and Miguel didn't grant it. Disconnect Norte in your app and connect it again, and tick "feedback" when asked. Nothing was changed.`
   const server = new McpServer(
     { name: "norte", version: "0.1.0" },
@@ -299,6 +324,38 @@ export function buildServer(env: Env, client: McpClient, ctx: ExecutionContext, 
     })
   }) as typeof server.registerTool
   const who = (agent?: string) => [agent, machine].filter(Boolean).join(" @ ")
+
+  /** Decode and check images, and check every cap for all of them, before anything is written. */
+  async function prepareImages(list: { data: string; content_type: string }[] | undefined): Promise<{ images: { bytes: Uint8Array; type: string }[]; admin: boolean } | { error: string }> {
+    const images: { bytes: Uint8Array; type: string }[] = []
+    for (const [i, f] of (list ?? []).entries()) {
+      const bytes = decodeImageBase64(f.data)
+      if (!bytes) return { error: `Image ${i + 1} isn't valid base64.` }
+      const checked = checkImage(bytes, f.content_type)
+      if (!checked.ok) return { error: `Image ${i + 1}: ${checked.error}` }
+      images.push({ bytes, type: checked.info.type })
+    }
+    if (!images.length) return { images, admin: false }
+    if (!uploadsEnabled(env)) return { error: `${UPLOADS_OFF} Send it again without attachments.` }
+    const admin = await isAdminPerson(env, me(env))
+    const refused = quotaRefusalFor(await readQuota(env), images.map((x) => x.bytes.length), admin)
+    if (refused) return { error: `${refused.error} Send it again without attachments, or with fewer.` }
+    return { images, admin }
+  }
+
+  /** Upload checked images and attach them. Returns a line for the reply ("" when there were none). */
+  async function storeImages(pre: { images: { bytes: Uint8Array; type: string }[]; admin: boolean }, target: { type: AttachmentTarget; id: number }, name: string) {
+    if (!pre.images.length) return ""
+    const failed: string[] = []
+    const ids: string[] = []
+    for (const [i, img] of pre.images.entries()) {
+      const up = await uploadAttachment(env, img.bytes, img.type, { actor: "agent", name, admin: pre.admin })
+      if (up.ok) ids.push(up.attachment.id)
+      else failed.push(`image ${i + 1}: ${up.error}`)
+    }
+    if (ids.length) await attachPending(env, ids, target)
+    return failed.length ? `\n${ids.length} of ${pre.images.length} images attached. Not attached: ${failed.join("; ")}` : `\n${ids.length} image${ids.length === 1 ? "" : "s"} attached.`
+  }
   /** Registers a tool whose config (description and schema) is built once per isolate: see `toolConfig`. */
   const tool = <S extends ZodRawShapeCompat>(name: string, config: () => ToolConfig<S>, cb: ToolCallback<S>) => {
     if (only && name !== only) return
@@ -351,11 +408,15 @@ If Miguel already declined or answered something similar, you get that back inst
         priority: z.enum(PRIORITY_IDS).default(DEFAULT_PRIORITY).describe(PRIORITY_HELP),
         asked_by: askedBy,
         force: z.boolean().default(false),
+        attachments: imagesInput.describe(`Images for Miguel to see on the card: screenshots, mockups. ${IMAGES_HELP}`),
       },
       annotations: { readOnlyHint: false, idempotentHint: false },
     }),
     async (a) => {
       if (!canFeedback && a.from_feedback?.length) return { isError: true, content: [{ type: "text" as const, text: needsFeedback("tie a card to feedback items") }] }
+      // Images are checked before the card exists, so a bad one (or a cap that is reached) creates nothing.
+      const pre = await prepareImages(a.attachments)
+      if ("error" in pre) return { ...text(`${pre.error} Nothing was created.`), isError: true }
       const choices = a.type === "task" ? [TASK_DONE, TASK_CANT] : a.choices?.length ? a.choices : a.type === "offer" ? ["Yes", "Not now", "No"] : a.type === "approval" ? ["Approve", "Needs changes"] : []
       const r = await askCard(env, {
         project: a.project,
@@ -382,10 +443,13 @@ If Miguel already declined or answered something similar, you get that back inst
       })
       let msg: string
       let stage: ProjectStage | undefined
+      let imageNote = ""
       switch (r.outcome) {
         case "created": {
           const project = r.project
           stage = project.stage
+          // Upload, then attach, before Miguel is told: the push and the card show the images.
+          imageNote = await storeImages(pre, { type: "card", id: r.card.id }, who(a.asked_by?.agent))
           if (!project.muted) ctx.waitUntil(notifyOnAsk(env, r.card, !!project.interrupt).then(() => undefined))
           msg = `Card #${r.card.id} is waiting for Miguel. Carry on: don't wait. Note the ID in your plan. If nobody answers by ${fmtDate(r.card.defaultAt)}, the default applies: ${r.card.defaultAction}`
           break
@@ -402,7 +466,8 @@ If Miguel already declined or answered something similar, you get that back inst
           msg = `${r.card.answeredBy ? `${r.card.answeredBy} (a member of this shared project, not Miguel)` : "Miguel"} already answered something similar:\n${canRead ? show(r.card, true) : `#${r.card.id} (reading it needs the "read" scope)`}\nUse that answer. If it's genuinely different, ask again with force=true.`
           break
       }
-      return text(msg + (r.outcome === "created" ? (r.relationErrors?.length ? `\nNot related: ${r.relationErrors.join(" ")}` : "") + actorWarning(choices) + taskChoicesWarning(a.type, a.choices) + stageWarning(stage, a.kind, a.effort) : "") + (await foot(a.project)))
+      if (pre.images.length && r.outcome !== "created") imageNote = "\nThe images weren't attached: no new card was made."
+      return text(msg + imageNote + (r.outcome === "created" ? (r.relationErrors?.length ? `\nNot related: ${r.relationErrors.join(" ")}` : "") + actorWarning(choices) + taskChoicesWarning(a.type, a.choices) + stageWarning(stage, a.kind, a.effort) : "") + (await foot(a.project)))
     },
   )
 
@@ -423,7 +488,7 @@ If Miguel already declined or answered something similar, you get that back inst
     async ({ project, agent, compact, since }) => {
       const r = await checkForAgent(env, project, who(agent))
       const fb = canFeedback ? await feedbackPendingForAgent(env, project ? slugify(project) : undefined) : []
-      await withRelations(env, [...r.answered, ...r.outcomes, ...r.needsInfo])
+      await Promise.all([withRelations(env, [...r.answered, ...r.outcomes, ...r.needsInfo]), withAttachments(env, [...r.answered, ...r.outcomes, ...r.needsInfo])])
       const parts: string[] = []
       const guide = project ? await guidelinesForCheck(env, slugify(project), who(agent)) : ""
       if (guide) parts.push(guide)
@@ -490,6 +555,7 @@ If Miguel already declined or answered something similar, you get that back inst
     async ({ card_id }) => {
       const c = await getCard(env, card_id)
       if (!c) return text(`Card #${card_id} not found.`)
+      await withAttachments(env, [c])
       // Without the feedback scope, drop history lines about feedback items too.
       const events = (await getEvents(env, c.id)).filter((e) => canFeedback || !/feedback item/i.test(e.body ?? ""))
       const hist = events.map((e) => `- ${fmtDate(e.at)} ${e.actorName ?? e.actor}: ${e.type}${e.body ? ` — ${e.body}` : ""}`).join("\n")
@@ -860,6 +926,28 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
   )
 
   tool(
+    "get_attachment",
+    () => ({
+      title: "See an image",
+      description:
+        "One image from a card, an answer, a note or a comment, as image content. Use it when you can't fetch the image URL yourself; with HTTP, GET the URL with your Norte bearer token instead. Ids come from `get_card`, `check` and `feedback_read`.",
+      inputSchema: { id: z.string().uuid().describe("The image id") },
+      annotations: { readOnlyHint: true },
+    }),
+    async ({ id }) => {
+      const a = await visibleAttachment(env, id)
+      const isNote = a?.target === "feedback_item" || a?.target === "feedback_comment"
+      if (!a || (isNote && !canFeedback)) return { ...text(`Image ${id} not found.`), isError: true }
+      const obj = await env.ATTACHMENTS?.get(a.r2Key)
+      if (!obj) return { ...text(`Image ${id} not found.`), isError: true }
+      const bytes = new Uint8Array(await obj.arrayBuffer())
+      let bin = ""
+      for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+      return { content: [{ type: "image" as const, data: btoa(bin), mimeType: a.contentType }, { type: "text" as const, text: attachmentText({ ...a, url: absolute(client.origin, [a])[0].url }) }] }
+    },
+  )
+
+  tool(
     "feedback_read",
     () => ({
       title: "Read a notes thread (feedback)",
@@ -874,18 +962,20 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
       const body = items
         .map((i) => {
           const isNew = i.author === "me" && !i.seenByAgentAt
+          const images = (list: Attachment[], pad: string) => absolute(client.origin, list).map((x) => `\n${pad}image ${attachmentText(x)}`).join("")
           const comments = i.comments
-            .map((m) => `    ${m.author === "me" && !m.seenByAgentAt ? "[NEW] " : ""}${m.author === "me" ? "Miguel" : (m.authorName ?? "agent")}: ${m.body}`)
+            .map((m) => `    ${m.author === "me" && !m.seenByAgentAt ? "[NEW] " : ""}${m.author === "me" ? "Miguel" : (m.authorName ?? "agent")}: ${m.body}${images(m.attachments ?? [], "      ")}`)
             .join("\n")
           const links = [...i.relations.map((x) => `    ${relationText(x)}`), ...i.links.map((l) => `    link ${linkText(l)}`)].join("\n")
           const tag = i.tag ? ` [${i.tag}${i.tagSource === "auto" ? ", auto" : ""}]` : ""
           const note = i.statusNote ? `\n    status note: ${i.statusNote}` : ""
           const source = i.sourceUrl ? `\n    shared from: ${i.sourceTitle ? `${i.sourceTitle} ` : ""}<${i.sourceUrl}>` : ""
-          return `- ${isNew ? "[NEW] " : ""}item ${i.id} "${i.title}"${tag} (${i.status}) ${i.author === "me" ? "Miguel" : (i.authorName ?? "agent")}: ${i.body}${note}${source}${links ? `\n${links}` : ""}${comments ? `\n${comments}` : ""}`
+          return `- ${isNew ? "[NEW] " : ""}item ${i.id} "${i.title}"${tag} (${i.status}) ${i.author === "me" ? "Miguel" : (i.authorName ?? "agent")}: ${i.body}${images(i.attachments ?? [], "    ")}${note}${source}${links ? `\n${links}` : ""}${comments ? `\n${comments}` : ""}`
         })
         .join("\n")
       if (mark_seen) await markSeenByAgent(env, thread_id)
-      return text(`# ${t.thread.title}${t.thread.description ? `\n${t.thread.description}` : ""}\n\n${body || "No items yet."}`)
+      const hasImages = t.items.some((i) => i.attachments?.length || i.comments.some((m) => m.attachments?.length))
+      return text(`# ${t.thread.title}${t.thread.description ? `\n${t.thread.description}` : ""}\n\n${body || "No items yet."}${hasImages ? `\n\nImages: ${IMAGES_HOW}.` : ""}`)
     },
   )
 
@@ -893,12 +983,15 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
     "feedback_reply",
     () => ({
       title: "Reply on a feedback item",
-      description: "Comment on an item (a question back, or what you did). Miguel sees agent comments highlighted.",
-      inputSchema: { item_id: z.number().int(), body: z.string().min(1), agent: z.string().optional() },
+      description: "Comment on an item (a question back, or what you did). Miguel sees agent comments highlighted. `attachments` adds images, e.g. a screenshot of the fix.",
+      inputSchema: { item_id: z.number().int(), body: z.string().min(1), agent: z.string().optional(), attachments: imagesInput },
     }),
-    async ({ item_id, body, agent }) => {
-      if (!(await addComment(env, item_id, body, "agent", who(agent)))) return text(`Note ${item_id} not found (it may have been deleted).`)
-      return text("Comment added.")
+    async ({ item_id, body, agent, attachments }) => {
+      const pre = await prepareImages(attachments)
+      if ("error" in pre) return { ...text(`${pre.error} Nothing was posted.`), isError: true }
+      const commentId = await addComment(env, item_id, body, "agent", who(agent))
+      if (!commentId) return text(`Note ${item_id} not found (it may have been deleted).`)
+      return text(`Comment added.${await storeImages(pre, { type: "feedback_comment", id: commentId }, who(agent))}`)
     },
   )
 
@@ -1056,7 +1149,7 @@ export async function handleMcp(request: Request, env: Env, client: McpClient, c
     // gives the same answer (it's what declares the `tools` capability) without building every schema (#83).
     else if (msgs.length === 1 && msgs[0]?.method === "initialize") only = INITIALIZE_TOOL
   }
-  const server = buildServer(env, client, ctx, only)
+  const server = buildServer(env, { ...client, origin: client.origin ?? (env.BETTER_AUTH_URL || new URL(request.url).origin) }, ctx, only)
   const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })
   await server.connect(transport)
   return transport.handleRequest(request)

@@ -9,6 +9,7 @@ import { devSignedOut } from "./entry"
 import { transcribeNote, VoiceFailed, type VoiceNote } from "./voice-note"
 import type { VoiceCall, VoiceUsageToday } from "@shared/voice"
 import type { Stats } from "@shared/stats"
+import { localAttachment, uploadImages, type PendingImage } from "./attachments"
 
 /** Searching starts at this many characters: one letter matches too much to help. */
 export const MIN_SEARCH_CHARS = 2
@@ -80,9 +81,15 @@ export type Me = {
   push: { configured: boolean; publicKey: string | null; devices: number }
   transcription: boolean
   voiceCalls: boolean
+  /** Uploads are on (#91). Off: no photo button; images already sent still show. */
+  attachments: boolean
   /** Only the admin can pick the Full call model (#167). */
   isAdmin: boolean
 }
+
+/** Image storage and upload caps (#91). Totals are the admin's only (null for others). */
+export type Storage = { enabled: boolean; storedBytes: number | null; capBytes: number; monthUploads: number | null; monthCap: number; dayUploads: number; dayCap: number }
+export const useStorage = () => useQuery({ queryKey: ["storage"], queryFn: () => api<Storage>("/storage"), staleTime: 60_000 })
 
 /** Your own profile (Settings → Profile, #192). */
 export const useProfile = () => useQuery({ queryKey: ["profile"], queryFn: () => api<Profile>("/profile"), staleTime: 60_000 })
@@ -273,15 +280,22 @@ export function useOptimistic<V, R = unknown>(o: OptimisticOptions<V, R>) {
     mutationKey: queued ? o.mutationKey : undefined,
     scope: queued && o.mutationKey ? { id: "card-actions" } : queued && o.scope ? { id: o.scope } : undefined,
     mutationFn: async (v) => {
-      const voice = (v as { voice?: VoiceNote }).voice
-      if (!voice || !o.fill) return o.mutationFn(v)
+      // Images upload first (in parallel), then the write names their ids. A failed upload fails the send, and it rolls back.
+      let x = v
+      const images = (v as { images?: PendingImage[]; attachments?: string[] }).images
+      if (images?.length && !(v as { attachments?: string[] }).attachments) {
+        x = { ...x, attachments: await uploadImages(images) }
+        filled.set(v as object, x)
+      }
+      const voice = (x as { voice?: VoiceNote }).voice
+      if (!voice || !o.fill) return o.mutationFn(x)
       let text: string
       try {
         text = await voice.text
       } catch (e) {
         throw new VoiceFailed((e as Error).message)
       }
-      const f = o.fill(v, text)
+      const f = o.fill(x, text)
       filled.set(v as object, f)
       return o.mutationFn(f)
     },
@@ -316,13 +330,15 @@ export function useOptimistic<V, R = unknown>(o: OptimisticOptions<V, R>) {
         return
       }
       const v = filled.get(sent as object) ?? sent
+      const images = (sent as { images?: PendingImage[] }).images?.length
       // The transcript is in but the write failed: unless the action has its own way back, offer a resend of the text so it isn't lost.
-      const action = o.failAction?.(v) ?? (voice ? { label: "Retry", onClick: () => send.mutate({ ...v, voice: undefined }) } : undefined)
+      // Images are kept in memory too: Retry sends them again (already uploaded ones aren't uploaded twice).
+      const action = o.failAction?.(v) ?? (voice || images ? { label: "Retry", onClick: () => send.mutate({ ...v, voice: undefined }) } : undefined)
       toast.add({
         title: o.failTitle,
         description: e.message,
         type: "error",
-        ...(voice && !o.failAction && { timeout: 0 }),
+        ...((voice || images) && !o.failAction && { timeout: 0 }),
         ...(action && { actionProps: { children: action.label, onClick: action.onClick } }),
       })
       o.onFail?.(e, v, sent)
@@ -331,7 +347,8 @@ export function useOptimistic<V, R = unknown>(o: OptimisticOptions<V, R>) {
   })
   const m = useVariant(true)
   const mv = useVariant(false)
-  const pick = (v: V) => ((v as { voice?: unknown }).voice ? mv : m)
+  // Voice notes and images can't be saved for a replay after a reload, so they take the unsaved variant.
+  const pick = (v: V) => ((v as { voice?: unknown }).voice || (v as { images?: unknown[] }).images?.length ? mv : m)
   const send = {
     mutate: (v: V, opts?: Parameters<typeof m.mutate>[1]) => pick(v).mutate(v, opts),
     mutateAsync: (v: V, opts?: Parameters<typeof m.mutateAsync>[1]) => pick(v).mutateAsync(v, opts),
@@ -452,7 +469,7 @@ export const withReplay = (body: unknown, replay: boolean) => (replay && body &&
 /** What each card action sends. Shared with the offline queue, which replays them after a reload. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const CARD_BODIES: Record<string, (v: any) => unknown> = {
-  answer: (v) => v.answer,
+  answer: (v) => (v.attachments?.length ? { ...v.answer, attachments: v.attachments } : v.answer),
   decline: (v) => ({ reason: v.reason }),
   defer: (v) => ({ until: v.until }),
   "more-info": (v) => ({ question: v.question, via: v.via }),
@@ -463,14 +480,14 @@ export const CARD_BODIES: Record<string, (v: any) => unknown> = {
 /** Notes and status changes that wait offline the same way, replayed by lib/offline.ts after a reload. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const FEEDBACK_SENDS: Record<string, (v: any) => Promise<unknown>> = {
-  addItem: async (v: { threadId: number; body: string; clientId?: string; tempId?: number }) => {
-    const r = await api<{ itemId: number }>(`/feedback/${v.threadId}/items`, { method: "POST", json: { body: v.body, clientId: v.clientId } })
+  addItem: async (v: { threadId: number; body: string; clientId?: string; tempId?: number; attachments?: string[] }) => {
+    const r = await api<{ itemId: number }>(`/feedback/${v.threadId}/items`, { method: "POST", json: { body: v.body, clientId: v.clientId, attachments: v.attachments } })
     if (v.tempId) realIds.set(v.tempId, r.itemId)
     return r
   },
-  comment: (v: { itemId: number; body: string; clientId?: string }) => {
+  comment: (v: { itemId: number; body: string; clientId?: string; attachments?: string[] }) => {
     const id = realId(v.itemId)
-    return id ? api(`/feedback/items/${id}/comments`, { method: "POST", json: { body: v.body, clientId: v.clientId } }) : Promise.reject(unsaved())
+    return id ? api(`/feedback/items/${id}/comments`, { method: "POST", json: { body: v.body, clientId: v.clientId, attachments: v.attachments } }) : Promise.reject(unsaved())
   },
   updateItem: (v: { id: number }) => {
     const id = realId(v.id)
@@ -525,7 +542,7 @@ function useCardMutation<V extends { id: number }>(
 
 export function useCardActions() {
   return {
-    answer: useCardMutation<{ id: number; answer: Answer; voice?: VoiceNote }>(
+    answer: useCardMutation<{ id: number; answer: Answer; voice?: VoiceNote; images?: PendingImage[]; attachments?: string[] }>(
       "Your answer didn't go through",
       "answer",
       CARD_BODIES["answer"],
@@ -533,6 +550,8 @@ export function useCardActions() {
         ...c,
         status: "answered",
         answer: v.answer,
+        // A new answer replaces the old one's images.
+        attachments: [...(c.attachments ?? []).filter((a) => a.target !== "card_answer"), ...(v.images ?? []).map((i) => localAttachment(i, "card_answer"))],
         answeredAt: Date.now(),
         declineReason: null,
         deferredUntil: null,
@@ -753,7 +772,7 @@ export function useFeedbackActions() {
           ...(v.description !== undefined && { description: v.description }),
         })),
     }),
-    addItem: useOptimistic<{ threadId: number; body: string; voice?: VoiceNote }>({
+    addItem: useOptimistic<{ threadId: number; body: string; voice?: VoiceNote; images?: PendingImage[]; attachments?: string[] }>({
       fill: (v, text) => ({ ...v, body: text }),
       failTitle: "Your note didn't go through",
       mutationKey: ["feedback", "addItem"],
@@ -777,6 +796,7 @@ export function useFeedbackActions() {
           tagSource: null,
           links: [],
           relations: [],
+          attachments: (v.images ?? []).map((i) => localAttachment(i, "feedback_item")),
           statusNote: null,
           statusNoteAt: null,
           status: "new",
@@ -847,7 +867,7 @@ export function useFeedbackActions() {
         }))
       },
     }),
-    comment: useOptimistic<{ itemId: number; body: string; voice?: VoiceNote }>({
+    comment: useOptimistic<{ itemId: number; body: string; voice?: VoiceNote; images?: PendingImage[]; attachments?: string[] }>({
       fill: (v, text) => ({ ...v, body: text }),
       failTitle: "Your comment didn't go through",
       mutationKey: ["feedback", "comment"],
@@ -869,6 +889,7 @@ export function useFeedbackActions() {
               seenByAgentAt: null,
               seenByMeAt: t,
               createdAt: t,
+              attachments: (v.images ?? []).map((i) => localAttachment(i, "feedback_comment")),
             },
           ],
         }))

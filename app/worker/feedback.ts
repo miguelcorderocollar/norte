@@ -1,3 +1,4 @@
+import { loadAttachments } from "./attachments"
 import { isNoteTag, type FeedbackComment, type FeedbackItem, type FeedbackStatus, type FeedbackThread, type NoteTag } from "@shared/model"
 import { linkIdentity, mergeLinks, readLinks, type Link } from "@shared/links"
 import { upsertProject } from "./cards"
@@ -77,7 +78,13 @@ export async function getThread(env: Env, id: number) {
   )
     .bind(id)
     .all()
-  const rels = await loadRelations(env, "feedback", items.map((i) => i.id as number))
+  const [rels, files] = await Promise.all([
+    loadRelations(env, "feedback", items.map((i) => i.id as number)),
+    loadAttachments(env, [
+      { type: "feedback_item", ids: items.map((i) => i.id as number) },
+      { type: "feedback_comment", ids: comments.map((m) => m.id as number) },
+    ]),
+  ])
   const byItem = new Map<number, FeedbackComment[]>()
   for (const m of comments) {
     const c: FeedbackComment = {
@@ -89,6 +96,7 @@ export async function getThread(env: Env, id: number) {
       seenByAgentAt: (m.seen_by_agent_at as number) ?? null,
       seenByMeAt: (m.seen_by_me_at as number) ?? null,
       createdAt: m.created_at as number,
+      attachments: files.get(`feedback_comment:${m.id}`) ?? [],
     }
     byItem.set(c.itemId, [...(byItem.get(c.itemId) ?? []), c])
   }
@@ -111,6 +119,7 @@ export async function getThread(env: Env, id: number) {
     comments: byItem.get(i.id as number) ?? [],
     links: readLinks(parseJson<unknown>(i.links, [])),
     relations: rels.get(i.id as number) ?? [],
+    attachments: files.get(`feedback_item:${i.id}`) ?? [],
     statusNote: (i.status_note as string) ?? null,
     statusNoteAt: (i.status_note_at as number) ?? null,
     sourceUrl: (i.source_url as string) ?? null,
@@ -292,13 +301,14 @@ export async function setItemTitle(env: Env, itemId: number, title: string) {
 }
 
 /** Adds a comment. False when the note doesn't exist or was deleted, so nothing lands on a note Miguel removed. */
-export async function addComment(env: Env, itemId: number, body: string, author: "me" | "agent", authorName?: string): Promise<boolean> {
+/** Adds a comment and returns its id, or null when the note isn't there (or isn't the person's to see). */
+export async function addComment(env: Env, itemId: number, body: string, author: "me" | "agent", authorName?: string): Promise<number | null> {
   const t = now()
   const item = await env.DB.prepare(`SELECT thread_id FROM feedback_items WHERE id = ? AND deleted_at IS NULL AND thread_id IN ${VISIBLE_THREADS}`)
     .bind(itemId, me(env))
     .first<{ thread_id: number }>()
-  if (!item) return false
-  await env.DB.batch([
+  if (!item) return null
+  const [res] = await env.DB.batch([
     env.DB.prepare(
       `INSERT INTO feedback_comments (item_id, author, author_name, body, seen_by_agent_at, seen_by_me_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
     ).bind(itemId, author, authorName ?? null, body.trim(), author === "agent" ? t : null, author === "me" ? t : null, t),
@@ -306,7 +316,7 @@ export async function addComment(env: Env, itemId: number, body: string, author:
     touchThreadStmt(env, item.thread_id, t),
     eventStmt(env, "note.commented", itemId, { actor: author, at: t }),
   ])
-  return true
+  return res.meta.last_row_id as number
 }
 
 /**

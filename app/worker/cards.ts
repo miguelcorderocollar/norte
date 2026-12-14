@@ -55,6 +55,7 @@ export function rowToCard(r: Row): Card {
     replyTo: parseJson<ReplyTo>(r.reply_to, {}),
     links: readLinks(parseJson<unknown>(r.links, [])),
     relations: [],
+    attachments: [],
     kind: r.kind as Kind,
     effort: r.effort as Effort,
     blocking: !!r.blocking,
@@ -634,20 +635,24 @@ export async function replayConflict(env: Env, id: number): Promise<string | nul
   return `That card is already ${card.status.replace("_", " ")}, so your offline change wasn't sent.`
 }
 
-export async function answerCard(env: Env, id: number, answer: Answer) {
+/** `images`: ids of the images sent with this answer. Any other images on the old answer are deleted (#91): a new answer replaces it. */
+export async function answerCard(env: Env, id: number, answer: Answer, images: string[] = []) {
   const card = await getCard(env, id)
   if (!card) return null
   const t = now()
   const body = [answer.choice && `Chose: ${answer.choice}`, answer.text].filter(Boolean).join("\n")
-  // One round trip for the write, its history row, its event and the project touch (#83, #153).
-  await env.DB.batch([
+  // One round trip for the write, its history row, its event, the project touch and the old answer's images (#83, #153, #91).
+  const [, , , , gone] = await env.DB.batch([
     env.DB.prepare(
       `UPDATE cards SET status = 'answered', answer = ?, answered_at = ?, answered_by = ?, answered_by_name = (SELECT name FROM persons WHERE person = ?), decline_reason = NULL, deferred_until = NULL, delivered_at = NULL, updated_at = ? WHERE id = ?`,
     ).bind(JSON.stringify(answer), t, me(env), me(env), t, id),
     cardEventStmt(env, id, "me", card.status === "waiting" || card.status === "needs_info" ? "answered" : "reopened", body, { at: t }),
     eventStmt(env, "card.answered", id, { actor: "me", project: card.projectId, at: t }),
     touchStmt(env, card.projectId, t),
+    env.DB.prepare(`DELETE FROM attachments WHERE target_type = 'card_answer' AND target_id = ? AND id NOT IN (SELECT value FROM json_each(?)) RETURNING r2_key`).bind(id, JSON.stringify(images)),
   ])
+  const keys = ((gone?.results ?? []) as { r2_key: string }[]).map((r) => r.r2_key)
+  if (keys.length) await env.ATTACHMENTS?.delete(keys).catch((e) => console.warn("old answer images not deleted:", e instanceof Error ? e.message : e))
   return reread(env, card)
 }
 

@@ -70,7 +70,27 @@ import { autoTitleItem, autoTitleThread, backfillTitles } from "./titles"
 import { autoTagItem, backfillTags } from "./tags"
 import { MEMBER_AI_DAILY, takeAiCall } from "./ai-usage"
 import { isAdmin, needsAdmin } from "./admin"
+import { UPLOADS_OFF, attachPending, checkPending, serveAttachment, sweepAttachments, uploadAttachment, visibleAttachment, withAttachments } from "./attachments"
+import { ADMIN_DAILY_UPLOADS, MAX_FILE_BYTES, MEMBER_DAILY_UPLOADS, MONTHLY_UPLOADS_CAP, STORAGE_CAP_BYTES, readQuota, uploadsEnabled } from "./attachments-quota"
 import { createVoiceSession, endVoiceCall, listVoiceCalls, recordVoiceAction, removeVoiceAction, voiceUsage } from "./voice"
+
+/** Image ids sent with a note, comment or answer: a list of strings, or nothing. null: not a list of ids. */
+function attachmentIds(v: unknown): string[] | null {
+  if (v === undefined || v === null) return []
+  if (!Array.isArray(v) || v.length > 50 || !v.every((x) => typeof x === "string" && /^[0-9a-f-]{36}$/.test(x))) return null
+  return v
+}
+/** The text of a note or comment that is only images. */
+const photoText = (n: number) => (n === 1 ? "Photo" : `${n} photos`)
+/** A refusal thrown inside `once`, so it isn't stored as the result. */
+class HTTPError extends Error {
+  constructor(
+    public status: 400 | 404,
+    message: string,
+  ) {
+    super(message)
+  }
+}
 
 /** What the voice agent can say when a card isn't open any more. */
 const notOpenMessage = (status: string) => `That card is already ${status.replace("_", " ")}.`
@@ -99,7 +119,7 @@ async function refuseClosed(env: Env, id: number, o: { replay?: boolean; call?: 
  */
 const auth = () => import("./auth")
 
-type App = { Bindings: Env; Variables: { session: SignedIn | null } }
+type App = { Bindings: Env; Variables: { session: SignedIn | null; scopes?: ReadonlySet<string> } }
 // LinearRouter has no build step. The default router compiles every route into one regex on the first
 // request, which a new isolate (most of Norte's traffic) pays each time (#83). ~70 routes scan in microseconds.
 const app = new Hono<App>({ router: new LinearRouter() })
@@ -194,6 +214,39 @@ app.all("/mcp", async (c) => {
   return guard(c.req.raw)
 })
 
+// ---------- attachments (#91): one image, for the app or an agent ----------
+// The app sends its session cookie; an agent sends its bearer key or OAuth access token (the same one it
+// uses for /mcp). Access is checked on every request, before the cache or R2 are touched.
+// Registered ahead of the guarded API so an agent's token is accepted here (and only here).
+app.get("/api/attachments/:aid", async (c, next) => {
+  const header = c.req.header("Authorization") ?? ""
+  if (!header) return requireMe(c, next)
+  const token = header.replace(/^Bearer\s+/i, "")
+  const key = token ? await verifyToken(c.env, token, c.executionCtx) : null
+  if (key) {
+    c.env = asPerson(c.env, { person: key.person, userId: null })
+    c.set("scopes", ALL_SCOPES)
+    return next()
+  }
+  const origin = new URL(c.req.url).origin
+  const quick = await quickAccessToken(c.env, header, { issuer: authIssuer(c.env, origin), audience: mcpResource(c.env, origin) })
+  if (!quick || !("claims" in quick)) return c.json({ error: "Not signed in. Send the same bearer token you use for /mcp." }, 401)
+  const clientId = typeof quick.claims.azp === "string" ? quick.claims.azp : ""
+  const userId = typeof quick.claims.sub === "string" ? quick.claims.sub : ""
+  const conn = clientId && userId ? await verifyConnection(c.env, clientId, userId) : null
+  if (!conn) return c.json({ error: "This connection was revoked. Connect Norte again." }, 401)
+  c.env = asPerson(c.env, { person: conn.person, userId })
+  c.set("scopes", effectiveScopes(quick.claims.scope, conn.scopes))
+  return next()
+}, async (c) => {
+  const a = await visibleAttachment(c.env, c.req.param("aid"))
+  if (!a) return c.json({ error: "Not found" }, 404)
+  // An OAuth app sees card images with "read" and note images with "feedback", like the tools.
+  const scopes = c.get("scopes")
+  if (scopes && !scopes.has(a.target === "card" || a.target === "card_answer" ? "read" : "feedback")) return c.json({ error: "Not found" }, 404)
+  return serveAttachment(c.env, a, c.req.raw, c.executionCtx)
+})
+
 // ---------- API (the web app) ----------
 
 const api = new Hono<App>({ router: new LinearRouter() })
@@ -213,6 +266,7 @@ api.get("/me", async (c) => {
     push: { configured: pushConfigured(c.env), publicKey: c.env.VAPID_PUBLIC_KEY ?? null, devices: await countSubscriptions(c.env) },
     transcription: !!c.env.OPENROUTER_API_KEY,
     voiceCalls: !!c.env.OPENAI_API_KEY,
+    attachments: uploadsEnabled(c.env),
     isAdmin: await isAdmin(c.env, session),
   })
 })
@@ -311,16 +365,26 @@ api.get("/cards", async (c) => {
 api.get("/cards/:id", async (c) => {
   const card = await getCard(c.env, id(c))
   if (!card) return c.json({ error: "Not found" }, 404)
-  return c.json({ card, events: await getEvents(c.env, card.id) })
+  const [events] = await Promise.all([getEvents(c.env, card.id), withAttachments(c.env, [card])])
+  return c.json({ card, events })
 })
 
 api.post("/cards/:id/answer", async (c) => {
-  const body = await c.req.json<Answer & { replay?: boolean }>()
-  if (!body.choice && !body.text) return c.json({ error: "Empty answer" }, 400)
+  const body = await c.req.json<Answer & { replay?: boolean; attachments?: unknown }>()
+  const images = attachmentIds(body.attachments)
+  if (!images) return c.json({ error: "attachments must be a list of image ids." }, 400)
+  if (!body.choice && !body.text && !images.length) return c.json({ error: "Empty answer" }, 400)
   // A call acts without a read-back, so it never overwrites a decision that was already made.
   const refused = await refuseClosed(c.env, id(c), { replay: body.replay, call: body.via === "call", infoOk: true })
   if (refused) return c.json({ error: refused }, 409)
-  return found(c, await answerCard(c.env, id(c), { choice: body.choice, text: body.text?.trim() || undefined, via: body.via ?? "text" }))
+  const bad = await checkPending(c.env, images)
+  if (bad) return c.json({ error: bad }, 400)
+  // A new answer replaces the old one's images, whether or not it has its own (in the same batch as the answer).
+  const card = await answerCard(c.env, id(c), { choice: body.choice, text: body.text?.trim() || undefined, via: body.via ?? "text" }, images)
+  if (!card) return c.json({ error: "Not found" }, 404)
+  if (!images.length) return c.json(card)
+  await attachPending(c.env, images, { type: "card_answer", id: card.id })
+  return c.json((await withAttachments(c.env, [card]))[0])
 })
 api.post("/cards/:id/decline", async (c) => {
   const { reason, via, replay } = await c.req.json<{ reason?: string; via?: "call"; replay?: boolean }>()
@@ -489,14 +553,26 @@ api.get("/feedback/:id", async (c) => {
 api.patch("/feedback/:id", async (c) => found(c, await updateThread(c.env, id(c), await c.req.json<Parameters<typeof updateThread>[2]>())))
 api.post("/feedback/:id/items", async (c) => {
   if (!(await canSeeThread(c.env, id(c)))) return c.json({ error: "Not found" }, 404)
-  const { body, clientId } = await c.req.json<{ body: string; clientId?: string }>()
-  return c.json(
-    await once(c.env, clientId && `item:${clientId}`, async () => {
-      const itemId = await addItem(c.env, id(c), body, "me")
-      background(c, () => Promise.all([autoTitleItem(c.env, itemId), autoTagItem(c.env, itemId).catch(() => {})]))
-      return { ...(await getThread(c.env, id(c))), itemId }
-    }),
-  )
+  const { body, clientId, attachments } = await c.req.json<{ body: string; clientId?: string; attachments?: unknown }>()
+  const images = attachmentIds(attachments)
+  if (!images) return c.json({ error: "attachments must be a list of image ids." }, 400)
+  const text = body?.trim() || (images.length ? photoText(images.length) : "")
+  if (!text) return c.json({ error: "Nothing to add" }, 400)
+  try {
+    return c.json(
+      await once(c.env, clientId && `item:${clientId}`, async () => {
+        const bad = await checkPending(c.env, images)
+        if (bad) throw new HTTPError(400, bad)
+        const itemId = await addItem(c.env, id(c), text, "me")
+        await attachPending(c.env, images, { type: "feedback_item", id: itemId })
+        background(c, () => Promise.all([autoTitleItem(c.env, itemId), autoTagItem(c.env, itemId).catch(() => {})]))
+        return { ...(await getThread(c.env, id(c))), itemId }
+      }),
+    )
+  } catch (e) {
+    if (e instanceof HTTPError) return c.json({ error: e.message }, e.status)
+    throw e
+  }
 })
 // Link two cards or notes from the app ("Link to…"). Related has no direction; the same pair twice is one link.
 api.post("/relations", async (c) => {
@@ -532,17 +608,53 @@ api.patch("/feedback/items/:id", async (c) => {
   return c.json({ ok: true })
 })
 api.post("/feedback/items/:id/comments", async (c) => {
-  const { body, clientId } = await c.req.json<{ body: string; clientId?: string }>()
+  const { body, clientId, attachments } = await c.req.json<{ body: string; clientId?: string; attachments?: unknown }>()
+  const images = attachmentIds(attachments)
+  if (!images) return c.json({ error: "attachments must be a list of image ids." }, 400)
+  const text = body?.trim() || (images.length ? photoText(images.length) : "")
+  if (!text) return c.json({ error: "Nothing to add" }, 400)
   try {
     return c.json(
       await once(c.env, clientId && `comment:${clientId}`, async () => {
-        if (!(await addComment(c.env, id(c), body, "me"))) throw new Error("Not found")
+        const bad = await checkPending(c.env, images)
+        if (bad) throw new HTTPError(400, bad)
+        const commentId = await addComment(c.env, id(c), text, "me")
+        if (!commentId) throw new Error("Not found")
+        await attachPending(c.env, images, { type: "feedback_comment", id: commentId })
         return { ok: true }
       }),
     )
-  } catch {
+  } catch (e) {
+    if (e instanceof HTTPError) return c.json({ error: e.message }, e.status)
     return c.json({ error: "That note isn't there any more." }, 404)
   }
+})
+
+// Upload one image (#91): raw bytes in the body, the type in Content-Type. It waits, unattached and visible
+// only to you, until a note, comment or answer names its id. Every cap is checked here, before R2.
+api.post("/attachments", async (c) => {
+  if (!uploadsEnabled(c.env)) return c.json({ error: UPLOADS_OFF }, 503)
+  // Insist on a real length, so a chunked or unlabeled body is never buffered before the size check.
+  const len = Number(c.req.header("content-length"))
+  if (!Number.isFinite(len) || len <= 0) return c.json({ error: "Send the image with a Content-Length." }, 411)
+  if (len > MAX_FILE_BYTES) return c.json({ error: `That image is over ${MAX_FILE_BYTES / 1024 / 1024} MB, the limit for one file.` }, 413)
+  const bytes = new Uint8Array(await c.req.arrayBuffer())
+  const r = await uploadAttachment(c.env, bytes, c.req.header("content-type"), { actor: "me", admin: await isAdmin(c.env, c.get("session")) })
+  return r.ok ? c.json(r.attachment) : c.json({ error: r.error }, r.status)
+})
+// Image storage for Settings: used and the caps. App-wide numbers, so the admin's only.
+api.get("/storage", async (c) => {
+  const admin = await isAdmin(c.env, c.get("session"))
+  const q = await readQuota(c.env)
+  return c.json({
+    enabled: uploadsEnabled(c.env),
+    storedBytes: admin ? q.storedBytes : null,
+    capBytes: STORAGE_CAP_BYTES,
+    monthUploads: admin ? q.monthUploads : null,
+    monthCap: MONTHLY_UPLOADS_CAP,
+    dayUploads: q.dayUploads,
+    dayCap: admin ? ADMIN_DAILY_UPLOADS : MEMBER_DAILY_UPLOADS,
+  })
 })
 
 // Voice calls (#15). The phone gets a short-lived secret; the OpenAI key stays here.
@@ -611,7 +723,7 @@ api.post("/transcribe", async (c) => {
 
 // Development helpers: run the scheduler now, or load example cards.
 api.post("/dev/tick", async (c) => (isDev(c.env) ? c.json(await runScheduler(c.env)) : c.json({ error: "dev only" }, 403)))
-api.post("/dev/seed", async (c) => (isDev(c.env) ? c.json(await seed(c.env, c.req.query("reset") === "1")) : c.json({ error: "dev only" }, 403)))
+api.post("/dev/seed", async (c) => (isDev(c.env) ? c.json(await seed(c.env, c.req.query("reset") === "1", new URL(c.req.url).origin)) : c.json({ error: "dev only" }, 403)))
 
 // Backfill item titles, a few per call: POST until `next` is null, passing it back as ?after=.
 // Dev only. Production needs TITLE_BACKFILL=true set on purpose (Miguel's yes).
@@ -632,6 +744,12 @@ app.notFound((c) => c.json({ error: "Not found" }, 404))
 export default {
   fetch: app.fetch,
   async scheduled(_event, env, ctx) {
-    ctx.waitUntil(ensureMigrated(env).then(() => runScheduler(env)).then(() => sweepUnusedClients(env)).then(() => undefined))
+    ctx.waitUntil(
+      ensureMigrated(env)
+        .then(() => runScheduler(env))
+        .then(() => sweepUnusedClients(env))
+        .then(() => sweepAttachments(env).catch((e) => console.warn("attachment sweep failed:", e instanceof Error ? e.message : e)))
+        .then(() => undefined),
+    )
   },
 } satisfies ExportedHandler<Env>

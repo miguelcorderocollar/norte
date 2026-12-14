@@ -411,8 +411,8 @@ describe("hot paths: no extra D1 round trip (#83)", () => {
     )
     expect(res.status).toBe(200)
     expect(((await res.json()) as { status: string }).status).toBe("answered")
-    // Same 9 queries as main (the event row replaces a second relations read), in 6 round trips instead of 9.
-    expect(counter).toEqual({ queries: 9, calls: 6 })
+    // 9 queries (the event row replaces a second relations read) plus the old answer's images going (#91), in 6 round trips.
+    expect(counter).toEqual({ queries: 10, calls: 6 })
     expect(events(db).map((e) => e.kind)).toEqual(["card.answered"])
   })
 })

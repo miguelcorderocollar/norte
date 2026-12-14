@@ -121,6 +121,8 @@ export type Card = {
   links: Link[]
   /** Cards and feedback this one is tied to. Filled when one card is read, empty in lists. */
   relations: Relation[]
+  /** Images the agent put on the card (target `card`) and on the answer (`card_answer`). Filled when one card is read, empty in lists. */
+  attachments: Attachment[]
   kind: Kind
   effort: Effort
   blocking: boolean
@@ -138,6 +140,27 @@ export type Card = {
   pickupNote: string | null
   createdAt: number
   updatedAt: number
+}
+
+/** What an image belongs to (#91). */
+export const ATTACHMENT_TARGETS = ["feedback_item", "feedback_comment", "card", "card_answer"] as const
+export type AttachmentTarget = (typeof ATTACHMENT_TARGETS)[number]
+/** The image types Norte keeps. The phone resizes to WebP (JPEG where it can't). */
+export const ATTACHMENT_TYPES = ["image/webp", "image/jpeg", "image/png", "image/gif"] as const
+export type AttachmentType = (typeof ATTACHMENT_TYPES)[number]
+
+/** An image on a note, comment, card or answer. `url` is relative (`/api/attachments/<id>`) and needs a session or an agent's token. */
+export type Attachment = {
+  id: string
+  target: AttachmentTarget | null
+  contentType: string
+  size: number
+  width: number | null
+  height: number | null
+  createdBy: "me" | "agent"
+  createdByName: string | null
+  createdAt: number
+  url: string
 }
 
 export type CardEvent = {
@@ -285,6 +308,7 @@ export type FeedbackComment = {
   seenByAgentAt: number | null
   seenByMeAt: number | null
   createdAt: number
+  attachments: Attachment[]
 }
 
 /** What a note is: one tag at most. Jev picks it, Miguel can change or clear it. */
@@ -318,6 +342,7 @@ export type FeedbackItem = {
   comments: FeedbackComment[]
   links: Link[]
   relations: Relation[]
+  attachments: Attachment[]
   /** The agent's latest note on a status change: one muted line, not a comment. */
   statusNote: string | null
   statusNoteAt: number | null
@@ -520,6 +545,7 @@ export const TOOL_SCOPE: Record<string, McpScope> = {
   feedback_reply: "feedback",
   feedback_status: "feedback",
   feedback_update: "feedback",
+  get_attachment: "read",
 }
 
 /** One app connected with OAuth, as Settings shows it. */

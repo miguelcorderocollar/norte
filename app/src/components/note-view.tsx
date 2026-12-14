@@ -1,6 +1,6 @@
 import { useRef, useState } from "react"
 import { Link, useLocation, useNavigate } from "react-router"
-import { ArrowLeft01Icon, ViewIcon } from "@hugeicons/core-free-icons"
+import { ArrowLeft01Icon, Image01Icon, ViewIcon } from "@hugeicons/core-free-icons"
 import { FEEDBACK_STATUSES, FEEDBACK_STATUS_LABEL, NOTE_TAG_LABEL, type FeedbackItem, type FeedbackStatus } from "@shared/model"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -9,11 +9,13 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectVa
 import { useFeedbackActions } from "@/lib/api"
 import { openMove } from "@/lib/quick-feedback"
 import { sent } from "@/lib/sounds"
+import { photoText } from "@/lib/attachments"
 import { ago } from "@/lib/time"
 import { cn } from "@/lib/utils"
 import { Icon } from "./icons"
 import { LinkChips } from "./link-chips"
 import { Markdown } from "./markdown"
+import { AttachmentGrid } from "./attachments"
 import { NoteMenu } from "./note-menu"
 import { NoteTagChip } from "./note-tag"
 import { RelationChips } from "./relation-chips"
@@ -59,6 +61,12 @@ export function NoteRow({ item, isNew, selected, replace, className }: { item: F
         <span className={cn("flex items-center gap-1.5 text-xs", selected ? "text-accent-foreground/80" : "text-muted-foreground")}>
           <Icon icon={s.icon} size={13} className={cn("shrink-0", item.status === "in_progress" && !selected && "text-brand")} />
           <span className="truncate">{[item.filing ? "Filing…" : item.id < 0 ? "Sending…" : FEEDBACK_STATUS_LABEL[item.status], item.tag && NOTE_TAG_LABEL[item.tag]].filter(Boolean).join(" · ")}</span>
+          {item.attachments?.length > 0 && (
+            <span className="flex shrink-0 items-center gap-0.5" aria-label={`${item.attachments.length} image${item.attachments.length === 1 ? "" : "s"}`}>
+              <Icon icon={Image01Icon} size={13} />
+              {item.attachments.length > 1 && <span className="tabular-nums">{item.attachments.length}</span>}
+            </span>
+          )}
         </span>
       </span>
       {fresh && <span aria-label="New reply" className="size-2 shrink-0 rounded-full bg-brand" />}
@@ -218,7 +226,8 @@ export function NoteDetail({ item, inbox, isNew, onClose }: { item: FeedbackItem
       {/* The agent's latest note on a status change: one muted line, not a comment. */}
       {item.statusNote && <p className="text-sm text-muted-foreground">{item.statusNote}</p>}
 
-      {hasBody && <Markdown className={cn("min-w-0 text-[15px] leading-relaxed", isDone(item) && "text-muted-foreground")}>{item.body}</Markdown>}
+      {hasBody && !photoOnly(item) && <Markdown className={cn("min-w-0 text-[15px] leading-relaxed", isDone(item) && "text-muted-foreground")}>{item.body}</Markdown>}
+      <AttachmentGrid items={item.attachments ?? []} label="Photo" />
 
       {(item.relations.length > 0 || item.links.length > 0) && (
         <div className="flex flex-wrap gap-1.5">
@@ -240,7 +249,8 @@ export function NoteDetail({ item, inbox, isNew, onClose }: { item: FeedbackItem
                   {fresh && <Badge>New</Badge>}
                   <SeenMark author={c.author} seenByAgentAt={c.seenByAgentAt} />
                 </span>
-                <Markdown className="min-w-0">{c.body}</Markdown>
+                {!photoOnly(c) && <Markdown className="min-w-0">{c.body}</Markdown>}
+                <AttachmentGrid items={c.attachments ?? []} label="Photo" className="mt-1" />
               </li>
             )
           })}
@@ -250,6 +260,9 @@ export function NoteDetail({ item, inbox, isNew, onClose }: { item: FeedbackItem
   )
 }
 
+/** A note or comment that is only images carries a placeholder text ("Photo", "3 photos"): show the images, not the word. */
+const photoOnly = (x: { body: string; attachments?: unknown[] }) => !!x.attachments?.length && /^(Photo|\d+ photos)$/.test(x.body.trim())
+
 /** The comment box under an open note. It is part of the page, not a popup, so the keyboard scrolls it into view. */
 export function NoteComment({ item }: { item: FeedbackItem }) {
   const actions = useFeedbackActions()
@@ -258,9 +271,10 @@ export function NoteComment({ item }: { item: FeedbackItem }) {
       placeholder="Comment"
       submitLabel="Comment"
       rows={1}
-      onSubmit={(body, _via, voice) => {
+      attach
+      onSubmit={(body, _via, voice, images) => {
         sent("note", "Sent")
-        return actions.comment.mutateAsync({ itemId: item.id, body, voice })
+        return actions.comment.mutateAsync({ itemId: item.id, body: body || photoText(images), voice, images })
       }}
     />
   )

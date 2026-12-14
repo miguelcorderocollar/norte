@@ -22,13 +22,13 @@ export const persistOptions = {
   maxAge: DAY,
   buster: "1",
   dehydrateOptions: {
-    // Voice notes can't be replayed after a reload (the recording isn't saved), so they aren't queued.
+    // Voice notes and images can't be replayed after a reload (the recording and the picked files aren't saved), so they aren't queued.
     // Neither is a note for a thread that only exists on this phone yet. (A comment on a note added offline is saved:
     // it is sent after that note, whose real id it then uses.)
     // Only keyed mutations are saved: they have a send registered below. Anything else can't be replayed.
     shouldDehydrateMutation: (m: { options: { mutationKey?: unknown }; state: { isPaused: boolean; variables?: unknown } }) => {
-      const v = m.state.variables as { voice?: unknown; threadId?: number } | undefined
-      return m.state.isPaused && !!m.options.mutationKey && !v?.voice && !((v?.threadId ?? 1) <= 0)
+      const v = m.state.variables as { voice?: unknown; images?: unknown[]; threadId?: number } | undefined
+      return m.state.isPaused && !!m.options.mutationKey && !v?.voice && !v?.images?.length && !((v?.threadId ?? 1) <= 0)
     },
   },
 }

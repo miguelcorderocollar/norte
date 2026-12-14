@@ -97,7 +97,7 @@ describe("deleting a note", () => {
     await ready()
     const { threadId, gone } = await seed(env)
     await call("DELETE", `/api/feedback/items/${gone}`)
-    expect(await addComment(env, gone, "late agent reply", "agent", "bot")).toBe(false)
+    expect(await addComment(env, gone, "late agent reply", "agent", "bot")).toBeNull()
     const { setItemStatus } = await import("./feedback")
     expect(await setItemStatus(env, gone, "addressed", "agent")).toBe(false)
     await call("POST", `/api/feedback/items/${gone}/restore`)

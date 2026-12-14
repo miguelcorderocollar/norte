@@ -1,6 +1,6 @@
 import { DEFAULT_SETTINGS } from "@shared/model"
 import { DEFAULT_VOICE_MODEL } from "@shared/voice"
-import { isDev, type Env } from "./env"
+import { isDev, OWNER_PERSON, type Env } from "./env"
 import type { SignedIn } from "./session"
 
 const list = (v?: string) =>
@@ -34,4 +34,11 @@ export function needsAdmin(patch: { voiceModel?: unknown; voiceDailyMinutes?: un
   if (typeof patch.voiceDailyMinutes === "number" && patch.voiceDailyMinutes > DEFAULT_SETTINGS.voiceDailyMinutes)
     return `Only the admin can allow more than ${DEFAULT_SETTINGS.voiceDailyMinutes} minutes of calls a day.`
   return null
+}
+
+/** Whether a person key (an agent's key or connection acts as one) is the admin's. Local dev without users: the owner is. */
+export async function isAdminPerson(env: Env, person: string): Promise<boolean> {
+  const row = await env.DB.prepare(`SELECT user_id, email FROM persons WHERE person = ?`).bind(person).first<{ user_id: string; email: string }>()
+  if (!row) return isDev(env) && person === OWNER_PERSON
+  return isAdmin(env, { user: { id: row.user_id, email: row.email, name: "", image: null } })
 }

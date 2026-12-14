@@ -27,6 +27,8 @@ import { LinkToDialog } from "./link-picker"
 import { RelationChips } from "./relation-chips"
 import { VoiceInput } from "./voice-input"
 import { answerParts, replyPlaceholder, toggleOwn } from "@/lib/own-answer"
+import { AttachmentGrid } from "./attachments"
+import type { PendingImage } from "@/lib/attachments"
 import { CantNote } from "./cant-note"
 import { focusReply, onCardCommand } from "./desktop/keys"
 import type { VoiceNote } from "@/lib/voice-note"
@@ -117,14 +119,15 @@ function CardForm({ card, onDone, draft, hideContext }: Props & { draft?: Stored
   const desktop = useIsDesktop()
 
   // Everything below is optimistic: the screen changes now, and a failure rolls back with a toast (see useOptimistic).
-  const answer = (choice?: string, text?: string, via: "tap" | "text" | "voice" = "tap", voice?: VoiceNote) => {
+  const answer = (choice?: string, text?: string, via: "tap" | "text" | "voice" = "tap", voice?: VoiceNote, images?: PendingImage[]) => {
     // For offers, "No" is a decline, so it's remembered.
-    if (card.type === "offer" && choice === "No" && !text) return setDeclineOpen(true)
+    if (card.type === "offer" && choice === "No" && !text && !images?.length) return setDeclineOpen(true)
     clearDraft(card.id)
     actions.answer.mutate({
       id: card.id,
-      answer: { choice: choice ?? undefined, text, via },
+      answer: { choice: choice ?? undefined, text: text || undefined, via },
       voice,
+      images,
     })
     setChanging(false)
     setPicked(null)
@@ -165,7 +168,7 @@ function CardForm({ card, onDone, draft, hideContext }: Props & { draft?: Stored
     onDone?.("deferred")
   }
 
-  const send = (text: string, via: "text" | "voice", voice?: VoiceNote) => {
+  const send = (text: string, via: "text" | "voice", voice?: VoiceNote, images?: PendingImage[]) => {
     clearDraft(card.id)
     if (mode === "ask") {
       actions.moreInfo.mutate({ id: card.id, question: text, via, voice })
@@ -180,8 +183,9 @@ function CardForm({ card, onDone, draft, hideContext }: Props & { draft?: Stored
         description: "The agents see it next time they check. The card is still waiting.",
       })
     } else {
+      // Images alone are an answer too.
       const parts = answerParts(picked, text)
-      answer(parts?.choice, parts?.text, via, voice)
+      answer(parts?.choice, parts?.text, via, voice, images)
     }
   }
 
@@ -226,6 +230,7 @@ function CardForm({ card, onDone, draft, hideContext }: Props & { draft?: Stored
         <CardMeta card={card} />
         <h2 className="text-[22px] leading-snug font-extrabold tracking-tight text-balance md:text-2xl">{card.ask}</h2>
         <Markdown className="text-[15px] leading-relaxed text-muted-foreground">{card.why}</Markdown>
+        <AttachmentGrid items={(card.attachments ?? []).filter((a) => a.target === "card")} label="Screenshot" />
         {card.details && <MoreContext details={card.details} title={card.ask} />}
         {card.followups.length > 0 && <Followups followups={card.followups} />}
       </div>
@@ -356,6 +361,7 @@ function CardForm({ card, onDone, draft, hideContext }: Props & { draft?: Stored
                 submitLabel={mode === "reply" && picked ? "Send with note" : m.send}
                 seed={draft && { n: draft.n, text: draft.text }}
                 onTyped={setTyped}
+                attach={mode === "reply"}
                 onSubmit={send}
               />
               {m.hint && <p className="text-xs text-muted-foreground">{m.hint}</p>}
@@ -618,6 +624,7 @@ function Outcome({ card, onChange }: { card: Card; onChange: () => void }) {
         <div className="flex flex-col gap-1 text-[15px]">
           {card.answer.choice && <p className="font-medium">{card.answer.choice}</p>}
           {card.answer.text && <p className="leading-relaxed whitespace-pre-wrap">{card.answer.text}</p>}
+          <AttachmentGrid items={(card.attachments ?? []).filter((a) => a.target === "card_answer")} label="Photo" className="my-1" />
           <span className="text-xs text-muted-foreground">by {card.answer.via === "tap" ? "a tap" : card.answer.via === "call" ? "voice call" : card.answer.via === "voice" ? "a voice note" : card.answer.via}</span>
         </div>
       )}

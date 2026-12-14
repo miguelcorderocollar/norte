@@ -8,6 +8,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { useFeedbackActions, useThread, useThreads } from "@/lib/api"
 import { dock } from "@/lib/dock"
 import { sent } from "@/lib/sounds"
+import { photoText } from "@/lib/attachments"
 import { cn } from "@/lib/utils"
 import { groupThreads, itemCounts, NewThread, NoteStats, threadCounts, StatusFilter, useThreadVisit, type Filter } from "@/pages/feedback"
 import { ThreadChips, Updated } from "../count-chip"
@@ -188,9 +189,10 @@ function Thread({ id }: { id: number }) {
                   placeholder="Add a note"
                   submitLabel="Add"
                   rows={1}
-                  onSubmit={(body, _via, voice) => {
+                  attach
+                  onSubmit={(body, _via, voice, images) => {
                     sent("feedback", "Added")
-                    return actions.addItem.mutateAsync({ threadId: id, body, voice })
+                    return actions.addItem.mutateAsync({ threadId: id, body: body || photoText(images), voice, images })
                   }}
                 />
               </footer>
