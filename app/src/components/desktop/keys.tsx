@@ -45,6 +45,8 @@ function onKey(e: KeyboardEvent) {
   // A choice button is the exception: click a choice, then Enter sends it.
   const control = (e.target as HTMLElement | null)?.closest?.("button, a[href], summary, [role='button'], [role='tab'], [role='radio'], [role='checkbox'], [role='switch'], [role='option']")
   if (e.key === "Enter" && control && !control.matches("[data-kbd='choice']")) return setPending(null)
+  // A held key repeats: only moving (J, K, arrows) may repeat, so holding Y or 1 can't answer card after card.
+  if (e.repeat && !["j", "k", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)) return
   const all = [...maps].map((m) => m.current)
   const first = takePending()
   const hit = resolveKey(e.key, first, all)

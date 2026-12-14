@@ -185,7 +185,7 @@ function CardForm({ card, onDone, draft, hideContext }: Props & { draft?: Stored
   useEffect(() => {
     if (!moreOpen) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement | null)?.closest?.("input, textarea")) return
+      if (e.repeat || e.isComposing || e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement | null)?.closest?.("input, textarea, [contenteditable]")) return
       const k = e.key.toLowerCase()
       if (k === "escape") return setMoreOpen(false)
       if (isTask || (k !== "a" && k !== "d")) return
