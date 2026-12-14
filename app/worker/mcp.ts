@@ -136,8 +136,8 @@ export function cardText(c: Card, detail = false) {
 }
 
 async function footer(env: Env, project?: string, withFeedback = true) {
-  const counts = await pendingCounts(env, project)
-  const fb = withFeedback ? await feedbackPendingForAgent(env, project ? slugify(project) : undefined) : []
+  // Independent reads, so they wait on D1 together.
+  const [counts, fb] = await Promise.all([pendingCounts(env, project), withFeedback ? feedbackPendingForAgent(env, project ? slugify(project) : undefined) : []])
   const bits: string[] = []
   if (counts.answered) bits.push(`${counts.answered} answer${counts.answered === 1 ? "" : "s"} to act on`)
   if (counts.outcomes) bits.push(`${counts.outcomes} outcome${counts.outcomes === 1 ? "" : "s"} (declined/defaulted) to read`)
@@ -384,9 +384,9 @@ If Miguel already declined or answered something similar, you get that back inst
       let stage: ProjectStage | undefined
       switch (r.outcome) {
         case "created": {
-          const project = await getProject(env, r.card.projectId)
-          stage = project?.stage
-          if (!project?.muted) ctx.waitUntil(notifyOnAsk(env, r.card, !!project?.interrupt).then(() => undefined))
+          const project = r.project
+          stage = project.stage
+          if (!project.muted) ctx.waitUntil(notifyOnAsk(env, r.card, !!project.interrupt).then(() => undefined))
           msg = `Card #${r.card.id} is waiting for Miguel. Carry on: don't wait. Note the ID in your plan. If nobody answers by ${fmtDate(r.card.defaultAt)}, the default applies: ${r.card.defaultAction}`
           break
         }
@@ -1035,6 +1035,9 @@ export function resetMcpCaches() {
   toolList = null
 }
 
+/** The one tool an `initialize`-only server registers. Any tool would do. */
+export const INITIALIZE_TOOL = "check"
+
 export async function handleMcp(request: Request, env: Env, client: McpClient, ctx: ExecutionContext) {
   // Building the server registers every tool and schema, which is the costly part. A POST that holds
   // only notifications (like `notifications/initialized`) needs no reply, so answer 202 without it.
@@ -1049,6 +1052,9 @@ export async function handleMcp(request: Request, env: Env, client: McpClient, c
     // unknown name) gets the full server, so errors and listings stay the SDK's own.
     const name = msgs.length === 1 && msgs[0]?.method === "tools/call" ? msgs[0].params?.name : undefined
     if (typeof name === "string" && Object.hasOwn(TOOL_SCOPE, name)) only = name
+    // `initialize` answers with the server's name, capabilities and instructions, not its tools: one tool
+    // gives the same answer (it's what declares the `tools` capability) without building every schema (#83).
+    else if (msgs.length === 1 && msgs[0]?.method === "initialize") only = INITIALIZE_TOOL
   }
   const server = buildServer(env, client, ctx, only)
   const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })

@@ -1,6 +1,8 @@
 import { Hono, type Context, type Next } from "hono"
 import { LinearRouter } from "hono/router/linear-router"
 import { mcpResource } from "./mcp-resource"
+import { oauthMetadata } from "./oauth-metadata"
+import { authIssuer, mcpChallenge, quickAccessToken, type AccessClaims } from "./oauth-token"
 import { effectiveScopes, listConnections, revokeConnection, sweepUnusedClients, verifyConnection } from "./connections"
 import { MCP_SCOPE_IDS, NOTE_TAGS, PRIORITY_IDS, isNoteTag, SEARCH_TYPES, normalizeKind, type Answer, type RelationRef, type Priority, type FeedbackStatus, type SearchType, type Settings } from "@shared/model"
 import {
@@ -148,7 +150,11 @@ app.on(["GET", "POST"], "/api/auth/*", async (c) => (await auth()).getAuth(c.env
 // the scopes Miguel approved). OAuth discovery lives under /.well-known and /api/auth/oauth2.
 
 // Protected-resource and authorization-server metadata (RFC 9728 and 8414) for MCP clients.
-app.on(["GET", "HEAD", "OPTIONS"], "/.well-known/*", async (c) => (await auth()).getAuth(c.env, new URL(c.req.url).origin).handler(c.req.raw))
+// The two documents MCP clients read are answered without Better Auth (#83); anything else goes to it.
+app.on(["GET", "HEAD", "OPTIONS"], "/.well-known/*", async (c) => {
+  const url = new URL(c.req.url)
+  return oauthMetadata(c.env, url.origin, c.req.method, url.pathname) ?? (await auth()).getAuth(c.env, url.origin).handler(c.req.raw)
+})
 
 const ALL_SCOPES: McpClient["scopes"] = new Set(MCP_SCOPE_IDS)
 
@@ -159,29 +165,32 @@ app.all("/mcp", async (c) => {
   const key = token ? await verifyToken(c.env, token, c.executionCtx) : null
   if (key) return handleMcp(c.req.raw, asPerson(c.env, { person: key.person, userId: null }), { name: key.name, scopes: ALL_SCOPES }, c.executionCtx as ExecutionContext)
 
-  // Not one of our keys: it's an OAuth access token, or nothing. With nothing, the client gets the
-  // 401 and `WWW-Authenticate` that starts its sign-in.
+  // Not one of our keys: it's an OAuth access token, or nothing. With nothing, the client gets the 401 and
+  // `WWW-Authenticate` that starts its sign-in. An ordinary or expired access token, or none, is handled here
+  // without loading Better Auth (#83); anything unusual goes to Better Auth's guard.
   const origin = new URL(c.req.url).origin
+  const resource = mcpResource(c.env, origin)
+  const onToken = async (req: Request, claims: AccessClaims) => {
+    const clientId = typeof claims.azp === "string" ? claims.azp : ""
+    const userId = typeof claims.sub === "string" ? claims.sub : ""
+    const conn = clientId && userId ? await verifyConnection(c.env, clientId, userId) : null
+    if (!conn) {
+      // Revoked in Settings, or the person is gone. The token itself may still be valid for a while.
+      const url = new URL(resource)
+      return Response.json({ jsonrpc: "2.0", error: { code: -32001, message: "This connection was revoked. Connect Norte again." }, id: null }, {
+        status: 401,
+        headers: { "WWW-Authenticate": `Bearer error="invalid_token", error_description="revoked", resource_metadata="${url.origin}/.well-known/oauth-protected-resource${url.pathname}"` },
+      })
+    }
+    // Token scopes narrowed to what the consent holds now: reconnecting with fewer scopes narrows old tokens too.
+    return handleMcp(req, asPerson(c.env, { person: conn.person, userId }), { name: conn.name, scopes: effectiveScopes(claims.scope, conn.scopes) }, c.executionCtx as ExecutionContext)
+  }
+  const quick = await quickAccessToken(c.env, c.req.header("Authorization") ?? null, { issuer: authIssuer(c.env, origin), audience: resource })
+  if (quick && "claims" in quick) return onToken(c.req.raw, quick.claims)
+  if (quick) return mcpChallenge(resource, MCP_SCOPE_IDS, quick.refuse)
+
   const { getAuth, requireMcpAuth } = await auth()
-  const guard = requireMcpAuth(
-    getAuth(c.env, origin),
-    async (req, claims) => {
-      const clientId = typeof claims.azp === "string" ? claims.azp : ""
-      const userId = typeof claims.sub === "string" ? claims.sub : ""
-      const conn = clientId && userId ? await verifyConnection(c.env, clientId, userId) : null
-      if (!conn) {
-        // Revoked in Settings, or the person is gone. The token itself may still be valid for a while.
-        const resource = new URL(mcpResource(c.env, origin))
-        return Response.json({ jsonrpc: "2.0", error: { code: -32001, message: "This connection was revoked. Connect Norte again." }, id: null }, {
-          status: 401,
-          headers: { "WWW-Authenticate": `Bearer error="invalid_token", error_description="revoked", resource_metadata="${resource.origin}/.well-known/oauth-protected-resource${resource.pathname}"` },
-        })
-      }
-      // Token scopes narrowed to what the consent holds now: reconnecting with fewer scopes narrows old tokens too.
-      return handleMcp(req, asPerson(c.env, { person: conn.person, userId }), { name: conn.name, scopes: effectiveScopes(claims.scope, conn.scopes) }, c.executionCtx as ExecutionContext)
-    },
-    { resource: mcpResource(c.env, origin), challengeScopes: MCP_SCOPE_IDS },
-  )
+  const guard = requireMcpAuth(getAuth(c.env, origin), onToken, { resource, challengeScopes: MCP_SCOPE_IDS })
   return guard(c.req.raw)
 })
 
