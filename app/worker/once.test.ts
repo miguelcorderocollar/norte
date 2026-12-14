@@ -6,7 +6,7 @@ import worker from "./index"
 // A phone may send the same note twice (a lost reply, a replay after a reload). With a clientId it is filed once.
 describe("idempotent sends", () => {
   const { DB, db } = fakeD1()
-  const env = { DB, DEV_MODE: "true", DEV_MCP_TOKEN: "dev-token", BETTER_AUTH_SECRET: `once-${"x".repeat(32)}`, ALLOWED_GITHUB: "someone", EMAIL_FROM: "x <x@example.com>" } as unknown as Env
+  const env = { DB, VIEWER: { person: "me", userId: null }, DEV_MODE: "true", DEV_MCP_TOKEN: "dev-token", BETTER_AUTH_SECRET: `once-${"x".repeat(32)}`, ALLOWED_GITHUB: "someone", EMAIL_FROM: "x <x@example.com>" } as unknown as Env
   const ctx = { waitUntil() {}, passThroughOnException() {} } as unknown as ExecutionContext
   const post = async (path: string, body: unknown) => {
     const res = await worker.fetch(new Request(`http://localhost:5173/api${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }), env, ctx)

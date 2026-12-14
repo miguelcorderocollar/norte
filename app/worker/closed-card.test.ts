@@ -7,7 +7,7 @@ import worker from "./index"
 // never overwrites a decision. A live "Change answer" on an answered card still works.
 describe("closed cards", () => {
   const { DB, db } = fakeD1()
-  const env = { DB, DEV_MODE: "true", DEV_MCP_TOKEN: "dev-token", BETTER_AUTH_SECRET: `closed-${"x".repeat(32)}`, ALLOWED_GITHUB: "someone", EMAIL_FROM: "x <x@example.com>" } as unknown as Env
+  const env = { DB, VIEWER: { person: "me", userId: null }, DEV_MODE: "true", DEV_MCP_TOKEN: "dev-token", BETTER_AUTH_SECRET: `closed-${"x".repeat(32)}`, ALLOWED_GITHUB: "someone", EMAIL_FROM: "x <x@example.com>" } as unknown as Env
   const ctx = { waitUntil() {}, passThroughOnException() {} } as unknown as ExecutionContext
   const post = async (path: string, body: unknown) => {
     const res = await worker.fetch(new Request(`http://localhost:5173/api${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }), env, ctx)

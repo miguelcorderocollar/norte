@@ -4,6 +4,8 @@ import type { Env } from "./env"
 export type SignedIn = {
   session: { id: string; userId: string; expiresAt: Date }
   user: { id: string; name: string; email: string; image: string | null }
+  /** The key on this person's rows (#88): 'me' for the legacy owner, else the user id. */
+  person: string
 }
 
 /** Session lifetime and refresh age. auth.ts gives the same numbers to Better Auth. */
@@ -45,10 +47,11 @@ export async function readSession(env: Env, headers: Headers, baseURL: string): 
   if (!token) return null
 
   const row = await env.DB.prepare(
-    `SELECT s.id, s.userId, s.expiresAt, u.name, u.email, u.image FROM "session" s JOIN "user" u ON u.id = s.userId WHERE s.token = ?`,
+    `SELECT s.id, s.userId, s.expiresAt, u.name, u.email, u.image, COALESCE(pp.person, u.id) AS person
+       FROM "session" s JOIN "user" u ON u.id = s.userId LEFT JOIN people pp ON pp.user_id = u.id WHERE s.token = ?`,
   )
     .bind(token)
-    .first<{ id: string; userId: string; expiresAt: string | number; name: string; email: string; image: string | null }>()
+    .first<{ id: string; userId: string; expiresAt: string | number; name: string; email: string; image: string | null; person: string }>()
   if (!row) return null
   const expiresAt = new Date(row.expiresAt)
   const t = Date.now()
@@ -57,6 +60,7 @@ export async function readSession(env: Env, headers: Headers, baseURL: string): 
   return {
     session: { id: row.id, userId: row.userId, expiresAt },
     user: { id: row.userId, name: row.name, email: row.email, image: row.image ?? null },
+    person: row.person,
   }
 }
 

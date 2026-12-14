@@ -7,7 +7,7 @@ import worker from "./index"
 // the /api sub-app and its middleware, and the 404 for anything else.
 describe("routing", () => {
   const { DB } = fakeD1()
-  const env = { DB, DEV_MODE: "true", DEV_MCP_TOKEN: "dev-token", BETTER_AUTH_SECRET: `routes-${"x".repeat(32)}`, ALLOWED_GITHUB: "someone", EMAIL_FROM: "x <x@example.com>" } as unknown as Env
+  const env = { DB, VIEWER: { person: "me", userId: null }, DEV_MODE: "true", DEV_MCP_TOKEN: "dev-token", BETTER_AUTH_SECRET: `routes-${"x".repeat(32)}`, ALLOWED_GITHUB: "someone", EMAIL_FROM: "x <x@example.com>" } as unknown as Env
   const ctx = { waitUntil() {}, passThroughOnException() {} } as unknown as ExecutionContext
   const call = async (method: string, path: string, body?: unknown, headers: Record<string, string> = {}) => {
     const res = await worker.fetch(

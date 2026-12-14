@@ -19,7 +19,7 @@ function setup() {
   ins.run("task", "do a", later, null)
   ins.run("task", "do b", later, null)
   ins.run("task", "do c (snoozed)", later, later)
-  return { db, env: { DB } as unknown as Env }
+  return { db, env: { DB, VIEWER: { person: "me", userId: null } } as unknown as Env }
 }
 
 describe("tasks apart from decisions", () => {
@@ -67,7 +67,7 @@ describe("tasks apart from decisions", () => {
   it("a blocking task interrupts; a plain one stays quiet", async () => {
     const { db, env } = setup()
     db.prepare(`INSERT INTO settings (person, data) VALUES ('me', ?)`).run(JSON.stringify({ interruptBlocking: true, quietHours: null, windows: [] }))
-    const card = (blocking: boolean) => ({ id: 1, type: "task", blocking, projectName: "P", ask: "x" }) as never
+    const card = (blocking: boolean) => ({ id: 1, type: "task", blocking, projectId: "p", projectName: "P", ask: "x" }) as never
     await notifyOnAsk(env, card(false), true)
     expect(db.prepare(`SELECT COUNT(*) n FROM notifications`).get()).toEqual({ n: 0 })
     await notifyOnAsk(env, card(true), true)

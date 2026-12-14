@@ -15,7 +15,7 @@ function setup() {
 }
 function build() {
   const { db, DB } = fakeD1()
-  const env = { DB, DEV_MODE: "true", DEV_MCP_TOKEN: "dev-token", BETTER_AUTH_SECRET: `del-${"x".repeat(32)}`, ALLOWED_GITHUB: "someone", EMAIL_FROM: "x <x@example.com>" } as unknown as Env
+  const env = { DB, VIEWER: { person: "me", userId: null }, DEV_MODE: "true", DEV_MCP_TOKEN: "dev-token", BETTER_AUTH_SECRET: `del-${"x".repeat(32)}`, ALLOWED_GITHUB: "someone", EMAIL_FROM: "x <x@example.com>" } as unknown as Env
   const ctx = { waitUntil() {}, passThroughOnException() {} } as unknown as ExecutionContext
   const call = async (method: string, path: string, body?: unknown, headers: Record<string, string> = {}) => {
     const res = await worker.fetch(

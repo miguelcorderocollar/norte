@@ -32,7 +32,8 @@ export function SignInPage() {
     queryFn: () => fetch("/api/signin-options").then((r) => r.json() as Promise<{ github: boolean; email: boolean }>),
   })
   const connecting = oauthQuery() !== null
-  const [email, setEmail] = useState("")
+  // An invite links here with ?email=, so the address is already filled in.
+  const [email, setEmail] = useState(() => new URLSearchParams(location.search).get("email") ?? "")
   const [state, setState] = useState<"idle" | "github" | "sending" | "sent">("idle")
   const [error, setError] = useState<string | null>(() => new URLSearchParams(location.search).get("error"))
 

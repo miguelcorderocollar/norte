@@ -1,5 +1,6 @@
 import { CHANGE_KINDS, type ChangeEvent, type ChangeKind, type ChangesPage } from "@shared/model"
-import { PERSON, type Env } from "./env"
+import { VISIBLE_PROJECTS } from "./access"
+import { me, type Env } from "./env"
 import { now } from "./util"
 
 /**
@@ -43,7 +44,7 @@ export function eventStmt(env: Env, kind: ChangeKind, subject: number | "last", 
   const sql = `INSERT INTO events (person, project_id, kind, subject_id, actor, at)
     SELECT ?, ${project}, ?, s.id, ?, ? FROM (SELECT ${subject === "last" ? "last_insert_rowid()" : "?"} AS id) s`
   const conds = [opts.ifChanged && "changes() > 0", opts.when && `(${opts.when.sql})`].filter(Boolean)
-  const binds: unknown[] = [PERSON]
+  const binds: unknown[] = [me(env)]
   if (opts.project !== undefined) binds.push(opts.project)
   binds.push(kind, opts.actor, opts.at ?? now())
   if (subject !== "last") binds.push(subject)
@@ -85,8 +86,17 @@ export function parseKinds(v: string[] | undefined): { ok: true; kinds?: string[
   return { ok: true, kinds }
 }
 
-/** The person's oldest and newest event ids, as SQL to join in, so bounds come with the page in one query. */
-const BOUNDS = `(SELECT MIN(id) AS lo, MAX(id) AS hi FROM events WHERE person = ?)`
+/**
+ * The log's oldest and newest event ids, as SQL to join in, so bounds come with the page in one query.
+ * The whole log, not one person's: since #88 a person also follows events in projects shared with them.
+ */
+const BOUNDS = `(SELECT MIN(id) AS lo, MAX(id) AS hi FROM events)`
+
+/**
+ * The events a person may see (#88): those in projects they can see, and their own outside any project (the Inbox).
+ * Two bound values: the person, twice.
+ */
+const VISIBLE_EVENT = `(e.project_id IN ${VISIBLE_PROJECTS} OR (e.project_id IS NULL AND e.person = ?))`
 
 /**
  * A cursor we can't follow: newer than the newest event (not ours, e.g. from another database) or older than
@@ -105,12 +115,12 @@ export async function listChanges(
   opts: { after: number | null; limit?: number; project?: string; kinds?: string[] },
 ): Promise<ChangesPage> {
   if (opts.after === null) {
-    const r = await env.DB.prepare(`SELECT COALESCE(MAX(id), 0) AS id FROM events WHERE person = ?`).bind(PERSON).first<{ id: number }>()
+    const r = await env.DB.prepare(`SELECT COALESCE(MAX(id), 0) AS id FROM events`).first<{ id: number }>()
     return { events: [], cursor: r?.id ?? 0, more: false }
   }
   const limit = Math.min(Math.max(Math.floor(opts.limit ?? CHANGES_LIMIT), 1), CHANGES_MAX)
-  const on = [`e.person = ?`, `e.id > ?`]
-  const binds: unknown[] = [PERSON, PERSON, opts.after]
+  const on = [`e.id > ?`, VISIBLE_EVENT]
+  const binds: unknown[] = [opts.after, me(env), me(env)]
   if (opts.project) {
     on.push(`e.project_id = ?`)
     binds.push(opts.project)
@@ -154,13 +164,13 @@ export const AGENT_CHANGES_LIMIT = 30
  * `notes: false` leaves out note and thread events (a connection without the feedback scope).
  */
 export async function changesForAgent(env: Env, opts: { after: number | null; project?: string; notes: boolean }) {
-  const top = env.DB.prepare(`SELECT MIN(id) AS lo, MAX(id) AS hi FROM events WHERE person = ?`).bind(PERSON)
+  const top = env.DB.prepare(`SELECT MIN(id) AS lo, MAX(id) AS hi FROM events`)
   if (opts.after === null) {
     const r = await top.first<{ hi: number | null }>()
     return { changes: [] as AgentChange[], cursor: r?.hi ?? 0, more: false, reset: false }
   }
-  const where = [`e.person = ?`, `e.id > ?`, `e.kind != 'card.delivered'`]
-  const binds: unknown[] = [PERSON, opts.after]
+  const where = [`e.id > ?`, VISIBLE_EVENT, `e.kind != 'card.delivered'`]
+  const binds: unknown[] = [opts.after, me(env), me(env)]
   if (opts.project) {
     where.push(`e.project_id = ?`)
     binds.push(opts.project)

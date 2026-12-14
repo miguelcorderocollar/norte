@@ -19,7 +19,7 @@ describe("runScheduler", () => {
     for (let i = 0; i < 100; i++) ins.run(`fresh ${i}`, Date.now() + 1e9)
     db.prepare(`INSERT INTO settings (person, data) VALUES ('me', ?)`).run(JSON.stringify({ notifyMode: "every", quietHours: null, windows: [] }))
 
-    const env = { DB } as unknown as Env
+    const env = { DB, VIEWER: { person: "me", userId: null } } as unknown as Env
     const res = await runScheduler(env)
     console.log("queries:", counter.queries)
 
@@ -37,14 +37,18 @@ describe("runScheduler", () => {
     for (const f of readdirSync("migrations").sort()) db.exec(readFileSync(join("migrations", f), "utf8"))
     db.exec(`INSERT INTO projects (id, name, created_at, last_activity_at) VALUES ('p', 'P', 1, 1)`)
     db.prepare(`INSERT INTO settings (person, data) VALUES ('me', ?)`).run(JSON.stringify({ quietHours: null, windows: [], timezone: "UTC", ...settings }))
-    const card = (notified: number | null) =>
-      db
+    const card = (notified: number | null) => {
+      const r = db
         .prepare(
           `INSERT INTO cards (project_id, type, ask, why, default_action, default_at, kind, effort, status, notified_at, created_at, updated_at)
            VALUES ('p', 'question', 'a', 'w', 'd', ?, 'ideas', 'tap', 'waiting', ?, 1, 1)`,
         )
         .run(Date.now() + 1e9, notified)
-    return { db, counter, env: { DB } as unknown as Env, card }
+      // Who was told is per person since #88.
+      if (notified !== null) db.prepare(`INSERT INTO card_notified (person, card_id, at) VALUES ('me', ?, ?)`).run(r.lastInsertRowid, notified)
+      return r
+    }
+    return { db, counter, env: { DB, VIEWER: { person: "me", userId: null } } as unknown as Env, card }
   }
   const at = (hhmm: string) => Date.parse(`2026-12-14T${hhmm}:00Z`)
 

@@ -12,7 +12,7 @@ import { fakeD1 } from "./test/fake-d1"
 function setup(key = "test-key") {
   const { db, counter, DB } = fakeD1()
   for (const f of readdirSync("migrations").sort()) db.exec(readFileSync(join("migrations", f), "utf8"))
-  return { db, counter, env: { DB, OPENROUTER_API_KEY: key } as unknown as Env }
+  return { db, counter, env: { DB, VIEWER: { person: "me", userId: null }, OPENROUTER_API_KEY: key } as unknown as Env }
 }
 /** A fetch that answers routing calls with `route` and title calls with `title`. */
 const model = (route: string | (() => Response), title = "A short title") =>

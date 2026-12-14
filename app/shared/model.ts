@@ -216,6 +216,10 @@ export type ProjectAccent = (typeof PROJECT_ACCENTS)[number]
 
 export type Project = {
   id: string
+  /** The signed-in person's role (#88): the owner changes settings and shares; a member sees and answers. */
+  role: "owner" | "member"
+  /** Who owns it, for members (null for the owner). */
+  ownerName: string | null
   name: string
   description: string | null
   repoUrl: string | null
@@ -520,3 +524,24 @@ export type Connection = {
 
 /** An app names itself, so what we show of it is cut short. */
 export const shortAppName = (name: string, max = 60) => (name.length > max ? `${name.slice(0, max - 1).trimEnd()}…` : name)
+
+// ---------- people (#88) ----------
+
+/** Someone who has signed in, as the admin sees them in Settings → People. */
+export type Person = {
+  userId: string
+  name: string
+  email: string
+  image: string | null
+  joinedAt: number
+  admin: boolean
+  you: boolean
+  /** On the ALLOWED_EMAILS list in the Worker config: removing them here doesn't stop them signing in again. */
+  onAllowList: boolean
+}
+
+/** An invite from the admin: an email (magic link) or a GitHub login. */
+export type Invite = { id: number; email: string | null; github: string | null; createdAt: number; acceptedAt: number | null }
+
+/** Someone on a project: its owner or a member it's shared with. */
+export type Member = { person: string; role: "owner" | "member"; name: string; email: string | null; image: string | null; you: boolean }

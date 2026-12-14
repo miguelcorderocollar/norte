@@ -1,6 +1,7 @@
 import { cleanSourceTitle, normalizeSourceUrl } from "@shared/source"
 import { ensureGeneralThread } from "./cards"
-import { PERSON, type Env } from "./env"
+import { VISIBLE_PROJECTS, VISIBLE_THREADS } from "./access"
+import { me, type Env } from "./env"
 import { eventStmt } from "./events"
 import { addItem } from "./feedback"
 import { autoTitleItem } from "./titles"
@@ -108,7 +109,7 @@ export async function chooseRoute(env: Env, body: string, projects: RouteProject
 
 /** The "Inbox" thread, made the first time it's needed. A place for notes that aren't filed yet or couldn't be. */
 export async function inboxThreadId(env: Env) {
-  const find = () => env.DB.prepare(`SELECT id FROM feedback_threads WHERE person = ? AND is_inbox = 1 ORDER BY id LIMIT 1`).bind(PERSON).first<{ id: number }>()
+  const find = () => env.DB.prepare(`SELECT id FROM feedback_threads WHERE person = ? AND is_inbox = 1 ORDER BY id LIMIT 1`).bind(me(env)).first<{ id: number }>()
   const row = await find()
   if (row) return row.id
   const t = now()
@@ -116,7 +117,7 @@ export async function inboxThreadId(env: Env) {
   await env.DB.prepare(
     `INSERT OR IGNORE INTO feedback_threads (person, project_id, title, title_source, description, is_inbox, created_at, updated_at) VALUES (?, NULL, 'Inbox', 'manual', ?, 1, ?, ?)`,
   )
-    .bind(PERSON, "Quick notes that aren't filed yet, or that Norte couldn't place. Move them to a project.", t, t)
+    .bind(me(env), "Quick notes that aren't filed yet, or that Norte couldn't place. Move them to a project.", t, t)
     .run()
   return (await find())!.id
 }
@@ -127,7 +128,12 @@ export async function inboxThreadId(env: Env) {
  */
 export async function addQuickItem(env: Env, body: string, clientId?: string, source: { url?: unknown; title?: unknown } = {}) {
   const cid = clientId?.trim().slice(0, 64) || null
-  const existing = cid ? await env.DB.prepare(`SELECT id, thread_id FROM feedback_items WHERE client_id = ?`).bind(cid).first<{ id: number; thread_id: number }>() : null
+  // Client ids are random per device, but only ever match the person's own notes.
+  const byClient = () =>
+    cid
+      ? env.DB.prepare(`SELECT id, thread_id FROM feedback_items WHERE client_id = ? AND thread_id IN ${VISIBLE_THREADS}`).bind(cid, me(env)).first<{ id: number; thread_id: number }>()
+      : null
+  const existing = await byClient()
   if (existing) return { itemId: existing.id, threadId: existing.thread_id, created: false }
   const threadId = await inboxThreadId(env)
   try {
@@ -136,20 +142,20 @@ export async function addQuickItem(env: Env, body: string, clientId?: string, so
     return { itemId, threadId, created: true }
   } catch (e) {
     // Two copies of the same request raced past the check: keep the first.
-    const first = cid ? await env.DB.prepare(`SELECT id, thread_id FROM feedback_items WHERE client_id = ?`).bind(cid).first<{ id: number; thread_id: number }>() : null
+    const first = await byClient()
     if (!first) throw e
     return { itemId: first.id, threadId: first.thread_id, created: false }
   }
 }
 
 async function loadProjects(env: Env): Promise<RouteProject[]> {
-  const { results: ps } = await env.DB.prepare(`SELECT id, name, description FROM projects WHERE person = ? ORDER BY last_activity_at DESC LIMIT 30`)
-    .bind(PERSON)
+  const { results: ps } = await env.DB.prepare(`SELECT id, name, description FROM projects WHERE id IN ${VISIBLE_PROJECTS} ORDER BY last_activity_at DESC LIMIT 30`)
+    .bind(me(env))
     .all<{ id: string; name: string; description: string | null }>()
   const { results: ts } = await env.DB.prepare(
-    `SELECT id, project_id, title FROM feedback_threads WHERE person = ? AND status = 'open' AND is_inbox = 0 AND is_general = 0 AND project_id IS NOT NULL ORDER BY updated_at DESC, id DESC`,
+    `SELECT id, project_id, title FROM feedback_threads WHERE project_id IN ${VISIBLE_PROJECTS} AND status = 'open' AND is_inbox = 0 AND is_general = 0 ORDER BY updated_at DESC, id DESC`,
   )
-    .bind(PERSON)
+    .bind(me(env))
     .all<{ id: number; project_id: string; title: string }>()
   return ps.map((p) => ({ ...p, threads: ts.filter((t) => t.project_id === p.id).slice(0, 8).map((t) => ({ id: t.id, title: t.title })) }))
 }
@@ -165,18 +171,20 @@ export async function moveItem(
 ) {
   // The router moves only pending notes; a move without that guard is Miguel's.
   const actor = opts.onlyIfPending ? "norte" : "me"
-  const item = await env.DB.prepare(`SELECT body, thread_id, routing FROM feedback_items WHERE id = ?`).bind(itemId).first<{ body: string; thread_id: number; routing: string | null }>()
+  const item = await env.DB.prepare(`SELECT body, thread_id, routing FROM feedback_items WHERE id = ? AND thread_id IN ${VISIBLE_THREADS}`)
+    .bind(itemId, me(env))
+    .first<{ body: string; thread_id: number; routing: string | null }>()
   if (!item) return null
   // The router only moves a note that's still waiting for it: a manual Move in the meantime wins. Check before making any thread.
   if (opts.onlyIfPending && item.routing !== "pending") return null
   let threadId: number
   if ("threadId" in to) {
-    const th = await env.DB.prepare(`SELECT id FROM feedback_threads WHERE id = ? AND person = ?`).bind(to.threadId, PERSON).first<{ id: number }>()
+    const th = await env.DB.prepare(`SELECT thread_id AS id FROM thread_access WHERE thread_id = ? AND person = ?`).bind(to.threadId, me(env)).first<{ id: number }>()
     if (!th) return null
     threadId = th.id
   } else {
     // A note for a project (no thread named) goes to its General thread.
-    const proj = await env.DB.prepare(`SELECT id FROM projects WHERE id = ? AND person = ?`).bind(to.projectId, PERSON).first<{ id: string }>()
+    const proj = await env.DB.prepare(`SELECT id FROM projects WHERE id = ? AND id IN ${VISIBLE_PROJECTS}`).bind(to.projectId, me(env)).first<{ id: string }>()
     if (!proj) return null
     threadId = await ensureGeneralThread(env, proj.id)
   }
@@ -227,9 +235,9 @@ export async function routeQuickItem(env: Env, itemId: number, doFetch: typeof f
 export async function itemPlacement(env: Env, itemId: number) {
   const r = await env.DB.prepare(
     `SELECT i.id, i.thread_id, i.routing, i.created_at, t.title AS thread_title, t.is_inbox, t.project_id, p.name AS project_name
-     FROM feedback_items i JOIN feedback_threads t ON t.id = i.thread_id LEFT JOIN projects p ON p.id = t.project_id WHERE i.id = ? AND t.person = ?`,
+     FROM feedback_items i JOIN feedback_threads t ON t.id = i.thread_id LEFT JOIN projects p ON p.id = t.project_id WHERE i.id = ? AND t.id IN ${VISIBLE_THREADS}`,
   )
-    .bind(itemId, PERSON)
+    .bind(itemId, me(env))
     .first<{ id: number; thread_id: number; routing: string | null; created_at: number; thread_title: string; is_inbox: number; project_id: string | null; project_name: string | null }>()
   if (!r) return null
   return {

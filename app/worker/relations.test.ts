@@ -10,7 +10,7 @@ import { fakeD1 } from "./test/fake-d1"
 function setup(skip?: string) {
   const f = fakeD1()
   for (const m of readdirSync("migrations").sort()) if (m !== skip) f.db.exec(readFileSync(join("migrations", m), "utf8"))
-  return { ...f, env: { DB: f.DB } as unknown as Env }
+  return { ...f, env: { DB: f.DB, VIEWER: { person: "me", userId: null } } as unknown as Env }
 }
 const base = { project: "p", type: "question" as const, why: "w", defaultAction: "d", kind: "ideas" as const, effort: "minute" as const }
 async function ask(env: Env, text: string, extra: Partial<Parameters<typeof askCard>[1]> = {}) {

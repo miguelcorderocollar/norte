@@ -9,7 +9,7 @@ import { autoTagItem, backfillTags, jevTag, pickTag, TAG_MODEL, TAG_URL } from "
 function setup(key: string | undefined = "test-key") {
   const { db, DB } = fakeD1()
   for (const f of readdirSync("migrations").sort()) db.exec(readFileSync(join("migrations", f), "utf8"))
-  return { env: { DB, OPENROUTER_API_KEY: key } as unknown as Env }
+  return { env: { DB, VIEWER: { person: "me", userId: null }, OPENROUTER_API_KEY: key } as unknown as Env }
 }
 /** A mocked Jev: one Choice answer named "tag". */
 const jev = (choice: string, p: number, ok = true) =>

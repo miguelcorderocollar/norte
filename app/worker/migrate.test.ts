@@ -11,7 +11,7 @@ const fresh = async () => {
 describe("ensureMigrated (#83)", () => {
   it("migrates a new database, then a new isolate checks it with one query", async () => {
     const { db, DB, counter } = fakeD1()
-    const env = { DB } as unknown as Env
+    const env = { DB, VIEWER: { person: "me", userId: null } } as unknown as Env
     await (await fresh())(env)
     const tables = db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table'`).all().map((r) => (r as { name: string }).name)
     expect(tables).toEqual(expect.arrayContaining(["_norte_migrations", "cards", "projects", "session"]))

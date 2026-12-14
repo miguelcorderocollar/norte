@@ -21,7 +21,7 @@ async function connect(env: Env, name: string, scopes: string[]) {
 function db() {
   const { db, DB } = fakeD1()
   for (const f of readdirSync("migrations").sort()) db.exec(readFileSync(join("migrations", f), "utf8"))
-  return { DB } as unknown as Env
+  return { DB, VIEWER: { person: "me", userId: null } } as unknown as Env
 }
 
 const registered = (server: unknown) => (server as { _registeredTools: Record<string, { inputSchema?: unknown; handler: unknown }> })._registeredTools

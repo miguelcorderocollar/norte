@@ -51,6 +51,7 @@ import {
   proposeProjectSettings,
   updateCardByAgent,
   upsertProject,
+  ProjectTakenError,
   withdrawCard,
 } from "./cards"
 import type { Env } from "./env"
@@ -281,9 +282,16 @@ export function buildServer(env: Env, client: McpClient, ctx: ExecutionContext, 
   server.registerTool = ((name: string, config: unknown, cb: (...args: unknown[]) => unknown) => {
     const scope = TOOL_SCOPE[name]
     if (!scope) throw new Error(`MCP tool "${name}" has no scope in TOOL_SCOPE (shared/model.ts)`)
-    return register(name, config, (...args: unknown[]) =>
-      client.scopes.has(scope) ? cb(...args) : { isError: true, content: [{ type: "text", text: missingScopeText(name, scope) }] },
-    )
+    return register(name, config, async (...args: unknown[]) => {
+      if (!client.scopes.has(scope)) return { isError: true, content: [{ type: "text", text: missingScopeText(name, scope) }] }
+      try {
+        return await cb(...args)
+      } catch (e) {
+        // Someone else's project id (#88): say so plainly; nothing was written.
+        if (e instanceof ProjectTakenError) return { isError: true, content: [{ type: "text", text: `${e.message} Nothing was changed.` }] }
+        throw e
+      }
+    })
   }) as typeof server.registerTool
   const who = (agent?: string) => [agent, machine].filter(Boolean).join(" @ ")
   /** Registers a tool whose config (description and schema) is built once per isolate: see `toolConfig`. */

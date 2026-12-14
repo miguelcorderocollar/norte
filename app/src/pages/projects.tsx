@@ -9,6 +9,7 @@ import { ACCENT_CLASS, PROJECT_ICON, ProjectMark } from "@/components/project-ic
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { ProjectSharing } from "@/components/people"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { Field, FieldContent, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Item, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@/components/ui/item"
@@ -39,7 +40,8 @@ export function ProjectStats({ p, className }: { p: Project; className?: string 
         [p.tasks, "task", "tasks"],
         [p.openNotes, "note", "notes"],
       ] as const).filter(([n]) => n > 0)
-  const state = p.archivedAt ? "Archived" : p.muted ? "Muted" : null
+  // A project shared with you says whose it is (#88).
+  const state = p.archivedAt ? "Archived" : p.muted ? "Muted" : p.role === "member" ? (p.ownerName ? `${p.ownerName}'s` : "Shared") : null
   if (!stats.length && !state) return null
   return (
     <span className={cn("flex min-w-0 items-center gap-x-2.5 truncate text-sm text-muted-foreground", className)}>
@@ -443,8 +445,10 @@ export function ProjectPage({ id: idProp }: { id?: string } = {}) {
             <p className="py-6 text-center text-sm text-muted-foreground">No notes threads for this project.</p>
           )}
         </TabsContent>
-        <TabsContent value="settings" className="pt-3">
-          <ProjectSettings key={p.id} p={p} />
+        <TabsContent value="settings" className="flex flex-col gap-3 pt-3">
+          <ProjectSharing p={p} />
+          {/* Settings are the owner's (#88); a member sees who's in and can leave. */}
+          {p.role === "owner" && <ProjectSettings key={p.id} p={p} />}
         </TabsContent>
       </Tabs>
     </div>

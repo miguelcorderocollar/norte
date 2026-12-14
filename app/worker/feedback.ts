@@ -1,7 +1,8 @@
 import { isNoteTag, type FeedbackComment, type FeedbackItem, type FeedbackStatus, type FeedbackThread, type NoteTag } from "@shared/model"
 import { linkIdentity, mergeLinks, readLinks, type Link } from "@shared/links"
 import { upsertProject } from "./cards"
-import { PERSON, type Env } from "./env"
+import { VISIBLE_ITEMS, VISIBLE_THREADS } from "./access"
+import { me, type Env } from "./env"
 import { eventStmt, type Actor, type EventOpts } from "./events"
 import { loadRelations } from "./relations"
 import { fallbackTitle } from "./titles"
@@ -48,8 +49,8 @@ function rowToThread(r: Row): FeedbackThread {
 }
 
 export async function listThreads(env: Env, opts: { projectId?: string; status?: string } = {}) {
-  const where = [`t.person = ?`]
-  const binds: unknown[] = [PERSON]
+  const where = [`t.id IN ${VISIBLE_THREADS}`]
+  const binds: unknown[] = [me(env)]
   if (opts.projectId) {
     where.push(`t.project_id = ?`)
     binds.push(opts.projectId)
@@ -65,7 +66,7 @@ export async function listThreads(env: Env, opts: { projectId?: string; status?:
 }
 
 export async function getThread(env: Env, id: number) {
-  const r = await env.DB.prepare(`${threadSelect()} WHERE t.id = ? AND t.person = ?`).bind(id, PERSON).first()
+  const r = await env.DB.prepare(`${threadSelect()} WHERE t.id = ? AND t.id IN ${VISIBLE_THREADS}`).bind(id, me(env)).first()
   if (!r) return null
   const thread = rowToThread(r)
   const { results: items } = await env.DB.prepare(`SELECT i.* FROM feedback_items i WHERE i.thread_id = ? AND i.deleted_at IS NULL AND ${notFiling()} ORDER BY i.created_at, i.id`)
@@ -129,7 +130,7 @@ export async function createThread(
   const [res] = await env.DB.batch([
     env.DB.prepare(
       `INSERT INTO feedback_threads (person, project_id, title, title_source, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    ).bind(PERSON, projectId, typed || fallbackTitle(description ?? ""), typed ? "manual" : "fallback", description, t, t),
+    ).bind(me(env), projectId, typed || fallbackTitle(description ?? ""), typed ? "manual" : "fallback", description, t, t),
     eventStmt(env, "thread.created", "last", { actor: "me", project: projectId, at: t }),
   ])
   return (await getThread(env, res.meta.last_row_id as number))!
@@ -193,7 +194,9 @@ export async function addItem(
 
 /** Add one link to a feedback item without touching its text or status. Returns the link as stored (merged), or null if the item doesn't exist. */
 export async function addItemLink(env: Env, itemId: number, link: Link) {
-  const row = await env.DB.prepare(`SELECT links, thread_id FROM feedback_items WHERE id = ? AND deleted_at IS NULL`).bind(itemId).first<{ links: string; thread_id: number }>()
+  const row = await env.DB.prepare(`SELECT links, thread_id FROM feedback_items WHERE id = ? AND deleted_at IS NULL AND thread_id IN ${VISIBLE_THREADS}`)
+    .bind(itemId, me(env))
+    .first<{ links: string; thread_id: number }>()
   if (!row) return null
   const links = mergeLinks(readLinks(parseJson<unknown>(row.links, [])), [link])
   const t = now()
@@ -214,8 +217,10 @@ export async function setItemStatuses(
   items: { id: number; status: FeedbackStatus; note?: string; link?: Link | null }[],
 ) {
   const ids = [...new Set(items.map((i) => i.id))]
-  const { results } = await env.DB.prepare(`SELECT id, links, thread_id FROM feedback_items WHERE deleted_at IS NULL AND id IN (${ids.map(() => "?").join(",")})`)
-    .bind(...ids)
+  const { results } = await env.DB.prepare(
+    `SELECT id, links, thread_id FROM feedback_items WHERE deleted_at IS NULL AND id IN (${ids.map(() => "?").join(",")}) AND thread_id IN ${VISIBLE_THREADS}`,
+  )
+    .bind(...ids, me(env))
     .all<{ id: number; links: string; thread_id: number }>()
   const rows = new Map(results.map((r) => [r.id, { links: readLinks(parseJson<unknown>(r.links, [])), threadId: r.thread_id }]))
   const out: { id: number; ok: boolean; error?: string; link?: Link }[] = []
@@ -261,8 +266,8 @@ export async function editItem(env: Env, itemId: number, body: string) {
       `UPDATE feedback_items SET body = ?, seen_by_agent_at = NULL, updated_at = ?,
          title = CASE WHEN title_source = 'manual' THEN title ELSE ? END,
          title_source = coalesce(CASE WHEN title_source = 'manual' THEN 'manual' END, 'fallback')
-       WHERE id = ? AND author = 'me'`,
-    ).bind(body.trim(), t, fallbackTitle(body), itemId),
+       WHERE id = ? AND author = 'me' AND thread_id IN ${VISIBLE_THREADS}`,
+    ).bind(body.trim(), t, fallbackTitle(body), itemId, me(env)),
     eventStmt(env, "note.edited", itemId, { actor: "me", at: t, ifChanged: true }),
   ])
 }
@@ -272,12 +277,12 @@ export async function setItemTitle(env: Env, itemId: number, title: string) {
   const t = title.trim()
   if (t) {
     await env.DB.batch([
-      env.DB.prepare(`UPDATE feedback_items SET title = ?, title_source = 'manual' WHERE id = ?`).bind(t.slice(0, 120), itemId),
+      env.DB.prepare(`UPDATE feedback_items SET title = ?, title_source = 'manual' WHERE id = ? AND thread_id IN ${VISIBLE_THREADS}`).bind(t.slice(0, 120), itemId, me(env)),
       eventStmt(env, "note.titled", itemId, { actor: "me", ifChanged: true }),
     ])
     return false
   }
-  const row = await env.DB.prepare(`SELECT body FROM feedback_items WHERE id = ?`).bind(itemId).first<{ body: string }>()
+  const row = await env.DB.prepare(`SELECT body FROM feedback_items WHERE id = ? AND thread_id IN ${VISIBLE_THREADS}`).bind(itemId, me(env)).first<{ body: string }>()
   if (!row) return false
   await env.DB.batch([
     env.DB.prepare(`UPDATE feedback_items SET title = ?, title_source = 'fallback' WHERE id = ?`).bind(fallbackTitle(row.body), itemId),
@@ -289,7 +294,9 @@ export async function setItemTitle(env: Env, itemId: number, title: string) {
 /** Adds a comment. False when the note doesn't exist or was deleted, so nothing lands on a note Miguel removed. */
 export async function addComment(env: Env, itemId: number, body: string, author: "me" | "agent", authorName?: string): Promise<boolean> {
   const t = now()
-  const item = await env.DB.prepare(`SELECT thread_id FROM feedback_items WHERE id = ? AND deleted_at IS NULL`).bind(itemId).first<{ thread_id: number }>()
+  const item = await env.DB.prepare(`SELECT thread_id FROM feedback_items WHERE id = ? AND deleted_at IS NULL AND thread_id IN ${VISIBLE_THREADS}`)
+    .bind(itemId, me(env))
+    .first<{ thread_id: number }>()
   if (!item) return false
   await env.DB.batch([
     env.DB.prepare(
@@ -311,7 +318,14 @@ export async function setItemStatus(env: Env, itemId: number, status: FeedbackSt
   const text = note?.trim() || null
   if (by === "agent") {
     const [res] = await env.DB.batch([
-      env.DB.prepare(`UPDATE feedback_items SET status = ?, status_note = ?, status_note_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL`).bind(status, text, text ? t : null, t, itemId),
+      env.DB.prepare(`UPDATE feedback_items SET status = ?, status_note = ?, status_note_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL AND thread_id IN ${VISIBLE_THREADS}`).bind(
+        status,
+        text,
+        text ? t : null,
+        t,
+        itemId,
+        me(env),
+      ),
       eventStmt(env, "note.status", itemId, { actor: "agent", at: t, ifChanged: true }),
     ])
     return res.meta.changes > 0
@@ -320,7 +334,7 @@ export async function setItemStatus(env: Env, itemId: number, status: FeedbackSt
   // one before it wrote a row, so a deleted note gets neither. One event: the status change. As before #153,
   // only a comment moves the thread up the list; a bare status change doesn't.
   const stmts = [
-    env.DB.prepare(`UPDATE feedback_items SET status = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL`).bind(status, t, itemId),
+    env.DB.prepare(`UPDATE feedback_items SET status = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL AND thread_id IN ${VISIBLE_THREADS}`).bind(status, t, itemId, me(env)),
     eventStmt(env, "note.status", itemId, { actor: "me", at: t, ifChanged: true }),
   ]
   if (text) {
@@ -387,8 +401,8 @@ export async function restoreItem(env: Env, itemId: number) {
 }
 
 async function setDeleted(env: Env, itemId: number, deleted: boolean) {
-  const item = await env.DB.prepare(`SELECT i.thread_id FROM feedback_items i JOIN feedback_threads t ON t.id = i.thread_id WHERE i.id = ? AND t.person = ?`)
-    .bind(itemId, PERSON)
+  const item = await env.DB.prepare(`SELECT i.thread_id FROM feedback_items i WHERE i.id = ? AND i.thread_id IN ${VISIBLE_THREADS}`)
+    .bind(itemId, me(env))
     .first<{ thread_id: number }>()
   if (!item) return false
   const t = now()
@@ -403,7 +417,7 @@ async function setDeleted(env: Env, itemId: number, deleted: boolean) {
 /** Miguel sets or clears a note's tag. Either way it is "manual": the model never overwrites it (a clear stays cleared). */
 export async function setItemTag(env: Env, itemId: number, tag: NoteTag | null) {
   const [res] = await env.DB.batch([
-    env.DB.prepare(`UPDATE feedback_items SET tag = ?, tag_source = 'manual' WHERE id = ?`).bind(tag, itemId),
+    env.DB.prepare(`UPDATE feedback_items SET tag = ?, tag_source = 'manual' WHERE id = ? AND id IN ${VISIBLE_ITEMS}`).bind(tag, itemId, me(env)),
     eventStmt(env, "note.tagged", itemId, { actor: "me", ifChanged: true }),
   ])
   return res.meta.changes > 0

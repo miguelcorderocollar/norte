@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import { callCost, DEFAULT_VOICE_MODEL, isVoiceModel, VOICE_TOOLS, voiceModelOf } from "@shared/voice"
-import { PERSON, type Env } from "./env"
+import { OWNER_PERSON as PERSON, type Env } from "./env"
 import { getSettings, saveSettings } from "./settings"
 import { fakeD1 } from "./test/fake-d1"
 import { createVoiceSession, endVoiceCall, instructions, voiceUsage } from "./voice"
@@ -34,7 +34,7 @@ describe("voice model switch (#50)", () => {
   function setup() {
     const { db, DB } = fakeD1()
     for (const f of readdirSync("migrations").sort()) db.exec(readFileSync(join("migrations", f), "utf8"))
-    return { db, env: { DB, OPENAI_API_KEY: "k" } as unknown as Env }
+    return { db, env: { DB, VIEWER: { person: "me", userId: null }, OPENAI_API_KEY: "k" } as unknown as Env }
   }
   const usage = { audioIn: 1000, audioInCached: 0, textIn: 2000, textInCached: 0, audioOut: 3000, textOut: 500 }
 

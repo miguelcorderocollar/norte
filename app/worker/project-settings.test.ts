@@ -9,7 +9,7 @@ import { fakeD1 } from "./test/fake-d1"
 function setup() {
   const { db, DB } = fakeD1()
   for (const f of readdirSync("migrations").sort()) db.exec(readFileSync(join("migrations", f), "utf8"))
-  return { db, env: { DB } as unknown as Env }
+  return { db, env: { DB, VIEWER: { person: "me", userId: null } } as unknown as Env }
 }
 const ask = { type: "question" as const, ask: "Which colour?", why: "w", defaultAction: "blue", kind: "design" as const, effort: "tap" as const }
 
