@@ -326,6 +326,11 @@ function CardsCard({ s, set }: CardProps) {
   )
 }
 
+const languageItems = [
+  { value: "auto", label: "Auto (English or Spanish)" },
+  { value: "en", label: "English" },
+  { value: "es", label: "Spanish" },
+]
 const modelItems = TRANSCRIPTION_MODELS.map((m) => ({ value: m.id, label: `${m.label} · ${formatPerHour(m.perHour)}` }))
 
 function VoiceCard({ s, set }: CardProps) {
@@ -366,7 +371,20 @@ function VoiceCard({ s, set }: CardProps) {
           </Field>
           <Field>
             <FieldLabel htmlFor="lang">Language</FieldLabel>
-            <Input id="lang" placeholder="Auto-detect (or es, en…)" defaultValue={s.transcriptionLanguage} onBlur={(e) => e.target.value !== s.transcriptionLanguage && set({ transcriptionLanguage: e.target.value })} />
+            <Select items={languageItems} value={s.transcriptionLanguage || "auto"} onValueChange={(v) => v && set({ transcriptionLanguage: v === "auto" ? "" : v })}>
+              <SelectTrigger id="lang" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  {languageItems.map((l) => (
+                    <SelectItem key={l.value} value={l.value}>
+                      {l.label}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </SelectContent>
+            </Select>
           </Field>
         </FieldGroup>
       </CardContent>
