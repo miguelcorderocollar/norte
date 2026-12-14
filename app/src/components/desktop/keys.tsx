@@ -162,7 +162,7 @@ const GROUPS: { title: string; keys: [string[], string][] }[] = [
     keys: [
       [["U"], "Unblock"],
       [["Q"], "Something quick"],
-      [["R"], "Surprise me"],
+      [["T"], "Talk it through (a call)"],
     ],
   },
   {

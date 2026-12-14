@@ -2,9 +2,9 @@ import { Link, useNavigate, useParams } from "react-router"
 import type { Project } from "@shared/model"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useAllProjects } from "@/lib/api"
-import { ago } from "@/lib/time"
+import { agoShort } from "@/lib/time"
 import { cn } from "@/lib/utils"
-import { ProjectPage } from "@/pages/projects"
+import { ProjectPage, ProjectStats } from "@/pages/projects"
 import { ProjectMark } from "../project-icon"
 import { useKeys } from "./keys"
 import { EmptyDetail, GroupLabel, ListPane, PaneTitle, rowClass, TwoPane, useRowInView } from "./panes"
@@ -32,12 +32,14 @@ export function DesktopProjects() {
     const selected = p.id === selectedId
     return (
       <Link key={p.id} to={`/projects/${p.id}`} replace aria-current={selected ? "true" : undefined} className={cn(rowClass(selected), p.archivedAt && "opacity-70")}>
-        <ProjectMark name={p.name} icon={p.icon} accent={p.accent} />
+        <ProjectMark name={p.name} icon={p.icon} accent={p.accent} imageUrl={p.iconUrl} />
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="truncate text-sm font-medium">{p.name}</span>
-          <span className={cn("truncate text-xs", selected ? "text-accent-foreground/80" : "text-muted-foreground")}>{[p.stage === "live" ? "Live" : "Building", p.muted && "Muted", ago(p.lastActivityAt)].filter(Boolean).join(" · ")}</span>
+          <span className="flex items-baseline gap-2">
+            <span className="min-w-0 flex-1 truncate text-sm font-medium">{p.name}</span>
+            <span className={cn("text-xs tabular-nums", selected ? "text-accent-foreground/80" : "text-muted-foreground")}>{agoShort(p.lastActivityAt)}</span>
+          </span>
+          <ProjectStats p={p} className={cn("text-xs", selected && "text-accent-foreground/80")} />
         </span>
-        {p.waiting > 0 && !p.archivedAt && <span aria-label="Cards waiting" className="size-1.5 shrink-0 rounded-full bg-muted-foreground/60" />}
       </Link>
     )
   }

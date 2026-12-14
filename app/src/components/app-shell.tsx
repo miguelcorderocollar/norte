@@ -3,7 +3,9 @@ import { ArrowLeft01Icon, Home01Icon, InboxIcon, BubbleChatIcon, Settings01Icon,
 import { cn } from "@/lib/utils"
 import { useHome } from "@/lib/api"
 import { Icon } from "./icons"
-import { Logo } from "./logo"
+import { createPortal } from "react-dom"
+import { Logo, Mark } from "./logo"
+import { BarSlot, useBarSlot } from "./bar-title"
 import { Button } from "./ui/button"
 import { Kbd } from "./ui/kbd"
 import { useSearchDialog } from "./search"
@@ -13,7 +15,7 @@ import { QuickFeedback } from "./quick-feedback"
 import { MoveFeedback } from "./move-feedback"
 import { OfflineChip } from "./offline-chip"
 import { DesktopShell } from "./desktop/shell"
-import { useIsDesktop } from "@/lib/use-desktop"
+import { useIsDesktop, useIsPhone } from "@/lib/use-desktop"
 import { ScrollMemory } from "@/lib/scroll"
 import { RouteBoundary } from "./route-boundary"
 import { prefetchRoutes } from "@/lib/lazy-routes"
@@ -73,12 +75,15 @@ export function AppShell() {
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        {/* Phone top bar: search is one tap away on every screen. */}
-        <div data-app-bar className="sticky top-0 z-30 flex h-13 items-center justify-between bg-background px-5 md:hidden">
-          <NavLink to="/" className="flex items-center gap-2" aria-label="Norte home">
-            <Logo className="h-[26px] text-foreground" />
+        {/* Phone top bar: the logo, the page's heading (PageHeader puts it here) and search, one tap away on every screen. */}
+        <div data-app-bar className="group/bar sticky top-0 z-30 flex h-13 items-center gap-2.5 bg-background px-5 md:hidden">
+          <NavLink to="/" className="flex shrink-0 items-center" aria-label="Norte home">
+            {/* With a heading beside it the mark alone is enough; Home, which has none, keeps the wordmark. */}
+            <Logo className="h-[26px] text-foreground group-has-[[data-bar-title]]/bar:hidden" />
+            <Mark className="hidden size-[26px] group-has-[[data-bar-title]]/bar:block" />
           </NavLink>
-          <button type="button" onClick={search.open} aria-label="Search" className="-mr-2 flex size-10 items-center justify-center rounded-lg text-foreground active:bg-muted">
+          <BarSlot />
+          <button type="button" onClick={search.open} aria-label="Search" className="-mr-2 flex size-10 shrink-0 items-center justify-center rounded-lg text-foreground active:bg-muted">
             <Icon icon={Search01Icon} size={22} />
           </button>
         </div>
@@ -131,6 +136,9 @@ export function AppShell() {
  * A page's top: the way back (if any) sitting right on the title, one quiet line, and one action.
  * It adds no space under itself: the page's own gap is the only space between the title and the content.
  * `children`: small facts that belong to the title (counts, a link), kept tight under it.
+ *
+ * On a phone the title, the way back and the action go into the top bar, next to the logo, and the page
+ * keeps only the quiet line and the small facts. A page with neither starts straight at its content.
  */
 export function PageHeader({
   title,
@@ -148,6 +156,37 @@ export function PageHeader({
   children?: React.ReactNode
   className?: string
 }) {
+  const phone = useIsPhone()
+  const slot = useBarSlot()
+
+  if (phone) {
+    return (
+      <>
+        {slot &&
+          createPortal(
+            <>
+              {back && (
+                <Button variant="ghost" size="icon" className="-mx-1.5 shrink-0" nativeButton={false} aria-label={`Back to ${back.label}`} render={<Link to={back.to} />}>
+                  <Icon icon={ArrowLeft01Icon} size={22} />
+                </Button>
+              )}
+              <h1 data-bar-title className="min-w-0 flex-1 truncate text-xl leading-none font-extrabold tracking-tight">
+                {title}
+              </h1>
+              {action && <div className="flex shrink-0 items-center">{action}</div>}
+            </>,
+            slot,
+          )}
+        {(description || children) && (
+          <header className={cn("flex flex-col gap-1", className)}>
+            {description && <p className="text-sm text-muted-foreground">{description}</p>}
+            {children}
+          </header>
+        )}
+      </>
+    )
+  }
+
   return (
     <header className={cn("flex flex-col", className)}>
       {back && (

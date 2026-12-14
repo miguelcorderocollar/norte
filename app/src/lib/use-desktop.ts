@@ -17,3 +17,20 @@ export function useIsDesktop() {
     () => false,
   )
 }
+
+/** Below this width the phone layout shows: the top bar with the page heading in it, and the tab bar. */
+export const PHONE_QUERY = "(max-width: 767px)"
+
+const subscribePhone = (cb: () => void) => {
+  const mq = window.matchMedia(PHONE_QUERY)
+  mq.addEventListener("change", cb)
+  return () => mq.removeEventListener("change", cb)
+}
+
+export function useIsPhone() {
+  return useSyncExternalStore(
+    subscribePhone,
+    () => window.matchMedia(PHONE_QUERY).matches,
+    () => false,
+  )
+}

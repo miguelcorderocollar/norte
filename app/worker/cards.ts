@@ -155,6 +155,8 @@ function rowToProject(r: Row): Project {
     createdAt: r.created_at as number,
     lastActivityAt: r.last_activity_at as number,
     waiting: (r.waiting as number) ?? 0,
+    tasks: (r.tasks as number) ?? 0,
+    openNotes: (r.open_notes as number) ?? 0,
     answered: (r.answered as number) ?? 0,
     total: (r.total as number) ?? 0,
   }
@@ -162,6 +164,9 @@ function rowToProject(r: Row): Project {
 
 const PROJECT_SELECT = `SELECT p.*,
   (SELECT COUNT(*) FROM cards c WHERE c.project_id = p.id AND c.status = 'waiting') AS waiting,
+  (SELECT COUNT(*) FROM cards c WHERE c.project_id = p.id AND c.status = 'waiting' AND c.type = 'task') AS tasks,
+  (SELECT COUNT(*) FROM feedback_items i JOIN feedback_threads t ON t.id = i.thread_id
+    WHERE t.project_id = p.id AND i.deleted_at IS NULL AND i.status IN ('new', 'seen', 'in_progress')) AS open_notes,
   (SELECT COUNT(*) FROM cards c WHERE c.project_id = p.id AND c.status = 'answered') AS answered,
   (SELECT COUNT(*) FROM cards c WHERE c.project_id = p.id) AS total
   FROM projects p`
@@ -944,7 +949,7 @@ export async function listCards(env: Env, f: CardFilter) {
 
 export async function homeSummary(env: Env): Promise<HomeSummary> {
   const t = now()
-  // Independent reads in one batch: one round trip, and one D1 call's worth of CPU instead of seven (#83).
+  // Independent reads in one batch: one round trip, and one D1 call's worth of CPU instead of six (#83).
   const res = await env.DB.batch([
     // Counts only: no need to load and map up to 500 whole cards.
     env.DB.prepare(
@@ -961,8 +966,6 @@ export async function homeSummary(env: Env): Promise<HomeSummary> {
       (SELECT COUNT(*) FROM feedback_comments m JOIN feedback_items i ON i.id = m.item_id JOIN feedback_threads t ON t.id = i.thread_id WHERE t.person = ? AND i.deleted_at IS NULL AND m.author = 'agent' AND m.seen_by_me_at IS NULL) AS n`,
     )
       .bind(PERSON, PERSON),
-    env.DB.prepare(`${CARD_SELECT} WHERE c.person = ? AND c.status = 'picked_up' AND c.picked_up_at > ? ORDER BY c.picked_up_at DESC LIMIT 5`)
-      .bind(PERSON, t - 3 * DAY),
     // Tasks wait on their own list, so the project doors count decisions only.
     env.DB.prepare(`SELECT c.project_id AS id, COUNT(*) AS n FROM cards c WHERE c.person = ? AND c.status = 'waiting' AND c.type != 'task' GROUP BY c.project_id`)
       .bind(PERSON),
@@ -977,9 +980,8 @@ export async function homeSummary(env: Env): Promise<HomeSummary> {
   const answeredRow = rows<{ n: number }>(1)[0]
   const projects = rows<Record<string, unknown>>(2).map(rowToProject)
   const fb = rows<{ n: number }>(3)[0]
-  const recent = { results: rows<Record<string, unknown>>(4) }
-  const projectRows = { results: rows<{ id: string; n: number }>(5) }
-  const taskRow = rows<{ n: number; blocking: number }>(6)[0]
+  const projectRows = { results: rows<{ id: string; n: number }>(4) }
+  const taskRow = rows<{ n: number; blocking: number }>(5)[0]
   const decisionsByProject = new Map(projectRows.results.map((r) => [r.id, r.n]))
   const kinds = new Map<Kind, number>()
   let waiting = 0
@@ -1004,13 +1006,6 @@ export async function homeSummary(env: Env): Promise<HomeSummary> {
       .map(({ muted: _muted, ...p }) => p),
     kinds: [...kinds.entries()].map(([kind, n]) => ({ kind, waiting: n })).sort((a, b) => b.waiting - a.waiting),
     feedbackUnseenByMe: fb?.n ?? 0,
-    recentlyPickedUp: recent.results.map((r) => ({
-      id: r.id as number,
-      ask: r.ask as string,
-      projectName: r.project_name as string,
-      pickupNote: (r.pickup_note as string) ?? null,
-      at: r.picked_up_at as number,
-    })),
   }
 }
 
