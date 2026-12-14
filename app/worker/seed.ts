@@ -4,6 +4,7 @@ import { me, type Env } from "./env"
 import { addComment, addItem, addItemLink, createThread, markSeenByAgent, setItemStatus, setItemTag, updateThread } from "./feedback"
 import { setIconFromApp } from "./project-icon"
 import { inboxThreadId } from "./routing"
+import { saveSettings } from "./settings"
 
 const NORTE_BASE = {
   project: "norte",
@@ -30,6 +31,9 @@ export async function seed(env: Env, reset = false) {
   }
   const existing = await env.DB.prepare(`SELECT COUNT(*) AS n FROM cards`).first<{ n: number }>()
   if ((existing?.n ?? 0) > 0) return { skipped: true, reason: "Database already has cards." }
+
+  // Demo data is for screenshots and trying things out: the welcome tour would sit on top of every screen.
+  await saveSettings(env, { welcomeSeen: true })
 
   await upsertProject(env, {
     project: "norte",

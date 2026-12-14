@@ -8,9 +8,9 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { useFeedbackActions, useThread, useThreads } from "@/lib/api"
 import { dock } from "@/lib/dock"
 import { sent } from "@/lib/sounds"
-import { ago } from "@/lib/time"
 import { cn } from "@/lib/utils"
 import { groupThreads, itemCounts, NewThread, NoteStats, threadCounts, StatusFilter, useThreadVisit, type Filter } from "@/pages/feedback"
+import { ThreadChips, Updated } from "../count-chip"
 import { Icon } from "../icons"
 import { TagFilter, type TagFilterValue } from "../note-tag"
 import { NoteBack, NoteComment, NoteDetail, NoteRow, useCloseNote, useOpenNote } from "../note-view"
@@ -98,19 +98,16 @@ export function DesktopNotes() {
 }
 
 function ThreadRow({ thread: t, selected }: { thread: FeedbackThread; selected: boolean }) {
-  const open = t.itemCount - t.doneCount - t.inProgressCount
-  const bits = [t.itemCount === 0 ? "Empty" : open > 0 ? `${open} open` : t.inProgressCount === 0 && "All done", t.inProgressCount > 0 && `${t.inProgressCount} in progress`, t.isInbox && t.itemCount > 0 && "Needs a home"].filter(Boolean)
   return (
     <Link to={`/notes/${t.id}`} replace aria-current={selected ? "true" : undefined} className={rowClass(selected)}>
       <Icon icon={t.isInbox ? InboxIcon : t.isGeneral ? Note01Icon : BubbleChatIcon} size={18} className={cn("shrink-0", selected ? "text-accent-foreground" : "text-muted-foreground")} />
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="flex items-baseline justify-between gap-3">
+        <span className="flex items-center justify-between gap-3">
           <span className={cn("truncate text-sm", t.unseenByMe > 0 ? "font-bold" : "font-medium")}>{t.title}</span>
-          <span className={cn("shrink-0 text-xs tabular-nums", selected ? "text-accent-foreground/80" : "text-muted-foreground")}>{ago(t.updatedAt)}</span>
+          <Updated at={t.updatedAt} className={cn(selected && "text-accent-foreground/80")} />
         </span>
-        <span className={cn("truncate text-xs", selected ? "text-accent-foreground/80" : "text-muted-foreground")}>{bits.join(" · ")}</span>
+        <ThreadChips thread={t} className={cn(selected && "[&>.bg-accent]:bg-card/70 [&>.bg-secondary]:bg-card/70 [&>.text-muted-foreground]:text-accent-foreground/80")} />
       </span>
-      {t.unseenByMe > 0 && <span aria-label="New replies" className="size-2 shrink-0 rounded-full bg-brand" />}
     </Link>
   )
 }

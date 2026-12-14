@@ -235,7 +235,8 @@ How the app should feel. The layout rules above are the specifics; these are the
 - **Subtle animation.** Motion confirms a touch (a card leaving, a count settling) and is gone in a quarter of a second. Never decoration.
 - **Jump to the next thing.** After an answer, show the next card, not a list to pick from. After the last one, rest.
 - **Show, don't explain.** If the screen can show it, don't write it. A line of text must change what Miguel does next.
-- **Numbers and progress over sentences.** Small quiet counts (`3 open · 1 in progress`) and bars beat paragraphs. They only describe: no streaks, no targets, no count that rewards going up.
+- **Numbers and progress over sentences.** A count or a state is an icon chip (an icon and a number), never words in a sentence (Miguel's note 86, #204). Bars beat paragraphs. They only describe: no streaks, no targets, no count that rewards going up.
+- **Only what Miguel acts on.** Don't show agent-side state he can't do anything about (whether agents have read his latest, sync or queue state). New replies for him show; what agents have seen doesn't.
 
 ## Do / Don't
 
@@ -246,8 +247,8 @@ How the app should feel. The layout rules above are the specifics; these are the
 - Put extra detail and rare actions one tap away.
 - Use blue for the mark, the main button and where you are.
 - Use red only for what is holding work up, and for errors.
-- Show amounts as small quiet numbers (`3 cards · 1 task`), left out when zero. Words like "a few waiting" are gone from lists and tiles (Miguel's notes 58 and 70, #165); only the call screen's spoken-style line still uses them.
-- Show the latest update in lists as a compact figure: `now`, `12m`, `2h`, `1d`, `3w` (`agoShort`).
+- Show counts and states as icon chips: an icon and a number, no words, left out when zero (`CountChip`, `app/src/components/count-chip.tsx`). Open is an empty circle on `secondary`, in progress a half circle on `accent`, done a check with no fill, new replies a bubble on `brand`. The words go in the chip's label, for screen readers and hover. Where there is no chip yet, small quiet numbers (`3 cards · 1 task`). Words like "a few waiting" are gone from lists and tiles (Miguel's notes 58 and 70, #165); only the call screen's spoken-style line still uses them.
+- Show the latest update in lists as a compact figure: `now`, `12m`, `2h`, `1d`, `3w` (`agoShort`). In note thread rows it sits after a history clock (`Updated`).
 - Write in plain, short sentences.
 
 **Don't**
@@ -257,6 +258,7 @@ How the app should feel. The layout rules above are the specifics; these are the
 - No green, yellow, orange, pink or purple.
 - No fully rounded buttons or cards.
 - No labels under the bottom bar icons.
+- No sentences of counts (`26 items · 22 done · 1 in progress`) and no lines about what agents have or haven't read.
 - Don't redraw, stretch, recolour or outline the mark, and don't fill its cut.
 - Don't add a second accent colour.
 
@@ -279,4 +281,5 @@ How the app should feel. The layout rules above are the specifics; these are the
 - **A selected chip is filled** (#186, note 74). A pressed `Toggle` takes the `primary` fill everywhere (filters, Settings, priority). The Filters button shows its count in a `primary` badge while filters are on.
 - **Haptics** (#186, note 75). `haptic(kind)` in `app/src/lib/haptics.ts`: one pulse of 10 to 18 ms when a swipe crosses a threshold, on an answer, a snooze and a task done. Android only (`navigator.vibrate`); it does nothing on iOS. Settings → Haptics turns it off, and the switch shows only where the phone can vibrate.
 - **Settings** starts with your profile row (picture, name, email, role), then a short list of sections in groups; the admin's sections sit last under a quiet "Admin" heading (#192). Each opens `/settings/<section>` with a back button; desktop lists the same sections on the left, Profile first.
+- **Welcome tour** (#200, Miguel's note 83). Five steps: Norte, cards, notes, projects, connecting an agent. A bottom sheet on a phone, a centred dialog from 768px, both 576px tall on every step: the steps sit side by side in a strip that scrolls sideways, so a step can't change the height. Swipe, the dots, Back and Next, or the arrow keys. It opens once per person (`welcomeSeen` in their settings, on the server) and again from Settings → Welcome tour (`app/src/components/welcome.tsx`).
 - **Sheets with a text box sit above the keyboard.** On iOS Safari and Android Chrome (108+) the keyboard shrinks only the *visual* viewport, so `fixed; bottom: 0` ends up behind it. `useKeyboardInset` (`app/src/lib/use-keyboard-inset.ts`) reads `visualViewport` and the typed note (`TypedNoteDialog`) anchors to its bottom edge below 1024px. We don't use `interactive-widget=resizes-content`: iOS ignores it and on Android it would resize the whole layout and lift the tab bar. Checked by faking a 330px keyboard in a desktop browser (sheet bottom landed on the visual viewport's bottom); not yet on a real phone.

@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate, useParams } from "react-router"
 import { Add01Icon, ArrowRight01Icon, BubbleChatIcon, InboxIcon, Note01Icon as NoteIcon, Search01Icon } from "@hugeicons/core-free-icons"
 import { FEEDBACK_STATUSES, FEEDBACK_STATUS_LABEL, type FeedbackItem, type FeedbackStatus, type FeedbackThread, type SearchHit } from "@shared/model"
 import { PageHeader } from "@/components/app-shell"
+import { COUNT_ICON, CountChip, ThreadChips, Updated } from "@/components/count-chip"
 import { Icon } from "@/components/icons"
 import { Marked } from "@/components/search"
 import { VoiceInput } from "@/components/voice-input"
@@ -26,7 +27,6 @@ import { Textarea } from "@/components/ui/textarea"
 import { Kbd } from "@/components/ui/kbd"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { useFeedbackActions, useProjects, useSearch, useThread, useThreads } from "@/lib/api"
-import { ago } from "@/lib/time"
 import { sent } from "@/lib/sounds"
 import { FlipList } from "@/components/flip-list"
 import { useDebounced } from "@/lib/use-debounced"
@@ -74,21 +74,14 @@ export function itemCounts(items: FeedbackItem[]): NoteCounts {
   }
 }
 
-/** Small counts instead of a sentence. Zeros are left out, and nothing shows when all are zero. */
+/** Counts as icon chips, no words. Zeros are left out, and nothing shows when all are zero. */
 export function NoteStats({ counts, className }: { counts: NoteCounts; className?: string }) {
-  const bits = [
-    { n: counts.open, label: "open" },
-    { n: counts.inProgress, label: "in progress" },
-    { n: counts.addressedWeek, label: "addressed this week" },
-  ].filter((b) => b.n > 0)
-  if (!bits.length) return null
+  if (!counts.open && !counts.inProgress && !counts.addressedWeek) return null
   return (
-    <p aria-label="Note counts" className={cn("flex flex-wrap gap-x-3 gap-y-0.5 text-sm text-muted-foreground", className)}>
-      {bits.map((b) => (
-        <span key={b.label}>
-          <span className="font-semibold text-foreground tabular-nums">{b.n}</span> {b.label}
-        </span>
-      ))}
+    <p aria-label="Note counts" className={cn("flex flex-wrap items-center gap-1.5", className)}>
+      {counts.open > 0 && <CountChip icon={COUNT_ICON.open} n={counts.open} label="open" />}
+      {counts.inProgress > 0 && <CountChip icon={COUNT_ICON.inProgress} n={counts.inProgress} label="in progress" tone="soft" />}
+      {counts.addressedWeek > 0 && <CountChip icon={COUNT_ICON.done} n={counts.addressedWeek} label="addressed this week" tone="quiet" />}
     </p>
   )
 }
@@ -146,19 +139,11 @@ export function NotesPage() {
                     <ItemTitle>
                       {t.title}
                       {t.isInbox && t.itemCount > 0 && <Badge variant="outline">Needs a home</Badge>}
-                      {t.unseenByMe > 0 && <Badge>New replies</Badge>}
                     </ItemTitle>
-                    <ItemDescription>
-                      {[
-                        `${t.itemCount} ${t.itemCount === 1 ? "item" : "items"}`,
-                        t.itemCount > 0 ? `${t.doneCount} done` : "",
-                        t.inProgressCount > 0 ? `${t.inProgressCount} in progress` : "",
-                        t.unseenByAgent > 0 ? "agents haven't read your latest" : "agents are up to date",
-                        ago(t.updatedAt),
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </ItemDescription>
+                    <span className="flex items-center justify-between gap-2">
+                      <ThreadChips thread={t} />
+                      <Updated at={t.updatedAt} />
+                    </span>
                     {inside.get(t.id) && (
                       <ItemDescription className="line-clamp-2">
                         <Marked text={inside.get(t.id)!.snippet} />

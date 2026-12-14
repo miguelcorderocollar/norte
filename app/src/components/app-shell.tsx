@@ -13,6 +13,7 @@ import { useSearchDialog } from "./search"
 import { usePageViews } from "@/lib/use-page-views"
 import { Feel } from "./feel"
 import { QuickFeedback } from "./quick-feedback"
+import { Welcome } from "./welcome"
 import { MoveFeedback } from "./move-feedback"
 import { OfflineChip } from "./offline-chip"
 import { DesktopShell } from "./desktop/shell"
@@ -43,6 +44,7 @@ export function AppShell() {
   return (
     <>
       <QuickFeedback aboveTabBar={!focus} desktop={desktop} />
+      <Welcome />
       {desktop ? <DesktopShell /> : <PhoneShell focus={focus} />}
     </>
   )
