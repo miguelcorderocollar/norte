@@ -933,7 +933,7 @@ export async function homeSummary(env: Env): Promise<HomeSummary> {
     answeredNotPickedUp: answeredRow?.n ?? 0,
     tasks: taskRow?.n ?? 0,
     projects: projects
-      .map((p) => ({ id: p.id, name: p.name, waiting: decisionsByProject.get(p.id) ?? 0, lastActivityAt: p.lastActivityAt, muted: p.muted }))
+      .map((p) => ({ id: p.id, name: p.name, waiting: decisionsByProject.get(p.id) ?? 0, lastActivityAt: p.lastActivityAt, icon: p.icon, accent: p.accent, iconUrl: p.iconUrl, muted: p.muted }))
       .filter((p) => p.waiting > 0 && !p.muted)
       .map(({ muted: _muted, ...p }) => p),
     kinds: [...kinds.entries()].map(([kind, n]) => ({ kind, waiting: n })).sort((a, b) => b.waiting - a.waiting),

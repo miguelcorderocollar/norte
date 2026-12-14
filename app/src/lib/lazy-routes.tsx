@@ -9,7 +9,6 @@ const loaders = {
   projects: () => import("@/pages/projects"),
   notes: () => import("@/pages/feedback"),
   settings: () => import("@/pages/settings"),
-  stats: () => import("@/pages/stats"),
 }
 
 function route<T extends Record<string, unknown>>(
@@ -35,8 +34,7 @@ export const ProjectsRoute = () => route(loaders.projects, "ProjectsPage")
 export const ProjectRoute = () => route(loaders.projects, "ProjectPage")
 export const NotesRoute = () => route(loaders.notes, "NotesPage")
 export const ThreadRoute = () => route(loaders.notes, "ThreadPage")
-export const SettingsRoute = () => route(loaders.settings, "SettingsPage")
-export const StatsRoute = () => route(loaders.stats, "StatsPage")
+export const SettingsRoute = () => route(loaders.settings, "PhoneSettings")
 
 /** Warm the other routes once the first screen is idle, so taps feel instant. */
 export function prefetchRoutes() {

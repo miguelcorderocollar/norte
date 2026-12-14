@@ -1,6 +1,6 @@
 import { lazy, Suspense } from "react"
 import { useParams } from "react-router"
-import { CardsRoute, NotesRoute, ProjectRoute, ProjectsRoute, SettingsRoute, StatsRoute, ThreadRoute } from "@/lib/lazy-routes"
+import { CardsRoute, NotesRoute, ProjectRoute, ProjectsRoute, SettingsRoute, ThreadRoute } from "@/lib/lazy-routes"
 import { useIsDesktop } from "@/lib/use-desktop"
 import { CardPage } from "@/pages/card"
 
@@ -59,10 +59,10 @@ export function ProjectsScreen() {
   )
 }
 
-/** `/settings` and `/settings/stats`. Phone: one long page, and Stats on its own. Desktop: groups on the left, one on the right. */
-export function SettingsScreen({ stats }: { stats?: boolean }) {
+/** `/settings` and `/settings/:section`. Phone: the list, or one section. Desktop: the sections on the left, one on the right. */
+export function SettingsScreen() {
   const desktop = useIsDesktop()
-  if (!desktop) return stats ? <StatsRoute /> : <SettingsRoute />
+  if (!desktop) return <SettingsRoute />
   return (
     <Suspense fallback={null}>
       <DesktopSettings />

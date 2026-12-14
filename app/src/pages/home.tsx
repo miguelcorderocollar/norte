@@ -1,12 +1,13 @@
 import { Link } from "react-router"
 import { useState } from "react"
 import { ArrowDown01Icon, ArrowRight01Icon } from "@hugeicons/core-free-icons"
-import { kindLabel, KINDS, softCount } from "@shared/model"
+import { kindLabel, KINDS, softCount, type HomeSummary } from "@shared/model"
 import { Compass, Icon } from "@/components/icons"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
 import { CardRow } from "@/components/card-row"
+import { ProjectMark } from "@/components/project-icon"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { useCards, useHome, useMe } from "@/lib/api"
 import { ago } from "@/lib/time"
@@ -27,6 +28,22 @@ function Door({ to, title, hint }: { to: string; title: string; hint?: string })
 
 function Doors({ children }: { children: React.ReactNode }) {
   return <div className="flex flex-col divide-y overflow-hidden rounded-xl border bg-card">{children}</div>
+}
+
+/** A project as a tile: its icon, its name, and how much waits in words. Two to a row on a phone. */
+function ProjectTile({ p }: { p: HomeSummary["projects"][number] }) {
+  return (
+    <Link
+      to={`/focus?project=${p.id}`}
+      className="flex min-h-[5.5rem] min-w-0 flex-col justify-between gap-3 rounded-xl border bg-card p-3 transition-colors outline-none hover:bg-muted/60 focus-visible:ring-[3px] focus-visible:ring-ring/50 active:bg-muted"
+    >
+      <ProjectMark name={p.name} icon={p.icon} accent={p.accent} imageUrl={p.iconUrl} size="md" className="rounded-xl" />
+      <span className="flex min-w-0 flex-col">
+        <span className="truncate leading-tight font-bold">{p.name}</span>
+        <span className="truncate text-xs text-muted-foreground">{softCount(p.waiting)}</span>
+      </span>
+    </Link>
+  )
 }
 
 /** The newest waiting cards, with a few quick filters. One cached request feeds every filter. */
@@ -118,12 +135,19 @@ export function HomePage() {
       ) : (
         <>
 
+          {data.projects.length > 0 && (
+            <section className="@container">
+              <div className="grid grid-cols-2 gap-2.5 @md:grid-cols-3">
+                {data.projects.slice(0, 6).map((p) => (
+                  <ProjectTile key={p.id} p={p} />
+                ))}
+              </div>
+            </section>
+          )}
+
           <section>
             <Doors>
               {data.quick > 0 && <Door to="/focus?effort=tap" title="Something quick" hint={softCount(data.quick)} />}
-              {data.projects.slice(0, 3).map((p) => (
-                <Door key={p.id} to={`/focus?project=${p.id}`} title={p.name} hint={softCount(p.waiting)} />
-              ))}
               <Door to="/focus?order=random" title="Surprise me" />
               {me.data?.voiceCalls && <Door to="/call" title="Talk it through" hint="A hands-free call" />}
             </Doors>

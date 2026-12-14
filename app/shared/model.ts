@@ -347,7 +347,7 @@ export type HomeSummary = {
   quick: number
   blocking: number
   answeredNotPickedUp: number
-  projects: { id: string; name: string; waiting: number; lastActivityAt: number }[]
+  projects: { id: string; name: string; waiting: number; lastActivityAt: number; icon: ProjectIcon | null; accent: ProjectAccent | null; iconUrl: string | null }[]
   kinds: { kind: Kind; waiting: number }[]
   feedbackUnseenByMe: number
   recentlyPickedUp: { id: number; ask: string; projectName: string; pickupNote: string | null; at: number }[]
