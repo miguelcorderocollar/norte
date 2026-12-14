@@ -94,8 +94,8 @@ Bearer keys (Settings → Agents) still work for CLI agents. Web apps that can't
 | Scope | Tools |
 |---|---|
 | `read` | `check`, `get_card`, `list_cards`, `search`, `decisions`, `projects` |
-| `write` | `ask`, `ack`, `link`, `update_card`, `add_context`, `withdraw`, `set_project` |
-| `feedback` | `feedback_threads`, `feedback_read`, `feedback_reply`, `feedback_status` |
+| `write` | `ask`, `ack`, `link`, `update_card`, `add_context`, `withdraw`, `reopen`, `set_project` |
+| `feedback` | `feedback_threads`, `feedback_read`, `feedback_reply`, `feedback_status`, `feedback_update` |
 
 A tool without its scope answers with an error that names the scope. Feedback stays behind `feedback` everywhere: without it, `check`, the 📬 footer, `search` and a card's relations show none, and `link` and `ask` refuse feedback items. The map is `TOOL_SCOPE` in `app/shared/model.ts`; a new tool can't register without an entry.
 

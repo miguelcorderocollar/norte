@@ -401,10 +401,10 @@ async function setDeleted(env: Env, itemId: number, deleted: boolean) {
 }
 
 /** Miguel sets or clears a note's tag. Either way it is "manual": the model never overwrites it (a clear stays cleared). */
-export async function setItemTag(env: Env, itemId: number, tag: NoteTag | null) {
+export async function setItemTag(env: Env, itemId: number, tag: NoteTag | null, actor: "me" | "agent" = "me") {
   const [res] = await env.DB.batch([
-    env.DB.prepare(`UPDATE feedback_items SET tag = ?, tag_source = 'manual' WHERE id = ?`).bind(tag, itemId),
-    eventStmt(env, "note.tagged", itemId, { actor: "me", ifChanged: true }),
+    env.DB.prepare(`UPDATE feedback_items SET tag = ?, tag_source = 'manual' WHERE id = ? AND deleted_at IS NULL`).bind(tag, itemId),
+    eventStmt(env, "note.tagged", itemId, { actor, ifChanged: true }),
   ])
   return res.meta.changes > 0
 }
