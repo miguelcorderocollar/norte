@@ -1,6 +1,8 @@
 import { Fragment } from "react"
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router"
+import { CompassIcon } from "@hugeicons/core-free-icons"
 import { cn } from "@/lib/utils"
+import { openWelcome } from "@/lib/welcome"
 import { ADMIN_SECTIONS, SettingsPage, settingsSection, useSettingsSections } from "@/pages/settings"
 import { Icon } from "../icons"
 import { useKeys } from "./keys"
@@ -31,6 +33,14 @@ export function DesktopSettings() {
   if (id && found && found.id !== id) return <Navigate to={`/settings/${found.id}`} replace />
   if (!id && legacy) return <Navigate to={`/settings/${legacy.id}`} replace />
 
+  // Opens the welcome tour again (#200). It sits with the person's own settings, above the admin's.
+  const tour = (
+    <button type="button" onClick={openWelcome} className={cn(rowClass(false), "min-h-12")}>
+      <Icon icon={CompassIcon} size={18} className="shrink-0 text-muted-foreground" />
+      <span className="truncate text-sm font-medium">Welcome tour</span>
+    </button>
+  )
+
   return (
     <TwoPane
       list={
@@ -39,6 +49,7 @@ export function DesktopSettings() {
             const selected = r.id === current
             return (
               <Fragment key={r.id}>
+                {r.id === firstAdmin && tour}
                 {r.id === firstAdmin && <h3 className="mt-3 px-3 pb-1 text-xs font-semibold text-muted-foreground">Admin</h3>}
                 <Link to={`/settings/${r.id}`} replace aria-current={selected ? "true" : undefined} className={cn(rowClass(selected), "min-h-12")}>
                   <Icon icon={r.icon} size={18} className={cn("shrink-0", selected ? "text-accent-foreground" : "text-muted-foreground")} />
@@ -47,6 +58,7 @@ export function DesktopSettings() {
               </Fragment>
             )
           })}
+          {!firstAdmin && tour}
         </ListPane>
       }
       detail={

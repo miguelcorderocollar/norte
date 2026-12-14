@@ -376,6 +376,8 @@ export type Settings = {
   haptics: boolean
   /** Slide the cards, or cross-fade only. "system" follows the phone. */
   motion: "system" | "reduced" | "full"
+  /** The welcome tour has been shown once (#200). Settings → Welcome tour opens it again. */
+  welcomeSeen: boolean
 }
 
 /**
@@ -414,6 +416,7 @@ export const DEFAULT_SETTINGS: Settings = {
   sounds: true,
   haptics: true,
   motion: "system",
+  welcomeSeen: false,
 }
 
 export type HomeSummary = {

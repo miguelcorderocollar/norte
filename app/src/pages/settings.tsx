@@ -2,12 +2,14 @@ import { useState } from "react"
 import type { HugeiconsIconProps } from "@hugeicons/react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link, Navigate, useParams, useSearchParams } from "react-router"
-import { Add01Icon, Analytics01Icon, ArrowRight01Icon, ChartHistogramIcon, DashboardSpeed02Icon, Copy01Icon, Delete02Icon, InboxIcon, Key01Icon, Mic01Icon, Notification03Icon, PaintBrush01Icon, PlugSocketIcon, Robot01Icon, UserCircleIcon, UserMultiple02Icon } from "@hugeicons/core-free-icons"
+import { Add01Icon, Analytics01Icon, ArrowRight01Icon, ChartHistogramIcon, DashboardSpeed02Icon, Copy01Icon, Delete02Icon, InboxIcon, Key01Icon, Mic01Icon, Notification03Icon, PaintBrush01Icon, CompassIcon, PlugSocketIcon, Robot01Icon, UserCircleIcon, UserMultiple02Icon } from "@hugeicons/core-free-icons"
 import { DEFAULT_SETTINGS, formatPerHour, MCP_SCOPES, shortAppName, TRANSCRIPTION_MODELS, type Connection, type Settings, type TimeWindow } from "@shared/model"
 import { PageHeader } from "@/components/app-shell"
 import { PeopleCard, UsageCard as AdminUsageCard } from "@/components/people"
 import { ProfileCard, ProfileRow } from "@/components/profile"
 import { Icon } from "@/components/icons"
+import { McpAddress } from "@/components/mcp-address"
+import { openWelcome } from "@/lib/welcome"
 import { useTheme } from "@/components/theme-provider"
 import { VoicePicker } from "@/components/voice-picker"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
@@ -160,6 +162,15 @@ function SettingsList() {
               </Link>
             )
           })}
+          {ids.includes("appearance") && (
+            <button type="button" onClick={openWelcome} className="flex min-h-14 items-center gap-3 px-4 py-2.5 text-left transition-colors outline-none hover:bg-muted/60 focus-visible:bg-muted active:bg-muted">
+              <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-brand dark:bg-brand/20">
+                <Icon icon={CompassIcon} size={18} />
+              </span>
+              <span className="min-w-0 flex-1 truncate font-semibold">Welcome tour</span>
+              <Icon icon={ArrowRight01Icon} size={18} className="shrink-0 text-muted-foreground" />
+            </button>
+          )}
           </div>
         </section>
       ))}
@@ -682,7 +693,6 @@ function ConnectedAppsCard() {
     },
     onSettled: () => qc.invalidateQueries({ queryKey: key }),
   })
-  const url = `${typeof window !== "undefined" ? window.location.origin : ""}/mcp`
   const scopeLabel = (id: string) => MCP_SCOPES.find((s) => s.id === id)?.label
 
   return (
@@ -694,13 +704,7 @@ function ConnectedAppsCard() {
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
-        <div className="flex items-center gap-2 rounded-2xl border bg-muted/40 py-1.5 pr-1.5 pl-3">
-          <code className="min-w-0 flex-1 truncate text-sm">{url}</code>
-          <Button variant="ghost" size="sm" aria-label="Copy the address" onClick={() => navigator.clipboard.writeText(url).then(() => toast.add({ title: "Copied" }))}>
-            <Icon icon={Copy01Icon} data-icon="inline-start" />
-            Copy
-          </Button>
-        </div>
+        <McpAddress />
         {apps.data?.length === 0 && <p className="text-sm text-muted-foreground">No apps connected yet.</p>}
         <div className="flex flex-col gap-2">
           {apps.data?.map((c) => {

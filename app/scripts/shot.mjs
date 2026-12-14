@@ -18,6 +18,7 @@
 //   --net slow|3g|offline  throttle after the page loads (offline: the app's offline mode)
 //   --wait <ms|selector> extra wait after load      --timeout <s>  give up after this long (default 120)
 //   --step-timeout <s>   how long a step waits for its element (default 5)
+//   --welcome            let the first-visit welcome tour show (it is turned off for shots otherwise)
 //   --do <step>          repeatable, run in order after load:
 //       click:<sel>  fill:<sel>::<text>  type:<text>  press:<key>  focus:<sel>  hover:<sel>
 //       wait:<ms|sel>  goto:<path>  scroll:<px|sel>  resize:<width>  eval:<js>  shot:<name>
@@ -48,6 +49,7 @@ const { values: o, positionals } = parseArgs({
     seed: { type: "boolean" },
     reset: { type: "boolean" },
     keep: { type: "boolean" },
+    welcome: { type: "boolean" },
     keyboard: { type: "string" },
     mic: { type: "boolean" },
     "mic-file": { type: "string" },
@@ -231,6 +233,15 @@ async function run() {
         })
         if (o.keyboard)
           await ctx.addInitScript(fakeKeyboard, Number(o.keyboard))
+        // The first-visit welcome tour would cover every shot. --welcome lets it show.
+        if (!o.welcome)
+          await ctx.addInitScript(() => {
+            try {
+              localStorage.setItem("norte.welcome", "off")
+            } catch {
+              // No storage: the tour may show.
+            }
+          })
         const page = await ctx.newPage()
         page.setDefaultTimeout(Number(o["step-timeout"]) * 1000)
         page.setDefaultNavigationTimeout(30_000)
