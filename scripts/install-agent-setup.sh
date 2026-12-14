@@ -78,17 +78,34 @@ if [[ -n "$WITH_HOOK" ]]; then
       echo "+ install SessionStart hook ($HOOK, $SETTINGS)"
       mkdir -p ~/.claude/hooks
       cp "$SKILL/hooks/session-start.sh" "$HOOK" && chmod +x "$HOOK"
+      SETTINGS="$(readlink -f "$SETTINGS")" # write through a symlinked dotfile
       [[ -f "$SETTINGS" ]] || echo '{}' > "$SETTINGS"
-      cp "$SETTINGS" "$SETTINGS.norte-backup"
-      # Add our entry only if no SessionStart hook already runs this script; keep everything else.
+      [[ -s "$SETTINGS" ]] || echo '{}' > "$SETTINGS" # an empty file counts as {}
+      if ! jq -e 'type == "object"' "$SETTINGS" >/dev/null 2>&1; then
+        echo "Hook: $SETTINGS is not valid JSON (an object); left untouched. Fix it, then re-run."
+        exit 1
+      fi
       TMP="$(mktemp)"
+      trap 'rm -f "$TMP"' EXIT
+      # Add our entry only if no SessionStart hook already runs this script; keep everything else.
       jq --arg cmd "$HOOK" '
         .hooks //= {} | .hooks.SessionStart //= [] |
         if any(.hooks.SessionStart[]?.hooks[]?; .command == $cmd) then .
         else .hooks.SessionStart += [{matcher: "startup|resume", hooks: [{type: "command", command: $cmd, timeout: 5}]}] end
-      ' "$SETTINGS" > "$TMP" && mv "$TMP" "$SETTINGS"
+      ' "$SETTINGS" > "$TMP"
+      if [[ -s "$TMP" ]] && jq -e . "$TMP" >/dev/null 2>&1; then
+        BACKUP="$SETTINGS.norte-backup"
+        [[ -e "$BACKUP" ]] && BACKUP="$BACKUP-$(date +%Y%m%d-%H%M%S)"
+        cp "$SETTINGS" "$BACKUP"
+        cat "$TMP" > "$SETTINGS" # keeps the file's mode and any symlink
+        echo "  backup: $BACKUP"
+      else
+        echo "Hook: could not merge into $SETTINGS; left untouched."
+        exit 1
+      fi
+      rm -f "$TMP"
     else
-      echo "would run: install SessionStart hook: copy skills/norte/hooks/session-start.sh to ~/.claude/hooks/norte-session-start.sh and add a SessionStart entry to ~/.claude/settings.json (backup: settings.json.norte-backup)"
+      echo "would run: install SessionStart hook: copy skills/norte/hooks/session-start.sh to ~/.claude/hooks/norte-session-start.sh and add a SessionStart entry to ~/.claude/settings.json (a backup is kept next to it)"
     fi
   else
     echo "Hook: needs claude, jq and curl; skipping."
