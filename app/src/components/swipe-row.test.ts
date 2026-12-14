@@ -24,7 +24,8 @@ describe("swipeOutcome", () => {
   it("the pick: only a full swipe or a real flick answers", () => {
     expect(swipeOutcome(pick, 120, W)).toBe("none")
     expect(swipeOutcome(pick, fullAt(W), W)).toBe("full")
-    expect(swipeOutcome(pick, 100, W, 1)).toBe("full")
+    expect(swipeOutcome(pick, 120, W, 1)).toBe("full")
+    expect(swipeOutcome(pick, 100, W, 1)).toBe("none")
     expect(swipeOutcome(pick, 60, W, 1)).toBe("none")
   })
   it("no pick: past the short point opens the card, however far", () => {
