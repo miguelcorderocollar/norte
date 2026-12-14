@@ -22,7 +22,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { persister } from "@/lib/offline"
 import { clearNoteOutbox } from "@/lib/note-outbox"
 import { api, useMe, useSaveSettings, useSettings, useVoiceUsage } from "@/lib/api"
-import { VOICES } from "@shared/voice"
+import { DEFAULT_VOICE_MODEL, VOICE_MODELS, VOICES, voiceModelOf } from "@shared/voice"
 import { analyticsConfigured, analyticsOn, setAnalyticsOn } from "@/lib/analytics"
 import { authClient } from "@/lib/auth"
 import { currentSubscription, disablePush, enablePush, pushSupported } from "@/lib/push"
@@ -473,6 +473,8 @@ function CallsCard({ s, set }: CardProps) {
   const usage = useVoiceUsage()
   const voiceItems = VOICES.map((v) => ({ value: v, label: v[0].toUpperCase() + v.slice(1) }))
   const capItems = (CAPS.includes(s.voiceDailyMinutes) ? CAPS : [...CAPS, s.voiceDailyMinutes].sort((a, b) => a - b)).map((m) => ({ value: String(m), label: `${m} minutes` }))
+  const callModelItems = VOICE_MODELS.map((m) => ({ value: m.id, label: m.label }))
+  const model = voiceModelOf(s.voiceModel)
   const perMin = usage.data?.costPerMinute
   const used = usage.data ? Math.round(usage.data.usedSeconds / 60) : 0
   return (
@@ -508,6 +510,31 @@ function CallsCard({ s, set }: CardProps) {
               <SelectContent>
                 <SelectGroup>
                   {voiceItems.map((i) => (
+                    <SelectItem key={i.value} value={i.value}>
+                      {i.label}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+          </Field>
+          <Field orientation="horizontal">
+            <FieldContent>
+              <FieldLabel>Model</FieldLabel>
+              <FieldDescription>
+                {model.id === DEFAULT_VOICE_MODEL
+                  ? "Mini is the default. Try Full to compare by ear."
+                  : `Full follows rules more reliably and costs about ${Math.round(model.baselinePerMin / voiceModelOf(DEFAULT_VOICE_MODEL).baselinePerMin)}x more: about $${model.baselinePerMin.toFixed(2)} a minute, Mini about $${voiceModelOf(DEFAULT_VOICE_MODEL).baselinePerMin.toFixed(2)}.`}{" "}
+                Takes effect on the next call.
+              </FieldDescription>
+            </FieldContent>
+            <Select items={callModelItems} value={model.id} onValueChange={(v) => v && set({ voiceModel: v })}>
+              <SelectTrigger className="w-32">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  {callModelItems.map((i) => (
                     <SelectItem key={i.value} value={i.value}>
                       {i.label}
                     </SelectItem>

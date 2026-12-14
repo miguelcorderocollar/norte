@@ -1,6 +1,5 @@
 // Voice calls: shared by the Worker (mints the session) and the phone (runs the call and the tools).
 
-export const VOICE_MODEL = "gpt-realtime-2.1-mini"
 /** Cheap input transcription, so the call screen can show what you said. Billed per minute, separately. */
 export const VOICE_TRANSCRIBE_MODEL = "gpt-4o-mini-transcribe"
 export const VOICE_TRANSCRIBE_PER_MIN = 0.003
@@ -8,17 +7,33 @@ export const VOICE_TRANSCRIBE_PER_MIN = 0.003
 export const VOICES = ["marin", "cedar", "alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse"] as const
 export type VoiceName = (typeof VOICES)[number]
 
-/** OpenAI prices for gpt-realtime-2.1-mini, USD per 1M tokens (developers.openai.com/api/docs/pricing, 2026-12). */
-export const PRICE = {
-  audioIn: 10,
-  audioInCached: 0.3,
-  audioOut: 20,
-  textIn: 0.6,
-  textInCached: 0.06,
-  textOut: 2.4,
-}
-/** Rough price before any call has been measured. */
-export const BASELINE_COST_PER_MIN = 0.03
+export type VoicePrices = { audioIn: number; audioInCached: number; audioOut: number; textIn: number; textInCached: number; textOut: number }
+
+/**
+ * The realtime models a call can use. The server only ever sends an id from this list to OpenAI.
+ * Prices are USD per 1M tokens (developers.openai.com/api/docs/pricing). The full model's token prices are the
+ * published gpt-realtime ones, which match the "about $0.10 a minute" measured in #50.
+ * `baselinePerMin` is the rough price before any call on that model has been measured.
+ */
+export const VOICE_MODELS = [
+  {
+    id: "gpt-realtime-2.1-mini",
+    label: "Mini",
+    baselinePerMin: 0.034,
+    price: { audioIn: 10, audioInCached: 0.3, audioOut: 20, textIn: 0.6, textInCached: 0.06, textOut: 2.4 } as VoicePrices,
+  },
+  {
+    id: "gpt-realtime-2.1",
+    label: "Full",
+    baselinePerMin: 0.1,
+    price: { audioIn: 32, audioInCached: 0.4, audioOut: 64, textIn: 4, textInCached: 0.4, textOut: 16 } as VoicePrices,
+  },
+] as const
+export type VoiceModelId = (typeof VOICE_MODELS)[number]["id"]
+export const DEFAULT_VOICE_MODEL: VoiceModelId = "gpt-realtime-2.1-mini"
+export const isVoiceModel = (id: unknown): id is VoiceModelId => VOICE_MODELS.some((m) => m.id === id)
+/** The model for an id from settings or a stored call. Anything not on the list is the default. */
+export const voiceModelOf = (id: unknown) => VOICE_MODELS.find((m) => m.id === id) ?? VOICE_MODELS.find((m) => m.id === DEFAULT_VOICE_MODEL)!
 
 /** Summed `response.done` usage for one call. */
 export type VoiceUsage = {
@@ -32,7 +47,8 @@ export type VoiceUsage = {
 export const emptyUsage = (): VoiceUsage => ({ audioIn: 0, audioInCached: 0, textIn: 0, textInCached: 0, audioOut: 0, textOut: 0 })
 
 /** Cost in USD of one call: the model's tokens plus per-minute transcription. */
-export function callCost(u: VoiceUsage, seconds: number) {
+export function callCost(u: VoiceUsage, seconds: number, model: unknown = DEFAULT_VOICE_MODEL) {
+  const PRICE = voiceModelOf(model).price
   const audioIn = Math.max(0, u.audioIn - u.audioInCached)
   const textIn = Math.max(0, u.textIn - u.textInCached)
   const tokens =
@@ -97,6 +113,8 @@ export type VoiceUsageToday = {
   /** Average over past calls, or a baseline when none are measured yet. */
   costPerMinute: number
   measured: boolean
+  /** The model the next call will use. */
+  model: string
 }
 
 export type VoiceSession = {
