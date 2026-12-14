@@ -21,9 +21,9 @@ export type SwipeAction = {
 
 export const LOCK = 10 // px before the direction is decided
 export const SHORT = 64 // px: far enough to mean it
-const EDGE = 24 // px: the left edge is the system's "back" swipe
+const EDGE = 24 // px: both edges are the system's "back" swipe (left on iOS, either side on Android)
 const FLICK_SPEED = 0.5 // px per ms
-const FLICK_MIN = 80
+const FLICK_MIN = 110
 const FLY_MS = 160
 const BACK_MS = 200
 
@@ -70,13 +70,14 @@ export function SwipeRow({ children, enabled = true, right, left, className }: P
 
   const back = () => {
     start.current = null
-    setPhase(reducedMotion() ? "idle" : "back")
+    // Nothing to animate back from (a scroll took over before the row moved): straight to idle, or no transitionend ever comes.
+    setPhase(reducedMotion() || dx === 0 ? "idle" : "back")
     setDx(0)
   }
 
   const down = (e: PointerEvent<HTMLDivElement>) => {
     swiped.current = false
-    if (e.pointerType === "mouse" || !e.isPrimary || phase === "out" || e.clientX < EDGE) return
+    if (e.pointerType === "mouse" || !e.isPrimary || phase === "out" || e.clientX < EDGE || e.clientX > window.innerWidth - EDGE) return
     start.current = { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp, locked: false, width: e.currentTarget.offsetWidth }
   }
 

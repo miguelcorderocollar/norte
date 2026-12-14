@@ -2,7 +2,7 @@ import { Hono, type Context, type Next } from "hono"
 import { LinearRouter } from "hono/router/linear-router"
 import { mcpResource } from "./mcp-resource"
 import { effectiveScopes, listConnections, revokeConnection, sweepUnusedClients, verifyConnection } from "./connections"
-import { MCP_SCOPE_IDS, NOTE_TAGS, PRIORITY_IDS, isNoteTag, SEARCH_TYPES, normalizeKind, type Answer, type Priority, type FeedbackStatus, type SearchType, type Settings } from "@shared/model"
+import { MCP_SCOPE_IDS, NOTE_TAGS, PRIORITY_IDS, isNoteTag, SEARCH_TYPES, normalizeKind, type Answer, type RelationRef, type Priority, type FeedbackStatus, type SearchType, type Settings } from "@shared/model"
 import {
   addMyNote,
   removeMyNote,
@@ -53,6 +53,7 @@ import {
   sendTest,
 } from "./notify"
 import { ICON_MAX_BYTES, checkIcon, getProjectIcon, removeIconFromApp, setIconFromApp } from "./project-icon"
+import { addRelation, removeRelation } from "./relations"
 import { search } from "./search"
 import { readSession, type SignedIn } from "./session"
 import { seed, seedCalls } from "./seed"
@@ -388,6 +389,15 @@ api.post("/feedback/:id/items", async (c) => {
     }),
   )
 })
+// Link two cards or notes from the app ("Link to…"). Related has no direction; the same pair twice is one link.
+api.post("/relations", async (c) => {
+  const { a, b } = await c.req.json<{ a: RelationRef; b: RelationRef }>()
+  const ok = (r: unknown): r is RelationRef => !!r && typeof r === "object" && ((r as RelationRef).type === "card" || (r as RelationRef).type === "feedback") && Number.isInteger((r as RelationRef).id)
+  if (!ok(a) || !ok(b)) return c.json({ error: "Pass a and b as { type: card | feedback, id }." }, 400)
+  const r = await addRelation(c.env, a, b, "related", { actor: "me" })
+  return r.ok ? c.json({ ok: true, created: r.created }) : c.json({ error: r.error }, 400)
+})
+api.delete("/relations/:id", async (c) => c.json({ ok: await removeRelation(c.env, id(c)) }))
 api.delete("/feedback/items/:id", async (c) => c.json({ ok: await deleteItem(c.env, id(c)) }))
 api.post("/feedback/items/:id/restore", async (c) => c.json({ ok: await restoreItem(c.env, id(c)) }))
 api.post("/feedback/:id/seen", async (c) => {

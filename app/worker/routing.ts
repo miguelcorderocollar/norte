@@ -161,10 +161,10 @@ export async function moveItem(
   to: { threadId: number } | { projectId: string },
   // eslint-disable-next-line @typescript-eslint/no-unused-vars -- kept so callers and tests keep their argument order
   _doFetch: typeof fetch = fetch,
-  opts: { onlyIfPending?: boolean } = {},
+  opts: { onlyIfPending?: boolean; byAgent?: boolean } = {},
 ) {
   // The router moves only pending notes; a move without that guard is Miguel's.
-  const actor = opts.onlyIfPending ? "norte" : "me"
+  const actor = opts.onlyIfPending ? "norte" : opts.byAgent ? "agent" : "me"
   const item = await env.DB.prepare(`SELECT body, thread_id, routing FROM feedback_items WHERE id = ?`).bind(itemId).first<{ body: string; thread_id: number; routing: string | null }>()
   if (!item) return null
   // The router only moves a note that's still waiting for it: a manual Move in the meantime wins. Check before making any thread.
