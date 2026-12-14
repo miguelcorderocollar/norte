@@ -7,7 +7,7 @@ type Handler = (e: KeyboardEvent) => void
 /** True while the keys belong to something else: a text box, a menu, a dialog. */
 function busy(e: KeyboardEvent) {
   const t = e.target as HTMLElement | null
-  return !!t?.closest("input, textarea, select, [contenteditable], [role='dialog'], [role='menu'], [role='listbox']")
+  return !!t?.closest("input, textarea, select, [contenteditable], [role='dialog'], [role='menu'], [role='listbox'], [role='combobox'], [role='slider'], [role='spinbutton']")
 }
 
 /**
