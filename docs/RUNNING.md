@@ -31,6 +31,8 @@ scripts/install-agent-setup.sh http://localhost:5173 norte-dev-token --apply   #
 
 It adds the MCP server to Claude Code (user scope) and Codex (`~/.codex/config.toml`, key as a header), copies `skills/norte` to `~/.agents/skills/norte` and links it from `~/.claude/skills`. Re-run it after the skill changes.
 
+**Session-start hook (opt-in, Claude Code):** add `--with-hook` to the install command. It copies `skills/norte/hooks/session-start.sh` to `~/.claude/hooks/` and merges one `SessionStart` entry (`startup|resume`) into `~/.claude/settings.json`, keeping your other hooks (a backup goes to `settings.json.norte-backup`; running it twice adds nothing). When a session starts, the hook calls `check` (`compact`, project = first line of a `.norte` file in the repo root, else the repo name; worktrees use the main checkout's name) with `since` set to the last cursor, kept in `~/.cache/norte/cursor-<project>`. New answers and changes land in the agent's context in a block labelled as coming from Norte; with nothing new it prints nothing. It reads the URL and key from the `norte` server in `~/.claude.json` at run time, passes the key to curl on stdin, and never stores it. It gives up after 2 seconds and always exits 0. Try it by hand: `echo '{"cwd":"'$PWD'"}' | skills/norte/hooks/session-start.sh`. Note that `check` also marks the project's one-time stage block as shown, so the hook prints it when it appears.
+
 ## On your phone, before deploying
 
 Push and the installable app need HTTPS. A quick tunnel gives you one without an account:
