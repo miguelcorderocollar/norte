@@ -269,9 +269,13 @@ describe("GET /api/changes", () => {
       const res = await worker.fetch(new Request(`http://localhost${path}`), env, ctx)
       return { status: res.status, body: (await res.json()) as ChangesPage & { error?: string } }
     }
+    const post = async (path: string, body: unknown) => {
+      const res = await worker.fetch(new Request(`http://localhost${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }), env, ctx)
+      return { status: res.status, body: (await res.json()) as Record<string, unknown> }
+    }
     migrate(db)
     db.exec(`INSERT INTO projects (id, person, name, created_at, last_activity_at) VALUES ('p', 'me', 'P', 1, 1), ('q', 'me', 'Q', 1, 1)`)
-    return { db, env, get, counter }
+    return { db, env, get, post, counter }
   }
 
   it("pages through events after a cursor, oldest first", async () => {
@@ -348,6 +352,26 @@ describe("GET /api/changes", () => {
     expect((await get("/api/changes?after=4&project=q")).body).toEqual({ events: [], cursor: 4, more: false })
   })
 
+  it("a send repeated with the same clientId (#154's once) logs one event; a comment on a deleted note logs none", async () => {
+    const { db, env, post } = await app()
+    card(db, 1)
+    const thread = (await createThread(env, { title: "T", project: "p" })).thread.id
+    const kinds = () => (db.prepare(`SELECT kind FROM events ORDER BY id`).all() as { kind: string }[]).map((e) => e.kind)
+    const base = kinds().length
+    for (let i = 0; i < 2; i++) {
+      expect((await post("/api/cards/1/note", { body: "hm", clientId: "n1" })).status).toBe(200)
+      expect((await post(`/api/feedback/${thread}/items`, { body: "Login is slow", clientId: "i1" })).status).toBe(200)
+    }
+    const item = (db.prepare(`SELECT id FROM feedback_items WHERE body = 'Login is slow'`).all() as { id: number }[])
+    expect(item).toHaveLength(1)
+    for (let i = 0; i < 2; i++) expect((await post(`/api/feedback/items/${item[0].id}/comments`, { body: "More", clientId: "c1" })).status).toBe(200)
+    expect(kinds().slice(base)).toEqual(["card.note", "note.added", "note.commented"])
+    await deleteItem(env, item[0].id)
+    const before = kinds().length
+    expect((await post(`/api/feedback/items/${item[0].id}/comments`, { body: "Late", clientId: "c2" })).status).toBe(404)
+    expect(kinds().length).toBe(before)
+  })
+
   it("accepts known kinds only, and at most 20", async () => {
     const { get } = await app()
     expect((await get("/api/changes?after=0&kind=card,note.added,thread")).status).toBe(200)
@@ -364,7 +388,8 @@ describe("GET /api/changes", () => {
 })
 
 describe("hot paths: no extra D1 round trip (#83)", () => {
-  // Measured on main before the event log: GET /api/home 7 queries in 1 round trip; answering 7 queries in 7.
+  // Measured on main without the event log: GET /api/home 7 queries in 1 round trip. Answering was 7 queries in 7;
+  // since #154 (a card read before each answer, refuseClosed) main is 9 queries in 9.
   it("GET /api/home and answering", async () => {
     const { db, DB, counter } = fakeD1()
     const env = { DB, DEV_MODE: "true", BETTER_AUTH_SECRET: "x".repeat(40), ALLOWED_GITHUB: "x", EMAIL_FROM: "x <x@example.com>" } as unknown as Env
@@ -386,8 +411,8 @@ describe("hot paths: no extra D1 round trip (#83)", () => {
     )
     expect(res.status).toBe(200)
     expect(((await res.json()) as { status: string }).status).toBe("answered")
-    // Same 7 queries (the event row replaces a second relations read), in 4 round trips instead of 7.
-    expect(counter).toEqual({ queries: 7, calls: 4 })
+    // Same 9 queries as main (the event row replaces a second relations read), in 6 round trips instead of 9.
+    expect(counter).toEqual({ queries: 9, calls: 6 })
     expect(events(db).map((e) => e.kind)).toEqual(["card.answered"])
   })
 })
