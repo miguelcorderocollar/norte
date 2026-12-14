@@ -57,6 +57,7 @@ import { readSession, type SignedIn } from "./session"
 import { seed, seedCalls } from "./seed"
 import { createToken, getSettings, listTokens, revokeToken, saveSettings, verifyToken } from "./settings"
 import { transcribe } from "./transcribe"
+import { once } from "./once"
 import { addQuickItem, itemPlacement, moveItem, routeQuickItem } from "./routing"
 import { autoTitleItem, autoTitleThread, backfillTitles } from "./titles"
 import { autoTagItem, backfillTags } from "./tags"
@@ -257,9 +258,13 @@ api.post("/cards/:id/more-info", async (c) => {
   }
 })
 api.post("/cards/:id/note", async (c) => {
-  const { body } = await c.req.json<{ body: string }>()
-  const note = await addMyNote(c.env, id(c), body)
-  return c.json(note ? { ...note.card, eventId: note.eventId } : null)
+  const { body, clientId } = await c.req.json<{ body: string; clientId?: string }>()
+  return c.json(
+    await once(c.env, clientId && `card-note:${clientId}`, async () => {
+      const note = await addMyNote(c.env, id(c), body)
+      return note ? { ...note.card, eventId: note.eventId } : null
+    }),
+  )
 })
 api.delete("/cards/:id/notes/:eventId", async (c) => c.json({ ok: await removeMyNote(c.env, id(c), Number(c.req.param("eventId"))) }))
 
@@ -358,11 +363,15 @@ api.patch("/feedback/:id", async (c) =>
   c.json(await updateThread(c.env, id(c), await c.req.json<Parameters<typeof updateThread>[2]>())),
 )
 api.post("/feedback/:id/items", async (c) => {
-  const { body } = await c.req.json<{ body: string }>()
-  const itemId = await addItem(c.env, id(c), body, "me")
-  c.executionCtx.waitUntil(autoTitleItem(c.env, itemId))
-  c.executionCtx.waitUntil(autoTagItem(c.env, itemId).catch(() => {}))
-  return c.json({ ...(await getThread(c.env, id(c))), itemId })
+  const { body, clientId } = await c.req.json<{ body: string; clientId?: string }>()
+  return c.json(
+    await once(c.env, clientId && `item:${clientId}`, async () => {
+      const itemId = await addItem(c.env, id(c), body, "me")
+      c.executionCtx.waitUntil(autoTitleItem(c.env, itemId))
+      c.executionCtx.waitUntil(autoTagItem(c.env, itemId).catch(() => {}))
+      return { ...(await getThread(c.env, id(c))), itemId }
+    }),
+  )
 })
 api.delete("/feedback/items/:id", async (c) => c.json({ ok: await deleteItem(c.env, id(c)) }))
 api.post("/feedback/items/:id/restore", async (c) => c.json({ ok: await restoreItem(c.env, id(c)) }))
@@ -387,9 +396,17 @@ api.patch("/feedback/items/:id", async (c) => {
   return c.json({ ok: true })
 })
 api.post("/feedback/items/:id/comments", async (c) => {
-  const { body } = await c.req.json<{ body: string }>()
-  await addComment(c.env, id(c), body, "me")
-  return c.json({ ok: true })
+  const { body, clientId } = await c.req.json<{ body: string; clientId?: string }>()
+  try {
+    return c.json(
+      await once(c.env, clientId && `comment:${clientId}`, async () => {
+        if (!(await addComment(c.env, id(c), body, "me"))) throw new Error("Not found")
+        return { ok: true }
+      }),
+    )
+  } catch {
+    return c.json({ error: "That note isn't there any more." }, 404)
+  }
 })
 
 // Voice calls (#15). The phone gets a short-lived secret; the OpenAI key stays here.

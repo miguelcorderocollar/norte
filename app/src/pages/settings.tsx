@@ -772,10 +772,14 @@ function AccountCard() {
           <Button
             variant="outline"
             onClick={async () => {
-              await authClient.signOut()
-              qc.clear()
-              persister.removeClient()
-              clearNoteOutbox()
+              try {
+                await authClient.signOut()
+              } finally {
+                // Even if sign-out fails, nothing personal stays on the phone.
+                qc.clear()
+                persister.removeClient()
+                clearNoteOutbox()
+              }
               location.href = "/"
             }}
           >

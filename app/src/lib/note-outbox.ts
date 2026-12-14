@@ -39,7 +39,7 @@ export const subscribeNotes = (cb: () => void) => {
 }
 export const clearNoteOutbox = () => write([])
 
-/** A request that never reached the server (as opposed to one the server refused). */
+/** A request that never reached the server (as opposed to one the server answered). */
 export const isNetworkError = (e: unknown) => !(e instanceof ApiError)
 
 export function queueNote(n: Waiting) {
@@ -47,7 +47,10 @@ export function queueNote(n: Waiting) {
   if (!list.some((x) => x.clientId === n.clientId)) write([...list, n])
 }
 
-/** Send what waits, oldest first, one at a time. A refused note is dropped with a toast; a network failure keeps the rest for later. */
+/** Only these mean "this note can never be filed". Anything else (a server hiccup, a session that ran out, too many requests) is tried again later. */
+const refused = (e: unknown) => e instanceof ApiError && (e.status === 400 || e.status === 404)
+
+/** Send what waits, oldest first, one at a time. A note the server refuses is dropped, with its text in a toast; anything else keeps it and stops. */
 export async function flushNotes(onSent?: () => void) {
   if (flushing || !onlineManager.isOnline()) return
   flushing = true
@@ -56,8 +59,8 @@ export async function flushNotes(onSent?: () => void) {
       try {
         await api("/feedback/quick", { method: "POST", json: n })
       } catch (e) {
-        if (isNetworkError(e)) break
-        toast.add({ title: "A note made offline didn't go through", description: (e as Error).message, type: "error" })
+        if (!refused(e)) break
+        toast.add({ title: "A note made offline didn't go through", description: `${(e as Error).message} Your text: "${n.body}"`, type: "error", timeout: 0 })
       }
       write(read().filter((x) => x.clientId !== n.clientId))
       onSent?.()

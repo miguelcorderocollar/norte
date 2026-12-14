@@ -8,7 +8,7 @@ import { onlineManager, type QueryClient } from "@tanstack/react-query"
 import { createSyncStoragePersister } from "@tanstack/query-sync-storage-persister"
 import { toast } from "@/components/ui/toast"
 import { flushNotes } from "./note-outbox"
-import { api, ApiError, CARD_BODIES, FEEDBACK_SENDS, withReplay } from "./api"
+import { api, ApiError, CARD_BODIES, FEEDBACK_SENDS, onReconnect, probeNow, withReplay } from "./api"
 
 // TanStack assumes online until an event says otherwise, so a page opened offline must be told.
 onlineManager.setOnline(navigator.onLine)
@@ -23,11 +23,12 @@ export const persistOptions = {
   buster: "1",
   dehydrateOptions: {
     // Voice notes can't be replayed after a reload (the recording isn't saved), so they aren't queued.
-    // Neither is a comment or edit on a note that only exists on this phone yet (its id is temporary).
+    // Neither is a note for a thread that only exists on this phone yet. (A comment on a note added offline is saved:
+    // it is sent after that note, whose real id it then uses.)
     // Only keyed mutations are saved: they have a send registered below. Anything else can't be replayed.
     shouldDehydrateMutation: (m: { options: { mutationKey?: unknown }; state: { isPaused: boolean; variables?: unknown } }) => {
-      const v = m.state.variables as { voice?: unknown; itemId?: number; id?: number; threadId?: number } | undefined
-      return m.state.isPaused && !!m.options.mutationKey && !v?.voice && !((v?.itemId ?? v?.id ?? v?.threadId ?? 1) <= 0)
+      const v = m.state.variables as { voice?: unknown; threadId?: number } | undefined
+      return m.state.isPaused && !!m.options.mutationKey && !v?.voice && !((v?.threadId ?? 1) <= 0)
     },
   },
 }
@@ -36,6 +37,13 @@ export const persistOptions = {
 export const OFFLINE_GC_TIME = DAY
 
 /** A saved action that couldn't reach the server (not one the server refused) waits for the connection and tries again. */
+/** The toast for a saved action that was refused or could not be sent. Carries the text, so it can be copied and sent again. */
+function failedOffline(e: Error, v: unknown) {
+  const text = (v as { body?: string } | undefined)?.body?.trim()
+  const why = e instanceof ApiError ? e.message : "It could not be sent."
+  toast.add({ title: "A change made offline didn't go through", description: text ? `${why} Your text: "${text}"` : why, type: "error", timeout: text ? 0 : undefined })
+}
+
 const networkRetry = (n: number, e: Error) => !(e instanceof ApiError) && n < 3
 
 const FEEDBACK_REFRESH = [["threads"], ["thread"], ["home"]]
@@ -44,15 +52,19 @@ export function registerOfflineMutations(qc: QueryClient) {
   // Quick notes kept offline go out when the connection is back (and at start, after a reload).
   const sendNotes = () => void flushNotes(() => FEEDBACK_REFRESH.forEach((queryKey) => qc.invalidateQueries({ queryKey })))
   onlineManager.subscribe((online) => online && sendNotes())
+  onReconnect(sendNotes)
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) return
+    probeNow()
+    sendNotes()
+  })
   sendNotes()
   for (const [name, send] of Object.entries(FEEDBACK_SENDS)) {
     qc.setMutationDefaults(["feedback", name], {
       scope: { id: "card-actions" },
       retry: networkRetry,
       mutationFn: send,
-      onError: (e: Error) => {
-        toast.add({ title: "A change made offline didn't go through", description: e instanceof ApiError ? e.message : "It could not be sent.", type: "error" })
-      },
+      onError: failedOffline,
       onSettled: () => Promise.all(FEEDBACK_REFRESH.map((queryKey) => qc.invalidateQueries({ queryKey }))),
     })
   }
@@ -61,9 +73,7 @@ export function registerOfflineMutations(qc: QueryClient) {
       scope: { id: "card-actions" },
       retry: networkRetry,
       mutationFn: (v: { id: number }) => api(`/cards/${v.id}/${path}`, { method: "POST", json: withReplay(CARD_BODIES[path](v), true) }),
-      onError: (e: Error) => {
-        toast.add({ title: "A change made offline didn't go through", description: e instanceof ApiError ? e.message : "It could not be sent.", type: "error" })
-      },
+      onError: failedOffline,
       onSettled: () => Promise.all([["cards"], ["card"], ["home"], ["projects"], ["project"]].map((queryKey) => qc.invalidateQueries({ queryKey }))),
     })
   }
