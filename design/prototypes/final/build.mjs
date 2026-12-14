@@ -222,7 +222,7 @@ const crow = (q, meta, f) => `<div class="crow">${f ? flag : ""}<b>${q}</b><span
 const browse = `<div class="phone">${statusBar}
   <header class="top"><h1 class="big" style="margin:0;font-size:28px">Everything</h1><span class="ib" style="margin-right:-8px">${ico("search", 23)}</span></header>
   <div class="body"><div class="fl"><span class="dd">Waiting${ico("down", 16)}</span><span class="dd">All projects${ico("down", 16)}</span></div>
-    <div class="rows">${crow("When do we put Norte on Cloudflare?", "norte, a minute", true)}${crow("How should a deferred card come back?", "norte, a tap, 23 h left")}${crow("What should the app open on?", "norte, a tap, 2 days left")}${crow("Postgres or SQLite for the sync service?", "cancha, real thinking, no rush")}${crow("Can agents add items to feedback threads?", "norte, a minute, 3 days left")}${crow("PR #12 is green and ready. Merge?", "personal-skills, a tap, 4 days left")}</div>
+    <div class="rows">${crow("When do we put Norte on Cloudflare?", "norte, a minute", true)}${crow("How should a deferred card come back?", "norte, a tap, 23 h left")}${crow("What should the app open on?", "norte, a tap, 2 days left")}${crow("Postgres or SQLite for the sync service?", "cancha, real thinking, no rush")}${crow("Can agents add items to feedback threads?", "norte, a minute, 3 days left")}${crow("PR #12 is green and ready. Merge?", "trailmap, a tap, 4 days left")}</div>
   </div>${tabs("Browse")}</div>`
 const fitem = (text, status, replies, soft) => `<div class="crow"><b style="font-weight:600">${text}</b><div class="row2"><span class="badge${soft ? " soft" : ""}">${status}</span><span style="margin:0">${replies}</span></div></div>`
 const feedback = `<div class="phone">${statusBar}
