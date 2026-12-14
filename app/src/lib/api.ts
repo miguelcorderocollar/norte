@@ -20,6 +20,26 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * A phone can say "online" with no connection (a train tunnel, bad wifi). When a request can't reach the server,
+ * treat the app as offline so the next taps wait in the queue, and check every few seconds for the way back.
+ */
+let probing = false
+function wentOffline() {
+  if (probing) return
+  probing = true
+  onlineManager.setOnline(false)
+  const timer = setInterval(() => {
+    fetch("/api/signin-options", { cache: "no-store" })
+      .then(() => {
+        clearInterval(timer)
+        probing = false
+        onlineManager.setOnline(navigator.onLine)
+      })
+      .catch(() => {})
+  }, 4000)
+}
+
 export async function api<T>(path: string, init?: RequestInit & { json?: unknown }): Promise<T> {
   const { json, ...rest } = init ?? {}
   const res = await fetch(`/api${path}`, {
@@ -29,6 +49,9 @@ export async function api<T>(path: string, init?: RequestInit & { json?: unknown
       ...rest.headers,
     },
     body: json !== undefined ? JSON.stringify(json) : rest.body,
+  }).catch((e) => {
+    if (e instanceof TypeError) wentOffline()
+    throw e
   })
   const data = await res.json().catch(() => null)
   if (!res.ok) throw new ApiError(res.status, (data as { error?: string } | null)?.error ?? res.statusText)
@@ -399,6 +422,14 @@ export const CARD_BODIES: Record<string, (v: any) => unknown> = {
   note: (v) => ({ body: v.body }),
 }
 
+/** Notes and status changes that wait offline the same way, replayed by lib/offline.ts after a reload. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const FEEDBACK_SENDS: Record<string, (v: any) => Promise<unknown>> = {
+  addItem: (v: { threadId: number; body: string }) => api(`/feedback/${v.threadId}/items`, { method: "POST", json: { body: v.body } }),
+  comment: (v: { itemId: number; body: string }) => api(`/feedback/items/${v.itemId}/comments`, { method: "POST", json: { body: v.body } }),
+  updateItem: (v: { id: number }) => api(`/feedback/items/${v.id}`, { method: "PATCH", json: v }),
+}
+
 const startedAt = new WeakMap<object, number>()
 const succeededAt = new Map<number, number>()
 
@@ -596,12 +627,9 @@ export function useFeedbackActions() {
     addItem: useOptimistic<{ threadId: number; body: string; voice?: VoiceNote }>({
       fill: (v, text) => ({ ...v, body: text }),
       failTitle: "Your note didn't go through",
+      mutationKey: ["feedback", "addItem"],
       touches: FB,
-      mutationFn: (v) =>
-        api(`/feedback/${v.threadId}/items`, {
-          method: "POST",
-          json: { body: v.body },
-        }),
+      mutationFn: FEEDBACK_SENDS["addItem"],
       apply: (qc, v) => {
         track("feedback_added", { threadId: v.threadId, via: v.voice ? "voice" : "text" })
         const t = Date.now()
@@ -674,8 +702,9 @@ export function useFeedbackActions() {
       note?: string
     }>({
       failTitle: "Couldn't save that change",
+      mutationKey: ["feedback", "updateItem"],
       touches: FB,
-      mutationFn: (v) => api(`/feedback/items/${v.id}`, { method: "PATCH", json: v }),
+      mutationFn: FEEDBACK_SENDS["updateItem"],
       apply: (qc, v) => {
         patchItem(qc, v.id, (i) => ({
           ...i,
@@ -689,12 +718,9 @@ export function useFeedbackActions() {
     comment: useOptimistic<{ itemId: number; body: string; voice?: VoiceNote }>({
       fill: (v, text) => ({ ...v, body: text }),
       failTitle: "Your comment didn't go through",
+      mutationKey: ["feedback", "comment"],
       touches: FB,
-      mutationFn: (v) =>
-        api(`/feedback/items/${v.itemId}/comments`, {
-          method: "POST",
-          json: { body: v.body },
-        }),
+      mutationFn: FEEDBACK_SENDS["comment"],
       apply: (qc, v) => {
         const t = Date.now()
         patchItem(qc, v.itemId, (i) => ({

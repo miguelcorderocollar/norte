@@ -20,6 +20,7 @@ import { Switch } from "@/components/ui/switch"
 import { toast } from "@/components/ui/toast"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { persister } from "@/lib/offline"
+import { clearNoteOutbox } from "@/lib/note-outbox"
 import { api, useMe, useSaveSettings, useSettings, useVoiceUsage } from "@/lib/api"
 import { VOICES } from "@shared/voice"
 import { analyticsConfigured, analyticsOn, setAnalyticsOn } from "@/lib/analytics"
@@ -774,6 +775,7 @@ function AccountCard() {
               await authClient.signOut()
               qc.clear()
               persister.removeClient()
+              clearNoteOutbox()
               location.href = "/"
             }}
           >

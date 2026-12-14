@@ -66,6 +66,23 @@ import { createVoiceSession, endVoiceCall, listVoiceCalls, recordVoiceAction, re
 const notOpenMessage = (status: string) => `That card is already ${status.replace("_", " ")}.`
 
 /**
+ * Why the app's answer, decline or snooze must not go through, or null.
+ * - An agent already acted (withdrawn, picked up): always refused, so a stale screen can't reopen it.
+ * - A replayed offline tap, or a call: refused unless the card is still open (never overwrites a decision).
+ * - A live tap on an answered, declined or defaulted card is "Change answer": allowed.
+ * Agent and MCP paths don't use these routes.
+ */
+async function refuseClosed(env: Env, id: number, o: { replay?: boolean; call?: boolean; infoOk?: boolean }): Promise<string | null> {
+  const cur = await getCard(env, id)
+  if (!cur) return null
+  if (cur.status === "withdrawn" || cur.status === "picked_up") return notOpenMessage(cur.status)
+  if (o.replay) return replayConflict(env, id)
+  const open = cur.status === "waiting" || (o.infoOk && cur.status === "needs_info")
+  if (o.call && !open) return notOpenMessage(cur.status)
+  return null
+}
+
+/**
  * Better Auth (and its OAuth and MCP plugins) is a large part of the bundle. It's loaded only by the
  * requests that need it: sign-in, OAuth, an OAuth-signed MCP call, or a session `readSession` hands over.
  * The app's API and bearer-key MCP calls never load it, so a new isolate doesn't evaluate it (#83).
@@ -202,26 +219,14 @@ api.post("/cards/:id/answer", async (c) => {
   const body = await c.req.json<Answer & { replay?: boolean }>()
   if (!body.choice && !body.text) return c.json({ error: "Empty answer" }, 400)
   // A call acts without a read-back, so it never overwrites a decision that was already made.
-  if (body.replay) {
-    const conflict = await replayConflict(c.env, id(c))
-    if (conflict) return c.json({ error: conflict }, 409)
-  }
-  if (body.via === "call") {
-    const cur = await getCard(c.env, id(c))
-    if (cur && cur.status !== "waiting" && cur.status !== "needs_info") return c.json({ error: notOpenMessage(cur.status) }, 409)
-  }
+  const refused = await refuseClosed(c.env, id(c), { replay: body.replay, call: body.via === "call", infoOk: true })
+  if (refused) return c.json({ error: refused }, 409)
   return c.json(await answerCard(c.env, id(c), { choice: body.choice, text: body.text?.trim() || undefined, via: body.via ?? "text" }))
 })
 api.post("/cards/:id/decline", async (c) => {
   const { reason, via, replay } = await c.req.json<{ reason?: string; via?: "call"; replay?: boolean }>()
-  if (replay) {
-    const conflict = await replayConflict(c.env, id(c))
-    if (conflict) return c.json({ error: conflict }, 409)
-  }
-  if (via === "call") {
-    const cur = await getCard(c.env, id(c))
-    if (cur && cur.status !== "waiting") return c.json({ error: notOpenMessage(cur.status) }, 409)
-  }
+  const refused = await refuseClosed(c.env, id(c), { replay, call: via === "call" })
+  if (refused) return c.json({ error: refused }, 409)
   return c.json(await declineCard(c.env, id(c), reason))
 })
 api.post("/cards/:id/undo-answer", async (c) => {
@@ -231,10 +236,8 @@ api.post("/cards/:id/undo-answer", async (c) => {
 })
 api.post("/cards/:id/defer", async (c) => {
   const { until, replay } = await c.req.json<{ until: number | null; replay?: boolean }>()
-  if (replay) {
-    const conflict = await replayConflict(c.env, id(c))
-    if (conflict) return c.json({ error: conflict }, 409)
-  }
+  const refused = await refuseClosed(c.env, id(c), { replay })
+  if (refused) return c.json({ error: refused }, 409)
   return c.json(await deferCard(c.env, id(c), until))
 })
 api.post("/cards/:id/priority", async (c) => {
