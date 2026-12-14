@@ -127,6 +127,11 @@ export class FlipList extends Component<Props> {
         if (Math.abs(dx) < 1 && Math.abs(dy) < 1) continue
         // Off screen before and after: nobody sees it move.
         if ((r.bottom < 0 || r.top > vh) && (r.bottom + dy < 0 || r.top + dy > vh)) continue
+        // A long way (about a screen or more): sliding that far is a blur, so it fades in place.
+        if (Math.hypot(dx, dy) > vh) {
+          running.set(el, el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: LEAVE_MS, easing: EASE_OUT }))
+          continue
+        }
         running.set(el, el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }], { duration: MOVE_MS, easing: EASE_OUT }))
       }
 
