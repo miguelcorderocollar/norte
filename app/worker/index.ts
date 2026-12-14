@@ -178,7 +178,14 @@ app.on(["GET", "HEAD", "OPTIONS"], "/.well-known/*", async (c) => {
 
 const ALL_SCOPES: McpClient["scopes"] = new Set(MCP_SCOPE_IDS)
 
+// The largest legal MCP call is 10 images of 3 MB in base64 (about 42 MB). Refuse anything bigger before parsing it,
+// so an oversized body can't exhaust the Worker's 128 MB of memory (#221 review).
+const MAX_MCP_BODY = 45 * 1024 * 1024
+
 app.all("/mcp", async (c) => {
+  if (Number(c.req.header("Content-Length") ?? 0) > MAX_MCP_BODY) {
+    return c.json({ jsonrpc: "2.0", error: { code: -32600, message: "Request too large. Each image must be at most 3 MB, and at most 10 per call." }, id: null }, 413)
+  }
   const header = c.req.header("Authorization") ?? ""
   const token = header.replace(/^Bearer\s+/i, "")
   // A key acts as the person who made it, on their projects and those shared with them (#88).

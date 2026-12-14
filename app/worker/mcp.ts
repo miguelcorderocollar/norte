@@ -192,8 +192,10 @@ const linkInput = z
   .refine((v) => normalizeLink(v) !== null, "Links must be http(s) URLs")
 
 const IMAGES_HELP = `Up to ${MAX_PER_TARGET}, each at most ${MAX_FILE_BYTES / 1024 / 1024} MB: resize to about 1600 px on the long edge, WebP or JPEG. PNG, JPEG, WebP or GIF; the bytes are checked. Uploads have daily and monthly limits, so send only what helps.`
+// Cap the base64 text before it is decoded: 3 MB of bytes is about 4 MB of base64, plus room for a data: prefix and line breaks.
+const MAX_BASE64_CHARS = Math.ceil(((MAX_FILE_BYTES * 4) / 3) * 1.05) + 256
 const imagesInput = z
-  .array(z.object({ data: z.string().describe("The image's bytes in base64 (a data: URL works too)."), content_type: z.enum(ATTACHMENT_TYPES) }))
+  .array(z.object({ data: z.string().max(MAX_BASE64_CHARS, `Each image must be at most ${MAX_FILE_BYTES / 1024 / 1024} MB.`).describe("The image's bytes in base64 (a data: URL works too)."), content_type: z.enum(ATTACHMENT_TYPES) }))
   .max(MAX_PER_TARGET)
   .optional()
   .describe(`Images. ${IMAGES_HELP}`)
