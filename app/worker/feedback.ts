@@ -348,7 +348,8 @@ async function markSeen(env: Env, threadId: number, by: Actor, itemIds?: number[
   const status = by === "me" ? "" : `, status = CASE WHEN status = 'new' THEN 'seen' ELSE status END`
   const seen = (when?: EventOpts["when"]) => eventStmt(env, "thread.seen", threadId, { actor: by, at: t, ifChanged: true, when })
   await env.DB.batch([
-    env.DB.prepare(`UPDATE feedback_items SET ${col} = ?${status} WHERE thread_id = ? AND author = ? AND ${col} IS NULL ${filter}`).bind(t, threadId, author, ...ids),
+    // A note still being filed is hidden from reads, so a read mustn't mark it seen either: it would land in its thread already seen.
+    env.DB.prepare(`UPDATE feedback_items SET ${col} = ?${status} WHERE thread_id = ? AND author = ? AND ${col} IS NULL ${filter} AND NOT (routing IS 'pending' AND created_at > ?)`).bind(t, threadId, author, ...ids, Math.floor(now()) - PENDING_MS),
     // Logged if the items update marked any...
     seen(),
     env.DB.prepare(
