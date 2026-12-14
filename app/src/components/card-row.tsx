@@ -1,6 +1,6 @@
 import { useRef, useState } from "react"
-import { Link } from "react-router"
-import { ArrowRight01Icon, Clock01Icon } from "@hugeicons/core-free-icons"
+import { Link, useNavigate } from "react-router"
+import { ArrowRight01Icon, CheckmarkCircle02Icon, Clock01Icon } from "@hugeicons/core-free-icons"
 import { STATUS_LABEL, TYPE_LABEL, type Card } from "@shared/model"
 import { Button } from "@/components/ui/button"
 import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@/components/ui/item"
@@ -9,7 +9,9 @@ import { PriorityMark } from "./priority"
 import { Icon } from "./icons"
 import { ProjectMark } from "./project-icon"
 import type { CardQueue } from "@/lib/advance"
+import { pickAnswer, useQuickAnswer } from "@/lib/quick-answer"
 import { SnoozeMenu, snoozeDefault, useSnooze } from "./snooze-menu"
+import { SwipeRow } from "./swipe-row"
 
 const LONG_PRESS_MS = 450
 
@@ -63,6 +65,8 @@ export function cardRowBits(card: Card) {
 
 /**
  * `quickSnooze` (Browse): a clock button snoozes for a day in one tap; long-press or right-click gives the choices.
+ * On a phone the row also swipes (#177): left a little opens the snooze choices, all the way snoozes for a day;
+ * right all the way goes with the agent's pick (Undo on the toast), or opens the card when there is no pick.
  * `hideProject`: the list is already under that project, so the row gives its width to the title.
  */
 export function CardRow({
@@ -83,12 +87,28 @@ export function CardRow({
   const prefetch = usePrefetchCard()
   const [menu, setMenu] = useState(false)
   const snooze = useSnooze(card)
+  const navigate = useNavigate()
+  const quickAnswer = useQuickAnswer(card)
   const press = useLongPress(() => quickSnooze && setMenu(true))
   const canSnooze = quickSnooze && (card.status === "waiting" || card.status === "needs_info")
   const waiting = card.status === "waiting"
   const bits = cardRowBits(card)
   const blocking = card.blocking && waiting
+  const pick = pickAnswer(card)
+  const snoozeDay = () => {
+    const d = snoozeDefault()
+    snooze(d.until, d.label)
+  }
   return (
+    <SwipeRow
+      enabled={canSnooze}
+      left={{ icon: Clock01Icon, label: "Snooze", fullLabel: "Until tomorrow", onRelease: () => setMenu(true), onFull: snoozeDay }}
+      right={
+        pick
+          ? { icon: CheckmarkCircle02Icon, label: `Go with: ${card.recommended}`, onFull: () => quickAnswer(pick, "Went with the pick", card.recommended ?? undefined), leaves: true }
+          : { icon: ArrowRight01Icon, label: "Open", onRelease: () => navigate(`/cards/${card.id}`, { state: queue }) }
+      }
+    >
     <div className="flex flex-col rounded-xl border bg-card">
       <div className="flex items-center">
         <Item render={(props) => <Link {...props} to={`/cards/${card.id}`} state={queue} onPointerEnter={(e) => e.pointerType === "mouse" && prefetch(card.id)} />} className="min-w-0 flex-1 flex-nowrap gap-3 rounded-xl px-3.5 py-3 select-none [-webkit-touch-callout:none]" {...(canSnooze ? press : {})}>
@@ -119,10 +139,7 @@ export function CardRow({
             className="mr-1.5 shrink-0 text-muted-foreground"
             aria-label="Snooze for a day"
             title="Snooze for a day (hold for more)"
-            onClick={() => {
-              const d = snoozeDefault()
-              snooze(d.until, d.label)
-            }}
+            onClick={snoozeDay}
           >
             <Icon icon={Clock01Icon} />
           </Button>
@@ -130,5 +147,6 @@ export function CardRow({
       </div>
       {canSnooze && <SnoozeMenu card={card} open={menu} onOpenChange={setMenu} />}
     </div>
+    </SwipeRow>
   )
 }
