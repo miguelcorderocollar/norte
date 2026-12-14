@@ -2,6 +2,7 @@ import { ACTION_KIND, callCost, DEFAULT_VOICE_MODEL, emptyCounts, emptyUsage, VO
 import type { VoiceAction, VoiceCall, VoiceCounts, VoiceSession, VoiceUsage, VoiceUsageToday } from "@shared/voice"
 import { DEFAULT_SETTINGS } from "@shared/model"
 import { listCards } from "./cards"
+import { VISIBLE_PROJECTS } from "./access"
 import { me, type Env } from "./env"
 import { getSettings } from "./settings"
 import { localParts, now, parseJson, toMinutes } from "./util"
@@ -226,7 +227,7 @@ export async function recordVoiceAction(env: Env, callId: number, a: { tool: str
   const call = await env.DB.prepare(`SELECT started_at FROM voice_calls WHERE id = ? AND person = ?`).bind(callId, me(env)).first<{ started_at: number }>()
   if (!call || now() - call.started_at > (MAX_CALL_SECONDS + 600) * 1000) return { error: "Not found.", status: 404 as const }
   const cardId = Number.isInteger(a.cardId) ? (a.cardId as number) : null
-  const project = cardId ? await env.DB.prepare(`SELECT project_id FROM cards WHERE id = ?`).bind(cardId).first<{ project_id: string }>() : null
+  const project = cardId ? await env.DB.prepare(`SELECT project_id FROM cards WHERE id = ? AND project_id IN ${VISIBLE_PROJECTS}`).bind(cardId, me(env)).first<{ project_id: string }>() : null
   await env.DB.prepare(`INSERT INTO voice_call_actions (call_id, kind, tool, card_id, project_id, text, at) VALUES (?, ?, ?, ?, ?, ?, ?)`)
     .bind(callId, kind, a.tool, project ? cardId : null, project?.project_id ?? null, String(a.text ?? "").slice(0, 400), now())
     .run()

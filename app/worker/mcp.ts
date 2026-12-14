@@ -118,8 +118,8 @@ export function cardText(c: Card, detail = false) {
     const a = [c.answer.choice && `chose "${c.answer.choice}"`, c.answer.text && `said: "${c.answer.text}"`].filter(Boolean).join(" and ")
     lines.push(`${c.answeredBy ? `Answered by ${c.answeredBy} (a member of this shared project, not Miguel)` : "Miguel's answer"}: ${a} (via ${c.answer.via}, ${fmtDate(c.answeredAt!)})`)
   }
-  if (c.type === "task" && c.answer?.choice === TASK_DONE) lines.push("Task outcome: Miguel did it.")
-  if (c.type === "task" && c.answer?.choice === TASK_CANT) lines.push("Task outcome: Miguel can't do it. Read his note, then adjust or pick another route.")
+  if (c.type === "task" && c.answer?.choice === TASK_DONE) lines.push(`Task outcome: ${c.answeredBy ?? "Miguel"} did it.`)
+  if (c.type === "task" && c.answer?.choice === TASK_CANT) lines.push(`Task outcome: ${c.answeredBy ?? "Miguel"} can't do it. Read the note, then adjust or pick another route.`)
   if (c.status === "declined") lines.push(`${c.answeredBy ? `${c.answeredBy} (a member of this shared project, not Miguel)` : "Miguel"} said no${c.declineReason ? `: "${c.declineReason}"` : "."} Don't ask this again; it is remembered.`)
   if (c.status === "defaulted") lines.push(`No answer by the date. Go ahead with the default: ${c.defaultAction}`)
   if (c.status === "waiting") lines.push(`If no answer by ${fmtDate(c.defaultAt)}: ${c.defaultAction}`)
@@ -396,10 +396,10 @@ If Miguel already declined or answered something similar, you get that back inst
           msg = `A similar card is already waiting: #${r.card.id} "${r.card.ask}". Your ask was added to it. Carry on.`
           break
         case "declined_before":
-          msg = `Miguel already said no to something similar:\n${canRead ? show(r.card, true) : `#${r.card.id} (reading it needs the "read" scope)`}\nDon't ask again. Use your judgement or the default. If it's genuinely different, ask again with force=true.`
+          msg = `${r.card.answeredBy ? `${r.card.answeredBy} (a member of this shared project, not Miguel)` : "Miguel"} already said no to something similar:\n${canRead ? show(r.card, true) : `#${r.card.id} (reading it needs the "read" scope)`}\nDon't ask again. Use your judgement or the default. If it's genuinely different, ask again with force=true.`
           break
         case "answered_before":
-          msg = `Miguel already answered something similar:\n${canRead ? show(r.card, true) : `#${r.card.id} (reading it needs the "read" scope)`}\nUse that answer. If it's genuinely different, ask again with force=true.`
+          msg = `${r.card.answeredBy ? `${r.card.answeredBy} (a member of this shared project, not Miguel)` : "Miguel"} already answered something similar:\n${canRead ? show(r.card, true) : `#${r.card.id} (reading it needs the "read" scope)`}\nUse that answer. If it's genuinely different, ask again with force=true.`
           break
       }
       return text(msg + (r.outcome === "created" ? (r.relationErrors?.length ? `\nNot related: ${r.relationErrors.join(" ")}` : "") + actorWarning(choices) + taskChoicesWarning(a.type, a.choices) + stageWarning(stage, a.kind, a.effort) : "") + (await foot(a.project)))
