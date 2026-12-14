@@ -2,11 +2,11 @@ import { useCallback, useState } from "react"
 import { useLocation } from "react-router"
 import { Edit02Icon, Mic01Icon, SentIcon } from "@hugeicons/core-free-icons"
 import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Dialog, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { toast } from "@/components/ui/toast"
 import { useVoiceNote } from "@/lib/voice"
 import { transcribeNote, type VoiceNote } from "@/lib/voice-note"
-import { useKeyboardInset } from "@/lib/use-keyboard-inset"
+import { KeyboardDialogContent } from "./keyboard-dialog"
 import { useByKey } from "@/lib/motion"
 import { useQuickFeedback, type NoteSource } from "@/lib/quick-feedback"
 import { cn } from "@/lib/utils"
@@ -117,17 +117,11 @@ export function TypedNoteDialog({
   placeholder?: string
   children?: React.ReactNode
 }) {
-  const kb = useKeyboardInset(open)
   // On a computer N opens it: then it appears at once. Below 1024px it's a sheet that slides up from the bottom edge.
   const byKey = useByKey(open)
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        overlayClassName={byKey ? "animate-none!" : undefined}
-        className={cn(byKey && "animate-none!", "max-lg:duration-250 max-lg:ease-drawer max-lg:data-closed:duration-200 max-lg:data-open:slide-in-from-bottom-full max-lg:data-closed:slide-out-to-bottom-full",
-        "max-lg:top-auto max-lg:bottom-(--kb) max-lg:max-h-(--vvh) max-lg:translate-y-0 max-lg:overflow-y-auto max-lg:rounded-b-none max-lg:pb-[max(1.5rem,env(safe-area-inset-bottom))] max-sm:max-w-full max-lg:data-open:zoom-in-100 max-lg:data-closed:zoom-out-100")}
-        style={{ "--kb": `${kb.inset}px`, "--vvh": kb.height ? `${kb.height}px` : "100dvh" } as React.CSSProperties}
-      >
+      <KeyboardDialogContent open={open} overlayClassName={byKey ? "animate-none!" : undefined} className={cn(byKey && "animate-none!")}>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>
@@ -144,7 +138,7 @@ export function TypedNoteDialog({
             onSend(v ? { voice: v } : { text, source })
           }}
         />
-      </DialogContent>
+      </KeyboardDialogContent>
     </Dialog>
   )
 }

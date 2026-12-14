@@ -92,7 +92,7 @@ export type RelateResult = { ok: true; created: boolean; kind: RelationKind; fro
  * follows: new card → earlier card; from_feedback: card → feedback item; related: as given.
  * `from_feedback` accepts the two the other way round and swaps them.
  */
-export async function addRelation(env: Env, a: RelationRef, b: RelationRef, kind: RelationKind, opts: { by?: string } = {}): Promise<RelateResult> {
+export async function addRelation(env: Env, a: RelationRef, b: RelationRef, kind: RelationKind, opts: { by?: string; actor?: "agent" | "me" } = {}): Promise<RelateResult> {
   if (!RELATION_KINDS.includes(kind)) return { ok: false, error: `kind must be one of ${RELATION_KINDS.join(", ")}.` }
   let from = a
   let to = b
@@ -132,7 +132,23 @@ export async function addRelation(env: Env, a: RelationRef, b: RelationRef, kind
       env.DB.prepare(`INSERT INTO card_events (card_id, at, actor, actor_name, type, body) SELECT ?, ?, 'agent', ?, 'linked', ? WHERE changes() > 0`).bind(from.id, t, opts.by || null, body),
     )
   }
-  stmts.push(eventStmt(env, from.type === "card" ? "card.linked" : "note.linked", from.id, { actor: "agent", at: t, ifChanged: true }))
+  stmts.push(eventStmt(env, from.type === "card" ? "card.linked" : "note.linked", from.id, { actor: opts.actor ?? "agent", at: t, ifChanged: true }))
+  // Linked from the app: the other side shows the new chip too, so its screen has to refresh as well (an agent's link logs one event, as before).
+  if (opts.actor === "me") stmts.push(eventStmt(env, to.type === "card" ? "card.linked" : "note.linked", to.id, { actor: opts.actor ?? "agent", at: t, ifChanged: true }))
   const [res] = await env.DB.batch(stmts)
   return { ok: true, created: (res.meta.changes ?? 0) > 0, kind, from, to }
+}
+
+/** Take a relation away (Miguel, from either side). Both sides get a change event so their screens refresh. */
+export async function removeRelation(env: Env, id: number): Promise<boolean> {
+  const row = await env.DB.prepare(`SELECT from_type, from_id, to_type, to_id FROM relations WHERE id = ? AND person = ?`).bind(id, PERSON).first<Row>()
+  if (!row) return false
+  const t = now()
+  const kind = (type: unknown) => (type === "card" ? "card.linked" : "note.linked")
+  await env.DB.batch([
+    env.DB.prepare(`DELETE FROM relations WHERE id = ? AND person = ?`).bind(id, PERSON),
+    eventStmt(env, kind(row.from_type), row.from_id as number, { actor: "me", at: t, ifChanged: true }),
+    eventStmt(env, kind(row.to_type), row.to_id as number, { actor: "me", at: t, ifChanged: true }),
+  ])
+  return true
 }
