@@ -59,7 +59,7 @@ Agents put **cards** into an always-on **store** over MCP. Miguel answers them o
 | `ack` | "I acted on this answer", with one line on what was done. |
 | `add_context` | Answer Miguel's "Ask for more" on a card. Can also replace `details`, `recommended` (the agent's pick) and `choices`; a changed pick is noted in the card's history. The card goes back to him. |
 | `get_card`, `list_cards` | Read one card with its history; list cards by project, status or text. |
-| `search` | Full-text search over cards, feedback (threads, items, comments) and projects, with filters for type, project and status. Same results as the app's search. |
+| `search` | Full-text search over cards, feedback (threads, items, comments) and projects, with filters for type, project, status, tag, priority, card kind, created date (`after`/`before`) and shared-link `url`. With no `query` it lists cards and notes by filter, newest first, across threads and projects. One query on `search_meta` (scoped by person). Notes shared into Norte keep `source_url` and `source_title` (migration 0027); `feedback_read` shows them. |
 | `decisions` | What Miguel already answered or declined in a project. Read before asking. |
 | `update_card` | Add context, links, details or a note; change the default. |
 | `link` | Attach one issue, PR or page link to a card or feedback item, in any status. Same URL updates state. |

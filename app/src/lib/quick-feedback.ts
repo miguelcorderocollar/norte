@@ -8,6 +8,10 @@ import { isNetworkError, queueNote } from "./note-outbox"
 import { sent } from "./sounds"
 import { transcribeNote, type VoiceNote } from "./voice-note"
 
+/** The page a shared note came from. */
+export type NoteSource = { url: string; title?: string }
+type Input = { text: string; source?: NoteSource } | { voice: VoiceNote }
+
 export type Placement = { itemId: number; threadId: number; threadTitle: string; projectId: string | null; projectName: string | null; inbox: boolean; pending: boolean }
 
 // Which note the Move sheet is open for. A tiny store so a toast button anywhere can open it.
@@ -45,7 +49,7 @@ function showFiling(qc: QueryClient, body: string) {
     titleSource: "fallback",
     tag: null,
     tagSource: null,
-    links: [], relations: [], statusNote: null, statusNoteAt: null,
+    links: [], relations: [], statusNote: null, statusNoteAt: null, sourceUrl: null, sourceTitle: null,
     status: "new",
     filing: true,
     seenByAgentAt: null,
@@ -67,15 +71,17 @@ const refresh = (qc: QueryClient) => ["threads", "thread", "home"].forEach((k) =
  * turned into text, filed, and routed to a project. The toast then says where it went, with a Move button.
  * Nothing is lost: a failure keeps the words or the recording and offers Retry.
  */
-function quickSend(qc: QueryClient, input: { text: string } | { voice: VoiceNote }, clientId: string = crypto.randomUUID()) {
+function quickSend(qc: QueryClient, input: Input, clientId: string = crypto.randomUUID()) {
   const id = toast.add({ title: "Filing…", description: "voice" in input ? "Turning your note into text" : input.text.slice(0, 80), type: "loading", timeout: 0 })
   // The same id on a Retry: if the first try did reach the server, it's filed once, not twice.
-  const retry = (what: { text: string } | { voice: VoiceNote }, sameId = false) => {
+  const retry = (what: Input, sameId = false) => {
     toast.close(id)
     quickSend(qc, what, sameId ? clientId : undefined)
   }
   void (async () => {
     let body: string
+    const source = "text" in input ? input.source : undefined
+    const fields = source ? { sourceUrl: source.url, sourceTitle: source.title } : {}
     try {
       body = "voice" in input ? await input.voice.text : input.text
     } catch (e) {
@@ -94,12 +100,12 @@ function quickSend(qc: QueryClient, input: { text: string } | { voice: VoiceNote
     let itemId: number
     // No connection: keep the note on the phone; it goes out (once, by clientId) when we're back.
     const keep = () => {
-      queueNote({ clientId, body })
+      queueNote({ clientId, body, ...fields })
       toast.update(id, { title: "Saved on this phone", description: "It goes out when you're back online.", type: "success", timeout: 6000 })
     }
     if (!onlineManager.isOnline()) return keep()
     try {
-      ;({ itemId } = await api<{ itemId: number; threadId: number }>("/feedback/quick", { method: "POST", json: { body, clientId } }))
+      ;({ itemId } = await api<{ itemId: number; threadId: number }>("/feedback/quick", { method: "POST", json: { body, clientId, ...fields } }))
     } catch (e) {
       if (isNetworkError(e)) return keep()
       refresh(qc)
@@ -108,7 +114,7 @@ function quickSend(qc: QueryClient, input: { text: string } | { voice: VoiceNote
         description: (e as Error).message,
         type: "error",
         timeout: 0,
-        actionProps: { children: "Retry", onClick: () => retry({ text: body }, true) },
+        actionProps: { children: "Retry", onClick: () => retry({ text: body, source }, true) },
       })
       return
     }
@@ -131,7 +137,7 @@ function quickSend(qc: QueryClient, input: { text: string } | { voice: VoiceNote
 export function useQuickFeedback() {
   const qc = useQueryClient()
   return useCallback(
-    (input: { text: string } | { voice: VoiceNote }) => {
+    (input: Input) => {
       track("quick_note", { via: "voice" in input ? "voice" : "text" })
       quickSend(qc, input)
     },

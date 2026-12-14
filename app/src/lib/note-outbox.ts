@@ -5,7 +5,7 @@ import { toast } from "@/components/ui/toast"
 import { api, ApiError } from "./api"
 
 const KEY = "norte-note-outbox"
-export type Waiting = { clientId: string; body: string }
+export type Waiting = { clientId: string; body: string; sourceUrl?: string; sourceTitle?: string }
 
 let listeners: (() => void)[] = []
 let flushing = false

@@ -31,6 +31,7 @@ export function SharePage() {
         onOpenChange={close}
         onSend={send}
         initialText={shared.text}
+        source={shared.url ? { url: shared.url, title: shared.title } : undefined}
         title="Share to Norte"
         description="Norte files it in the right project. You can move it after."
         placeholder="Add a note, or paste a link"

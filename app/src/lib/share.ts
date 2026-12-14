@@ -1,5 +1,7 @@
+import { cleanSourceTitle, normalizeSourceUrl } from "@shared/source"
+
 /** What the phone's share sheet hands over, as one note. Chrome puts the page title in `title`, the words in `text`, and often the link in either `text` or `url`. */
-export type Shared = { text: string; image: boolean }
+export type Shared = { text: string; image: boolean; /** The page shared from, kept as fields next to the text (#157). */ url?: string; title?: string }
 
 export function parseShare(search: string): Shared {
   const q = new URLSearchParams(search)
@@ -10,7 +12,15 @@ export function parseShare(search: string): Shared {
   }
   // Drop anything the other parts already contain (a link repeated in `text`, a title repeated as text).
   const unique = parts.filter((p, i) => !parts.some((o, j) => j !== i && (o.includes(p) && (o.length > p.length || j < i))))
-  return { text: unique.join("\n"), image: ["image", "images", "file", "files"].some((k) => q.has(k)) }
+  const out: Shared = { text: unique.join("\n"), image: ["image", "images", "file", "files"].some((k) => q.has(k)) }
+  // The link is the `url` param, or the first link in the text (Chrome often puts it there).
+  const url = normalizeSourceUrl(q.get("url")) ?? normalizeSourceUrl(/https?:\/\/[^\s<>"']+/.exec(`${q.get("text") ?? ""} ${q.get("title") ?? ""}`)?.[0])
+  if (url) {
+    out.url = url
+    const title = cleanSourceTitle(q.get("title"))
+    if (title && title !== q.get("url")?.trim()) out.title = title
+  }
+  return out
 }
 
 /**
