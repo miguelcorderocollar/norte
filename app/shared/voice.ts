@@ -11,8 +11,8 @@ export type VoicePrices = { audioIn: number; audioInCached: number; audioOut: nu
 
 /**
  * The realtime models a call can use. The server only ever sends an id from this list to OpenAI.
- * Prices are USD per 1M tokens (developers.openai.com/api/docs/pricing). The full model's token prices are the
- * published gpt-realtime ones, which match the "about $0.10 a minute" measured in #50.
+ * Prices are USD per 1M tokens (developers.openai.com/api/docs/pricing). Full model prices checked against
+ * OpenAI's gpt-realtime-2.1 page (2026-12-14): about $0.10 a minute, as in #50.
  * `baselinePerMin` is the rough price before any call on that model has been measured.
  */
 export const VOICE_MODELS = [
@@ -26,7 +26,7 @@ export const VOICE_MODELS = [
     id: "gpt-realtime-2.1",
     label: "Full",
     baselinePerMin: 0.1,
-    price: { audioIn: 32, audioInCached: 0.4, audioOut: 64, textIn: 4, textInCached: 0.4, textOut: 16 } as VoicePrices,
+    price: { audioIn: 32, audioInCached: 0.4, audioOut: 64, textIn: 4, textInCached: 0.4, textOut: 24 } as VoicePrices,
   },
 ] as const
 export type VoiceModelId = (typeof VOICE_MODELS)[number]["id"]
