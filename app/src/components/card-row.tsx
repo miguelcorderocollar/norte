@@ -4,11 +4,13 @@ import { ArrowRight01Icon, Clock01Icon } from "@hugeicons/core-free-icons"
 import { STATUS_LABEL, TYPE_LABEL, type Card } from "@shared/model"
 import { Button } from "@/components/ui/button"
 import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@/components/ui/item"
+import { usePrefetchCard } from "@/lib/api"
 import { ago } from "@/lib/time"
 import { PriorityMark } from "./priority"
 import { MoreContext } from "./card-view"
 import { Icon } from "./icons"
 import { ProjectMark } from "./project-icon"
+import type { CardQueue } from "@/lib/advance"
 import { SnoozeMenu, snoozeDefault, useSnooze } from "./snooze-menu"
 
 const LONG_PRESS_MS = 450
@@ -70,13 +72,17 @@ export function CardRow({
   quickSnooze = false,
   hideProject = false,
   hidePriority = false,
+  queue,
 }: {
   card: Card
   quickSnooze?: boolean
   hideProject?: boolean
   /** The list is already grouped by priority. */
   hidePriority?: boolean
+  /** The list this row sits in (card ids, in order, and where it lives): after an answer, the card page moves on to the next one. */
+  queue?: CardQueue
 }) {
+  const prefetch = usePrefetchCard()
   const [menu, setMenu] = useState(false)
   const snooze = useSnooze(card)
   const press = useLongPress(() => quickSnooze && setMenu(true))
@@ -86,7 +92,7 @@ export function CardRow({
   return (
     <div className="flex flex-col rounded-xl border bg-card">
       <div className="flex items-center">
-        <Item render={<Link to={`/cards/${card.id}`} />} className="min-w-0 flex-1 flex-nowrap gap-3 rounded-xl px-3.5 py-3 select-none [-webkit-touch-callout:none]" {...(canSnooze ? press : {})}>
+        <Item render={(props) => <Link {...props} to={`/cards/${card.id}`} state={queue} onPointerEnter={(e) => e.pointerType === "mouse" && prefetch(card.id)} />} className="min-w-0 flex-1 flex-nowrap gap-3 rounded-xl px-3.5 py-3 select-none [-webkit-touch-callout:none]" {...(canSnooze ? press : {})}>
           {!hideProject && (
             <ItemMedia variant="icon" title={card.projectName}>
               <span className="sr-only">{card.projectName}</span>

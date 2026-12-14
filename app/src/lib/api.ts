@@ -90,11 +90,33 @@ export const useCards = (q: CardQuery, opts?: { enabled?: boolean }) =>
     queryFn: () => api<Card[]>(`/cards?${qs(q)}`),
     ...opts,
   })
-export const useCard = (id: number) =>
-  useQuery({
+const fetchCard = (id: number) => api<{ card: Card; events: CardEvent[] }>(`/cards/${id}`)
+
+/** The card as the lists already hold it, so its page can open at once while the history loads. */
+export function cardFromLists(qc: QueryClient, id: number): Card | undefined {
+  for (const [, list] of qc.getQueriesData<Card[]>({ queryKey: ["cards"] })) {
+    const c = list?.find((x) => x.id === id)
+    if (c) return c
+  }
+}
+
+export const useCard = (id: number) => {
+  const qc = useQueryClient()
+  return useQuery({
     queryKey: ["card", id],
-    queryFn: () => api<{ card: Card; events: CardEvent[] }>(`/cards/${id}`),
+    queryFn: () => fetchCard(id),
+    placeholderData: () => {
+      const card = cardFromLists(qc, id)
+      return card ? { card, events: [] } : undefined
+    },
   })
+}
+
+/** Warm a card's page on mouse hover (not on touch: a flick would fetch every row; the list already holds the card) so opening it needs no wait. */
+export function usePrefetchCard() {
+  const qc = useQueryClient()
+  return (id: number) => void qc.prefetchQuery({ queryKey: ["card", id], queryFn: () => fetchCard(id), staleTime: 30_000 })
+}
 export const useProjects = (enabled = true) =>
   useQuery({
     queryKey: ["projects"],
