@@ -11,7 +11,7 @@ import {
   LinkSquare02Icon,
   Task01Icon,
 } from "@hugeicons/core-free-icons"
-import { linkLabel, linkTone, type Link } from "@shared/links"
+import { linkChipLabel, linkChipTitle, linkTone, type Link } from "@shared/links"
 import { cn } from "@/lib/utils"
 import { Icon } from "./icons"
 
@@ -28,7 +28,7 @@ export function linkIcon(l: Link) {
   return LinkSquare02Icon
 }
 
-/** Icon and state word share one colour (semantic state tokens). No state: neutral. */
+/** The icon carries the state, in one colour (semantic state tokens). No state: neutral. */
 const STATE_TEXT = {
   open: "text-state-open",
   draft: "text-muted-foreground",
@@ -60,12 +60,12 @@ export function LinkChips({ links, className }: { links: Link[]; className?: str
           href={l.url}
           target="_blank"
           rel="noreferrer"
-          title={l.title ? `${l.title} (${l.url})` : l.url}
+          title={linkChipTitle(l)}
+          aria-label={linkChipTitle(l)}
           className="inline-flex h-7 max-w-full items-center gap-1.5 rounded-md border bg-card px-2.5 text-xs text-foreground transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
         >
           <Icon icon={linkIcon(l)} size={13} className={cn("shrink-0", tone ? STATE_TEXT[tone] : "text-muted-foreground")} />
-          <span className="truncate font-medium">{linkLabel(l)}</span>
-          {tone && <span className={cn("shrink-0", STATE_TEXT[tone])}>{tone}</span>}
+          <span className="truncate font-medium">{linkChipLabel(l)}</span>
         </a>
         )
       })}

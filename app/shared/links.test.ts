@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { linkIdentity, linkLabel, mergeLinks, normalizeLink, linkTone, normalizeLinks, parseLink, readLinks } from "./links"
+import { linkIdentity, linkLabel, mergeLinks, normalizeLink, linkTone, linkChipLabel, linkChipTitle, normalizeLinks, parseLink, readLinks } from "./links"
 
 describe("parseLink", () => {
   it("GitHub issue", () => {
@@ -167,5 +167,17 @@ describe("link state", () => {
     expect(linkTone({ kind: "issue", state: "merged" })).toBe("closed")
     expect(linkTone({ kind: "issue", state: "draft" })).toBe("open")
     expect(linkTone({ kind: "issue", state: "closed" })).toBe("closed")
+  })
+})
+
+describe("chip text", () => {
+  it("drops the repo name and keeps other providers' keys", () => {
+    expect(linkChipLabel(parseLink("https://github.com/o/norte/pull/12")!)).toBe("#12")
+    expect(linkChipLabel(parseLink("https://github.com/o/norte/commit/1a2b3c4d5e")!)).toBe("1a2b3c4")
+    expect(linkChipLabel(parseLink("https://linear.app/a/issue/eng-42/x")!)).toBe("ENG-42")
+    expect(linkChipLabel(parseLink("https://example.com/x")!)).toBe("example.com")
+  })
+  it("keeps the state in the hover text", () => {
+    expect(linkChipTitle({ ...parseLink("https://github.com/o/norte/pull/12")!, state: "draft" })).toContain("draft")
   })
 })

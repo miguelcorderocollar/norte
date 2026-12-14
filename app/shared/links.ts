@@ -193,3 +193,18 @@ export function linkLabel(l: Link): string {
     return l.url
   }
 }
+
+/** The shortest chip text: no repo name, no state word (the colour says it). `norte#12` → `#12`, `norte@1a2b3c4` → `1a2b3c4`, `ENG-42` stays. */
+export function linkChipLabel(l: Link): string {
+  if (l.provider === "github" && l.key) {
+    const m = /^[^#@]+([#@])(.+)$/.exec(l.key)
+    if (m) return m[1] === "#" ? `#${m[2]}` : m[2]
+  }
+  return linkLabel(l)
+}
+
+/** Hover and screen-reader text: the full label and the state. */
+export function linkChipTitle(l: Link): string {
+  const tone = linkTone(l)
+  return [l.key ? linkLabel(l) : null, tone, l.title, l.url].filter(Boolean).join(" · ")
+}
