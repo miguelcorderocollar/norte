@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useMemo, useRef, useState } from "react"
 import { Link, useNavigate, useSearchParams } from "react-router"
 import { ArrowLeft01Icon, ArrowRight01Icon, CheckmarkCircle02Icon } from "@hugeicons/core-free-icons"
 import { kindLabel, type Card } from "@shared/model"
@@ -161,25 +161,8 @@ export function FocusPage() {
     })
   }
   // The card's keys, as in Cards: X skips, S snoozes, E writes, 1 to 4 pick and Enter sends the pick.
-  useKeys({ x: () => skip(), s: keySnooze, ...cardKeys })
-
-  // Keyboard: → or J skips, anywhere except while typing.
-  const skipRef = useRef(skip)
-  useEffect(() => {
-    skipRef.current = skip
-  })
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return
-      if (e.key !== "ArrowRight" && e.key.toLowerCase() !== "j") return
-      const t = e.target as HTMLElement | null
-      if (t?.closest("input, textarea, select, [contenteditable], [role='dialog']")) return
-      e.preventDefault()
-      skipRef.current()
-    }
-    window.addEventListener("keydown", onKey)
-    return () => window.removeEventListener("keydown", onKey)
-  }, [])
+  // → and J skip too, so a keyboard on a tablet or phone works. One rule (busy) decides when keys are ignored.
+  useKeys({ x: () => skip(), j: () => skip(), ArrowRight: () => skip(), s: keySnooze, ...cardKeys })
 
   return (
     <div className="flex flex-col gap-6">

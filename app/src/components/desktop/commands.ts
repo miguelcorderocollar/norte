@@ -31,7 +31,7 @@ export function onShellCommand(fn: (c: ShellCommand) => void) {
 /** The command palette's list (⌘K on a desktop): pages, projects and a few actions. */
 export function useCommands(enabled: boolean): Command[] {
   const navigate = useNavigate()
-  const projects = useProjects()
+  const projects = useProjects(enabled)
   const { setTheme } = useTheme()
   return useMemo(() => {
     if (!enabled) return []

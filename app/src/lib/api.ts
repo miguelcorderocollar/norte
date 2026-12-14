@@ -95,10 +95,11 @@ export const useCard = (id: number) =>
     queryKey: ["card", id],
     queryFn: () => api<{ card: Card; events: CardEvent[] }>(`/cards/${id}`),
   })
-export const useProjects = () =>
+export const useProjects = (enabled = true) =>
   useQuery({
     queryKey: ["projects"],
     queryFn: () => api<Project[]>("/projects"),
+    enabled,
   })
 /** Active and archived projects, for the Projects page. */
 export const useAllProjects = () =>
