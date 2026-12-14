@@ -8,6 +8,7 @@ import { useVoiceNote } from "@/lib/voice"
 import { transcribeNote, type VoiceNote } from "@/lib/voice-note"
 import { KeyboardDialogContent } from "./keyboard-dialog"
 import { useByKey } from "@/lib/motion"
+import { useKeyboardInset } from "@/lib/use-keyboard-inset"
 import { useQuickFeedback, type NoteSource } from "@/lib/quick-feedback"
 import { cn } from "@/lib/utils"
 import { Icon } from "./icons"
@@ -18,6 +19,9 @@ import { VoiceInput } from "./voice-input"
  * One button on every screen. Tap: it starts recording at once. Tap Send: the note is filed and an AI picks
  * the project. Next to it, a keyboard button opens a typed note, filed the same way. While recording, the two buttons
  * give way to one panel (timer, live level bars, Cancel and Send) over a lightly blurred page.
+ * Tap the blur and the panel shrinks to a small pill (dot, timer, level, Send): the page is clear and usable again,
+ * and the recording goes on while you move around. Tap the pill for the panel (and Cancel) again.
+ * This sits in the shell, outside the routes, so changing page never stops the recording.
  */
 export function QuickFeedback({ aboveTabBar }: { aboveTabBar: boolean }) {
   const send = useQuickFeedback()
@@ -28,19 +32,64 @@ export function QuickFeedback({ aboveTabBar }: { aboveTabBar: boolean }) {
   const onSend = useCallback((blob: Blob) => send({ voice: transcribeNote(blob) }), [send])
   const voice = useVoiceNote(onText, onError, onSend)
   const recording = voice.state === "recording"
-  if (pathname.startsWith("/call")) return null
+  const [small, setSmall] = useState(false)
+  const collapsed = recording && small
+  // With the keyboard up, the bottom of the screen belongs to it and to the box being typed in: the pill moves into the top bar, beside search.
+  const kb = useKeyboardInset(collapsed)
+  const atTop = collapsed && kb.inset > 0
+  const start = () => {
+    setSmall(false)
+    void voice.start()
+  }
+  // The call screen has its own mic. A recording that is already running still shows, so it's never out of sight.
+  if (pathname.startsWith("/call") && !recording) return null
+  const time = `${Math.floor(voice.seconds / 60)}:${String(voice.seconds % 60).padStart(2, "0")}`
 
   return (
     <>
-      {/* While recording the page steps back: a light scrim and blur, so the recording is the one clear thing. */}
-      {recording && <div className="fixed inset-0 z-40 bg-background/50 backdrop-blur-xs animate-in fade-in duration-200" aria-hidden />}
+      {/* While recording the page steps back: a light scrim and blur, so the recording is the one clear thing. Tap it to get the page back. */}
+      {recording && !collapsed && (
+        <button
+          type="button"
+          tabIndex={-1}
+          onClick={() => setSmall(true)}
+          aria-label="Keep recording and use the app"
+          className="fixed inset-0 z-40 cursor-default bg-background/50 backdrop-blur-xs animate-in fade-in duration-200"
+        />
+      )}
       <div
         className={cn(
-          "pointer-events-none fixed inset-x-0 z-40 flex justify-end px-4 md:right-6 md:bottom-6 md:left-auto md:px-0",
-          aboveTabBar ? "bottom-[calc(4.25rem+env(safe-area-inset-bottom))]" : "bottom-[calc(1rem+env(safe-area-inset-bottom))]",
+          // Under sheets and dialogs (z-50), like the buttons it replaces: they dim it while open and it is back when they close.
+          "pointer-events-none fixed inset-x-0 z-40 flex justify-end pl-4 md:right-6 md:left-auto md:px-0",
+          atTop ? "top-(--pill-top) pr-14" : "pr-4 md:bottom-6",
+          !atTop && (aboveTabBar ? "bottom-[calc(4.25rem+env(safe-area-inset-bottom))]" : "bottom-[calc(1rem+env(safe-area-inset-bottom))]"),
         )}
+        style={atTop ? ({ "--pill-top": `calc(${kb.top}px + 0.125rem + env(safe-area-inset-top))` } as React.CSSProperties) : undefined}
       >
-        {recording ? (
+        {collapsed ? (
+          <div
+            role="group"
+            aria-label="Recording a voice note"
+            className="pointer-events-auto flex h-12 origin-bottom-right items-center gap-1 rounded-full border bg-popover pr-1.5 text-popover-foreground shadow-lg animate-in fade-in zoom-in-90 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setSmall(false)}
+              aria-label={`Recording, ${time}. Show the recording panel`}
+              className="flex h-full items-center gap-2 rounded-l-full pr-2 pl-4 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 active:opacity-70"
+            >
+              <span className="size-2.5 shrink-0 animate-pulse rounded-full bg-destructive" aria-hidden />
+              <span className="min-w-[4ch] text-left text-sm font-semibold tabular-nums" role="timer">
+                {time}
+              </span>
+              <Waveform level={voice.level} bars={5} className="h-4 w-6" />
+            </button>
+            <Button size="sm" className="rounded-full" onClick={voice.stopAndSend} aria-label="Send note: stop recording and file it">
+              <Icon icon={SentIcon} data-icon="inline-start" />
+              Send
+            </Button>
+          </div>
+        ) : recording ? (
           <div
             role="group"
             aria-label="Recording a voice note"
@@ -50,7 +99,7 @@ export function QuickFeedback({ aboveTabBar }: { aboveTabBar: boolean }) {
               <span className="size-2.5 shrink-0 animate-pulse rounded-full bg-destructive" aria-hidden />
               <span className="text-sm font-medium">Recording</span>
               <span className="ml-auto text-2xl font-semibold tabular-nums" role="timer">
-                {Math.floor(voice.seconds / 60)}:{String(voice.seconds % 60).padStart(2, "0")}
+                {time}
               </span>
             </div>
             <Waveform level={voice.level} />
@@ -76,7 +125,7 @@ export function QuickFeedback({ aboveTabBar }: { aboveTabBar: boolean }) {
           </button>
           <button
             type="button"
-            onClick={voice.start}
+            onClick={start}
             aria-label="Add a note: record a voice note"
             className="flex size-12 items-center justify-center rounded-xl border bg-card text-foreground shadow-md transition-transform outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 active:scale-95"
           >
