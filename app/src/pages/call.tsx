@@ -72,6 +72,8 @@ function Pocket({ state, seconds, onExit }: { state: CallState; seconds: number;
     }
   }, [onExit])
   const down = () => {
+    // A second finger restarts the hold rather than stacking a timer the first finger's release can't cancel.
+    window.clearTimeout(timer.current)
     setHolding(true)
     timer.current = window.setTimeout(() => {
       haptic("tick")

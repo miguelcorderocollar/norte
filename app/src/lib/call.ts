@@ -321,7 +321,11 @@ export function useVoiceCall() {
       // so locking the phone can't keep a call going: see docs/DECISIONS.md ("Voice calls with the screen locked").
       const acquire = async () => {
         try {
-          r.wake = (await navigator.wakeLock?.request("screen")) ?? null
+          const lock = (await navigator.wakeLock?.request("screen")) ?? null
+          // The call may have ended while we waited, or an older lock may still be held: never leave one behind.
+          if (r.ending) return void lock?.release().catch(() => {})
+          void r.wake?.release().catch(() => {})
+          r.wake = lock
         } catch {
           /* not allowed: fine */
         }
