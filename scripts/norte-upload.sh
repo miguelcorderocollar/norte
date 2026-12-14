@@ -1,0 +1,1 @@
+../skills/norte/scripts/norte-upload.sh

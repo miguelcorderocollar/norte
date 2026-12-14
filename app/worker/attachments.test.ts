@@ -1,11 +1,13 @@
 import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
+import { SignJWT, exportJWK, generateKeyPair } from "jose"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { getAuth } from "./auth"
 import { MEMBER_DAILY_UPLOADS, MONTHLY_UPLOADS_CAP, STORAGE_CAP_BYTES, usageDay } from "./attachments-quota"
 import { DELETED_NOTE_KEEP_MS, PENDING_KEEP_MS, sweepAttachments } from "./attachments"
 import type { Env } from "./env"
 import { fakeD1 } from "./test/fake-d1"
+import { resetKeyCache } from "./oauth-token"
 import { SAMPLE } from "./test/images"
 import worker from "./index"
 
@@ -115,6 +117,10 @@ function setup() {
   const upload = (cookie: string, bytes: Uint8Array, type = "image/png") =>
     call("POST", "/api/attachments", { Cookie: cookie, "Content-Type": type, "Content-Length": String(bytes.length) }, bytes)
 
+  /** Upload raw bytes like an agent does (norte-upload.sh): a bearer token, or none. */
+  const agentUpload = (bearer: string | null, bytes: Uint8Array, type = "image/png", extra: Record<string, string> = {}) =>
+    call("POST", "/api/attachments", { ...(bearer && { Authorization: `Bearer ${bearer}` }), "Content-Type": type, "Content-Length": String(bytes.length), ...extra }, bytes)
+
   /** GET an image with a cookie, a bearer token, or nothing. */
   const view = (id: string, auth: { cookie?: string; bearer?: string } = {}, extra: Record<string, string> = {}) =>
     call("GET", `/api/attachments/${id}`, { ...(auth.cookie && { Cookie: auth.cookie }), ...(auth.bearer && { Authorization: `Bearer ${auth.bearer}` }), ...extra })
@@ -134,7 +140,26 @@ function setup() {
     return { text: content.filter((c) => c.type === "text").map((c) => c.text).join("\n"), content, isError: !!body.result?.isError }
   }
 
-  return { db, env, r2, signIn, api, upload, view, mcp }
+  /** An OAuth access token for a connected app, signed like Better Auth's, with the consent holding `scopes`. */
+  async function oauthToken(email: string, scopes: string[]) {
+    resetKeyCache()
+    const kid = `k-${++n}`
+    const pair = await generateKeyPair("ES256", { extractable: true })
+    const pub = await exportJWK(pair.publicKey)
+    const iso = new Date().toISOString()
+    db.prepare(`INSERT INTO jwks (id, publicKey, privateKey, createdAt, expiresAt, alg, crv) VALUES (?, ?, 'x', ?, NULL, 'ES256', ?)`).run(kid, JSON.stringify(pub), iso, pub.crv ?? null)
+    const user = db.prepare(`SELECT id FROM "user" WHERE email = ?`).get(email) as { id: string }
+    const clientId = `client-${kid}`
+    db.prepare(`INSERT INTO "oauthClient" (id, clientId, name, redirectUris, createdAt) VALUES (?, ?, 'Claude', '[]', ?)`).run(clientId, clientId, iso)
+    db.prepare(`INSERT INTO "oauthConsent" (id, clientId, userId, scopes, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?)`).run(`c-${clientId}`, clientId, user.id, JSON.stringify(scopes), iso, iso)
+    const t = Math.floor(Date.now() / 1000)
+    const token = await new SignJWT({ iss: `${ORIGIN}/api/auth`, aud: `${ORIGIN}/mcp`, azp: clientId, sub: user.id, scope: scopes.join(" "), iat: t, exp: t + 3600 })
+      .setProtectedHeader({ alg: "ES256", kid, typ: "JWT" })
+      .sign(pair.privateKey)
+    return { token, clientId }
+  }
+
+  return { db, env, r2, signIn, api, upload, agentUpload, view, mcp, oauthToken }
 }
 
 const ASK = { project: "alpha", type: "question", ask: "Is the new header right?", why: "See the screenshot.", choices: ["Yes", "No"], default_action: "Keep it", kind: "design", effort: "tap" }
@@ -408,5 +433,139 @@ describe("images: the cost guard (#91)", () => {
     expect(await sweepAttachments(s.env, t + DELETED_NOTE_KEEP_MS + 1000)).toBe(1)
     expect(s.r2.store.size).toBe(0)
     expect(s.db.prepare(`SELECT COUNT(*) AS n FROM attachments`).get()).toEqual({ n: 0 })
+  })
+})
+
+describe("images: agents upload over HTTP and attach by id", () => {
+  type Uploaded = { id: string; url: string; width: number; height: number; size: number }
+  const pending = (s: { db: { prepare(q: string): { get(...a: unknown[]): unknown } } }, id: string) =>
+    (s.db.prepare(`SELECT target_type FROM attachments WHERE id = ?`).get(id) as { target_type: string | null } | undefined)?.target_type === null
+
+  it("takes raw bytes with an agent key or an OAuth token that has write or feedback, and refuses everything else", async () => {
+    const s = await twoPeople()
+    const up = await s.agentUpload(s.ownerKey, SAMPLE.webp(1600, 900), "image/webp")
+    expect(up.status).toBe(200)
+    const img = up.json as Uploaded
+    expect(img).toMatchObject({ url: `${ORIGIN}/api/attachments/${img.id}`, width: 1600, height: 900, size: SAMPLE.webp().length })
+    // Pending and the key's person's: they and their agent see it, nobody else.
+    expect(s.db.prepare(`SELECT person, target_type, created_by, created_by_name FROM attachments WHERE id = ?`).get(img.id)).toEqual({ person: "me", target_type: null, created_by: "agent", created_by_name: "laptop" })
+    expect((await s.view(img.id, { bearer: s.ownerKey })).status).toBe(200)
+    expect((await s.view(img.id, { bearer: s.guestKey })).status).toBe(404)
+
+    // OAuth: write or feedback may upload; read only may not.
+    for (const scopes of [["write"], ["feedback"], ["read", "write", "feedback"]]) {
+      const { token } = await s.oauthToken(OWNER, scopes)
+      expect((await s.agentUpload(token, SAMPLE.png())).status).toBe(200)
+    }
+    const puts = s.r2.calls.put
+    const readOnly = await s.oauthToken(OWNER, ["read"])
+    const refused = await s.agentUpload(readOnly.token, SAMPLE.png())
+    expect(refused.status).toBe(403)
+    expect((refused.json as { error: string }).error).toMatch(/"write" or "feedback"/)
+
+    // No auth, a bad token, a revoked key, a revoked connection: nothing is stored or counted.
+    expect((await s.agentUpload(null, SAMPLE.png())).status).toBe(401)
+    expect((await s.agentUpload("nope", SAMPLE.png())).status).toBe(401)
+    const tokens = (await s.guest("GET", "/tokens")).json as { id: number }[]
+    expect((await s.agentUpload(s.guestKey, SAMPLE.png())).status).toBe(200)
+    await s.guest("DELETE", `/tokens/${tokens[0].id}`)
+    expect((await s.agentUpload(s.guestKey, SAMPLE.png())).status).toBe(401)
+    const conn = await s.oauthToken(OWNER, ["write"])
+    s.db.prepare(`DELETE FROM "oauthConsent" WHERE clientId = ?`).run(conn.clientId)
+    expect((await s.agentUpload(conn.token, SAMPLE.png())).status).toBe(401)
+    expect(s.r2.calls.put).toBe(puts + 1) // only the guest's upload before the key was revoked
+  })
+
+  it("keeps every check on the bearer route: size before the body, type, daily and monthly caps, the kill switch", async () => {
+    const s = await twoPeople()
+    // A Content-Length over 3 MB is refused before the body is read (here the body is tiny: only the header counts).
+    expect((await s.agentUpload(s.ownerKey, SAMPLE.png(), "image/png", { "Content-Length": String(3 * 1024 * 1024 + 1) })).status).toBe(413)
+    expect((await s.agentUpload(s.ownerKey, new TextEncoder().encode("<svg/>"), "image/svg+xml")).status).toBe(415)
+    expect((await s.agentUpload(s.ownerKey, SAMPLE.png(), "image/jpeg")).status).toBe(415)
+    expect(s.r2.calls.put).toBe(0)
+
+    // A member's agent has the member's daily allowance.
+    for (let i = 0; i < MEMBER_DAILY_UPLOADS; i++) expect((await s.agentUpload(s.guestKey, SAMPLE.png())).status).toBe(200)
+    const daily = await s.agentUpload(s.guestKey, SAMPLE.png())
+    expect(daily.status).toBe(429)
+    expect((daily.json as { error: string }).error).toMatch(/daily limit/)
+
+    s.db.prepare(`INSERT INTO attachment_usage (person, day, uploads) VALUES ('someone', ?, ?)`).run(usageDay(), MONTHLY_UPLOADS_CAP)
+    const { token } = await s.oauthToken(OWNER, ["write"])
+    const month = await s.agentUpload(token, SAMPLE.png())
+    expect(month.status).toBe(429)
+    expect((month.json as { error: string }).error).toMatch(/monthly limit/)
+    s.db.prepare(`DELETE FROM attachment_usage WHERE person = 'someone'`).run()
+
+    ;(s.env as { ATTACHMENTS_ENABLED?: string }).ATTACHMENTS_ENABLED = "false"
+    expect((await s.agentUpload(s.ownerKey, SAMPLE.png())).status).toBe(503)
+    expect(s.r2.calls.put).toBe(MEMBER_DAILY_UPLOADS)
+  })
+
+  it("ask, update_card and feedback_reply attach uploads by id, alone or with base64 images", async () => {
+    const s = await twoPeople()
+    const agent = s.mcp(s.ownerKey)
+    const upload = async () => ((await s.agentUpload(s.ownerKey, SAMPLE.webp(1600, 900), "image/webp")).json as Uploaded).id
+    const [a, b, c, d] = [await upload(), await upload(), await upload(), await upload()]
+
+    const asked = await agent("ask", { ...ASK, attachment_ids: [a] })
+    expect(asked.text).toMatch(/1 image attached/)
+    const cardId = Number(asked.text.match(/#(\d+)/)![1])
+    const updated = await agent("update_card", { card_id: cardId, attachment_ids: [b], attachments: [{ data: b64(SAMPLE.png()), content_type: "image/png" }] })
+    expect(updated.text).toMatch(/2 images attached/)
+    const card = (await s.owner("GET", `/cards/${cardId}`)).json as { card: { attachments: { id: string; target: string; createdBy: string }[] } }
+    expect(card.card.attachments.map((x) => x.id).slice(0, 2)).toEqual([a, b])
+    expect(card.card.attachments).toHaveLength(3)
+    expect(card.card.attachments.every((x) => x.target === "card" && x.createdBy === "agent")).toBe(true)
+
+    const item = ((await s.owner("POST", `/feedback/${s.thread.id}/items`, { body: "Header looks off" })).json as { itemId: number }).itemId
+    expect((await agent("feedback_reply", { item_id: item, body: "Fixed.", attachment_ids: [c, d] })).text).toMatch(/Comment added\.\n2 images attached/)
+    const t = (await s.owner("GET", `/feedback/${s.thread.id}`)).json as { items: { comments: { attachments: { id: string }[] }[] }[] }
+    expect(t.items[0].comments[0].attachments.map((x) => x.id)).toEqual([c, d])
+    // The phone sees them like any image.
+    expect((await s.view(c, { cookie: s.ownerCookie })).status).toBe(200)
+  })
+
+  it("refuses another person's upload, one already attached, and more than 10, and changes nothing", async () => {
+    const s = await twoPeople()
+    const agent = s.mcp(s.ownerKey)
+    const upload = async (key = s.ownerKey) => ((await s.agentUpload(key, SAMPLE.png())).json as Uploaded).id
+    const theirs = await upload(s.guestKey)
+    const used = await upload()
+    const cardId = Number((await agent("ask", { ...ASK, attachment_ids: [used] })).text.match(/#(\d+)/)![1])
+    const mine = await upload()
+    const item = ((await s.owner("POST", `/feedback/${s.thread.id}/items`, { body: "x" })).json as { itemId: number }).itemId
+    const counts = () => s.db.prepare(`SELECT (SELECT COUNT(*) FROM cards) AS cards, (SELECT COUNT(*) FROM feedback_comments) AS comments, (SELECT COUNT(*) FROM attachments WHERE target_type IS NOT NULL) AS attached`).get()
+    const before = counts()
+    const ask0 = (await s.owner("GET", `/cards/${cardId}`)).json as { card: { ask: string } }
+
+    for (const ids of [[theirs], [used], [mine, theirs], [mine, used], [mine, mine], ["00000000-0000-4000-8000-000000000000"]]) {
+      const asked = await agent("ask", { ...ASK, ask: "Another question?", attachment_ids: ids })
+      expect(asked.isError).toBe(true)
+      expect(asked.text).toMatch(/Nothing was created/)
+      const upd = await agent("update_card", { card_id: cardId, ask: "Changed title?", attachment_ids: ids })
+      expect(upd.isError).toBe(true)
+      expect(upd.text).toMatch(/Nothing changed/)
+      const reply = await agent("feedback_reply", { item_id: item, body: "see", attachment_ids: ids })
+      expect(reply.isError).toBe(true)
+      expect(reply.text).toMatch(/Nothing was posted/)
+    }
+    // The guest's own agent can't attach the owner's upload either.
+    expect((await s.mcp(s.guestKey)("feedback_reply", { item_id: item, body: "x", attachment_ids: [mine] })).isError).toBe(true)
+
+    // More than 10: in the list, with base64 added, or with what the card already has.
+    const ten: string[] = []
+    for (let i = 0; i < 10; i++) ten.push(await upload())
+    expect((await agent("ask", { ...ASK, ask: "Eleven?", attachment_ids: [...ten, mine] })).isError).toBe(true)
+    expect((await agent("ask", { ...ASK, ask: "Eleven?", attachment_ids: ten, attachments: [{ data: b64(SAMPLE.png()), content_type: "image/png" }] })).isError).toBe(true)
+    const full = await agent("update_card", { card_id: cardId, attachment_ids: ten })
+    expect(full.isError).toBe(true)
+    expect(full.text).toMatch(/has 1 images; at most 10/)
+
+    expect(counts()).toEqual(before)
+    expect(((await s.owner("GET", `/cards/${cardId}`)).json as { card: { ask: string } }).card.ask).toBe(ask0.card.ask)
+    for (const id of [theirs, mine, ...ten]) expect(pending(s, id)).toBe(true)
+    // Still usable once the request is right.
+    expect((await agent("update_card", { card_id: cardId, attachment_ids: ten.slice(0, 9) })).text).toMatch(/9 images attached/)
   })
 })

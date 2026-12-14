@@ -25,7 +25,7 @@ import {
   listProjects,
   updateProjectSettings,
 } from "./cards"
-import { asPerson, isDev, OWNER_PERSON, type Env } from "./env"
+import { asPerson, isDev, me, OWNER_PERSON, type Env } from "./env"
 import { canSeeItem, canSeeThread, personOfUser, projectRole } from "./access"
 import { createInvite, deleteInvite, getProfile, invitationToResend, listInvites, listMembers, parseInvite, parseName, peopleOverview, removePerson, renameUser, shareProject, unshareProject } from "./people"
 import { sendInvite } from "./email"
@@ -69,7 +69,7 @@ import { MoveRefusedError, addQuickItem, clearPendingRoute, itemPlacement, moveI
 import { autoTitleItem, autoTitleThread, backfillTitles } from "./titles"
 import { autoTagItem, backfillTags } from "./tags"
 import { MEMBER_AI_DAILY, takeAiCall } from "./ai-usage"
-import { isAdmin, needsAdmin } from "./admin"
+import { isAdmin, isAdminPerson, needsAdmin } from "./admin"
 import { UPLOADS_OFF, attachPending, checkPending, serveAttachment, sweepAttachments, uploadAttachment, visibleAttachment, withAttachments } from "./attachments"
 import { ADMIN_DAILY_UPLOADS, MAX_FILE_BYTES, MEMBER_DAILY_UPLOADS, MONTHLY_UPLOADS_CAP, STORAGE_CAP_BYTES, readQuota, uploadsEnabled } from "./attachments-quota"
 import { createVoiceSession, endVoiceCall, listVoiceCalls, recordVoiceAction, removeVoiceAction, voiceUsage } from "./voice"
@@ -119,7 +119,7 @@ async function refuseClosed(env: Env, id: number, o: { replay?: boolean; call?: 
  */
 const auth = () => import("./auth")
 
-type App = { Bindings: Env; Variables: { session: SignedIn | null; scopes?: ReadonlySet<string> } }
+type App = { Bindings: Env; Variables: { session: SignedIn | null; scopes?: ReadonlySet<string>; /** An agent key's or OAuth app's name, on the attachment routes. */ agent?: string } }
 // LinearRouter has no build step. The default router compiles every route into one regex on the first
 // request, which a new isolate (most of Norte's traffic) pays each time (#83). ~70 routes scan in microseconds.
 const app = new Hono<App>({ router: new LinearRouter() })
@@ -225,7 +225,12 @@ app.all("/mcp", async (c) => {
 // The app sends its session cookie; an agent sends its bearer key or OAuth access token (the same one it
 // uses for /mcp). Access is checked on every request, before the cache or R2 are touched.
 // Registered ahead of the guarded API so an agent's token is accepted here (and only here).
-app.get("/api/attachments/:aid", async (c, next) => {
+
+/**
+ * Who is calling an attachment route. No Authorization header: the app's session (`requireMe`). Otherwise an
+ * agent key (every scope) or an OAuth access token (the scopes its connection holds now), or a 401.
+ */
+async function attachmentCaller(c: Context<App>, next: Next) {
   const header = c.req.header("Authorization") ?? ""
   if (!header) return requireMe(c, next)
   const token = header.replace(/^Bearer\s+/i, "")
@@ -233,6 +238,7 @@ app.get("/api/attachments/:aid", async (c, next) => {
   if (key) {
     c.env = asPerson(c.env, { person: key.person, userId: null })
     c.set("scopes", ALL_SCOPES)
+    c.set("agent", key.name)
     return next()
   }
   const origin = new URL(c.req.url).origin
@@ -244,14 +250,39 @@ app.get("/api/attachments/:aid", async (c, next) => {
   if (!conn) return c.json({ error: "This connection was revoked. Connect Norte again." }, 401)
   c.env = asPerson(c.env, { person: conn.person, userId })
   c.set("scopes", effectiveScopes(quick.claims.scope, conn.scopes))
+  c.set("agent", conn.name)
   return next()
-}, async (c) => {
-  const a = await visibleAttachment(c.env, c.req.param("aid"))
+}
+
+app.get("/api/attachments/:aid", attachmentCaller, async (c) => {
+  const a = await visibleAttachment(c.env, c.req.param("aid") ?? "")
   if (!a) return c.json({ error: "Not found" }, 404)
   // An OAuth app sees card images with "read" and note images with "feedback", like the tools.
   const scopes = c.get("scopes")
   if (scopes && !scopes.has(a.target === "card" || a.target === "card_answer" ? "read" : "feedback")) return c.json({ error: "Not found" }, 404)
   return serveAttachment(c.env, a, c.req.raw, c.executionCtx)
+})
+
+// Upload one image (#91): raw bytes in the body, the type in Content-Type. It waits, unattached and visible
+// only to its uploader, until a note, comment, card or answer names its id (agents: `attachment_ids` on
+// `ask`, `update_card` or `feedback_reply`). Every cap is checked here, before R2.
+app.post("/api/attachments", attachmentCaller, async (c) => {
+  // An OAuth app can upload only if it can attach somewhere: "write" (cards) or "feedback" (replies), like the tools.
+  const scopes = c.get("scopes")
+  if (scopes && !scopes.has("write") && !scopes.has("feedback"))
+    return c.json({ error: 'This connection can\'t upload images: it needs the "write" or "feedback" scope. Connect Norte again and tick one of them.' }, 403)
+  if (!uploadsEnabled(c.env)) return c.json({ error: UPLOADS_OFF }, 503)
+  // Insist on a real length, so a chunked or unlabeled body is never buffered before the size check.
+  const len = Number(c.req.header("content-length"))
+  if (!Number.isFinite(len) || len <= 0) return c.json({ error: "Send the image with a Content-Length." }, 411)
+  if (len > MAX_FILE_BYTES) return c.json({ error: `That image is over ${MAX_FILE_BYTES / 1024 / 1024} MB, the limit for one file.` }, 413)
+  const bytes = new Uint8Array(await c.req.arrayBuffer())
+  const agent = c.get("agent")
+  const admin = agent ? await isAdminPerson(c.env, me(c.env)) : await isAdmin(c.env, c.get("session"))
+  const r = await uploadAttachment(c.env, bytes, c.req.header("content-type"), agent ? { actor: "agent", name: agent, admin } : { actor: "me", admin })
+  if (!r.ok) return c.json({ error: r.error }, r.status)
+  const a = r.attachment
+  return c.json(agent ? { id: a.id, url: new URL(c.req.url).origin + a.url, width: a.width, height: a.height, size: a.size, contentType: a.contentType } : a)
 })
 
 // ---------- API (the web app) ----------
@@ -637,18 +668,6 @@ api.post("/feedback/items/:id/comments", async (c) => {
   }
 })
 
-// Upload one image (#91): raw bytes in the body, the type in Content-Type. It waits, unattached and visible
-// only to you, until a note, comment or answer names its id. Every cap is checked here, before R2.
-api.post("/attachments", async (c) => {
-  if (!uploadsEnabled(c.env)) return c.json({ error: UPLOADS_OFF }, 503)
-  // Insist on a real length, so a chunked or unlabeled body is never buffered before the size check.
-  const len = Number(c.req.header("content-length"))
-  if (!Number.isFinite(len) || len <= 0) return c.json({ error: "Send the image with a Content-Length." }, 411)
-  if (len > MAX_FILE_BYTES) return c.json({ error: `That image is over ${MAX_FILE_BYTES / 1024 / 1024} MB, the limit for one file.` }, 413)
-  const bytes = new Uint8Array(await c.req.arrayBuffer())
-  const r = await uploadAttachment(c.env, bytes, c.req.header("content-type"), { actor: "me", admin: await isAdmin(c.env, c.get("session")) })
-  return r.ok ? c.json(r.attachment) : c.json({ error: r.error }, r.status)
-})
 // Image storage for Settings: used and the caps. App-wide numbers, so the admin's only.
 api.get("/storage", async (c) => {
   const admin = await isAdmin(c.env, c.get("session"))
