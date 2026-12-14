@@ -397,7 +397,7 @@ If Miguel already declined or answered something similar, you get that back inst
     () => ({
       title: "Check for Miguel's answers",
       description:
-        "Get answers to act on, plus declined/defaulted outcomes and new notes (feedback). Call at the start of a session, before planning, before spawning agents, every so often in long work, and when Miguel says 'check the answers'. Answered cards stay listed until you `ack` them. The reply ends with a cursor: pass it back as `since` next time to also see everything that changed in between (cards asked, answered, withdrawn, notes added or moved, by anyone).",
+        "Get answers to act on, plus declined/defaulted outcomes and new notes (feedback). Call at the start of a session, before planning, before spawning agents, every so often in long work, and when Miguel says 'check the answers'. Answered cards stay listed until you `ack` them. The reply ends with a cursor: pass it back as `since` next time to also see everything that changed in between (cards asked, answered, withdrawn, notes added or moved), except your own pickups.",
       inputSchema: {
         project: z.string().optional().describe("Limit to one project (recommended). Omit to see everything."),
         agent: z.string().optional().describe("Your harness/agent name, for the history"),
@@ -424,7 +424,8 @@ If Miguel already declined or answered something similar, you get that back inst
       if (!parts.length) parts.push("Nothing new from Miguel.")
       // After checkForAgent, so the cursor is already past the deliveries this call just logged.
       const ch = await changesForAgent(env, { after: since ?? null, project: project ? slugify(project) : undefined, notes: canFeedback })
-      if (since !== undefined) parts.push(ch.changes.length ? `## Changes since ${since} (${ch.changes.length}${ch.more ? "+" : ""})\n\n${ch.changes.map(changeLine).join("\n")}` : `No changes since ${since}.`)
+      if (ch.reset) parts.push(`Cursor is out of date; use the new one. Changes since ${since} can't be listed (too old, or from another Norte). Re-read what you need with \`list_cards\` or \`feedback_read\`.`)
+      else if (since !== undefined) parts.push(ch.changes.length ? `## Changes since ${since} (${ch.changes.length}${ch.more ? "+" : ""})\n\n${ch.changes.map(changeLine).join("\n")}` : `No changes since ${since}.`)
       parts.push(
         `Still waiting on Miguel: ${r.waiting} card(s).${r.answered.length ? "\nAfter acting on an answer, call `ack` with one line on what you did. If an answer isn't for your work (different branch/thread), leave it for the right agent." : ""}`,
       )

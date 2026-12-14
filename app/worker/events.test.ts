@@ -187,6 +187,12 @@ describe("every note mutation writes exactly one event", () => {
     // A status with a note: the note goes on as a comment, but it's one change and one event.
     expect(await written(db, () => setItemStatus(env, n, "wont_do", "me", "Not now"))).toEqual(one("note.status", n, "me"))
     expect(db.prepare(`SELECT body FROM feedback_comments WHERE item_id = ? ORDER BY id`).all(n)).toEqual([{ body: "More" }, { body: "Not now" }])
+    // A bare status change leaves the thread where it is in the list (as before #153); a note with it moves it up.
+    db.prepare(`UPDATE feedback_threads SET updated_at = 1 WHERE id = ?`).run(thread)
+    await setItemStatus(env, n, "seen", "me")
+    expect(db.prepare(`SELECT updated_at FROM feedback_threads WHERE id = ?`).get(thread)).toEqual({ updated_at: 1 })
+    await setItemStatus(env, n, "addressed", "me", "Done")
+    expect((db.prepare(`SELECT updated_at FROM feedback_threads WHERE id = ?`).get(thread) as { updated_at: number }).updated_at).toBeGreaterThan(1)
     expect(await written(db, () => moveItem(env, n, { projectId: "q" }))).toEqual(one("note.moved", n, "me", "q"))
     expect(await written(db, () => deleteItem(env, n))).toEqual(one("note.deleted", n, "me", "q"))
     expect(await written(db, () => restoreItem(env, n))).toEqual(one("note.restored", n, "me", "q"))
@@ -239,7 +245,14 @@ describe("every note mutation writes exactly one event", () => {
       ...one("note.status", b, "agent"),
     ])
     expect(await written(db, () => addItemLink(env, a, { provider: "url", kind: "other", url: "https://example.com/2" }))).toEqual(one("note.linked", a, "agent"))
-    await deleteItem(env, b)
+    // A note deleted between setItemStatuses' read and its write: the status update misses, so no event.
+    const batch = env.DB.batch.bind(env.DB)
+    env.DB.batch = (async (stmts: D1PreparedStatement[]) => {
+      db.prepare(`UPDATE feedback_items SET deleted_at = 1 WHERE id = ?`).run(b)
+      env.DB.batch = batch
+      return batch(stmts)
+    }) as typeof env.DB.batch
+    expect(await written(db, () => setItemStatuses(env, [{ id: b, status: "wont_do" }]))).toEqual([])
     expect(await written(db, () => setItemStatus(env, b, "addressed", "agent"))).toEqual([])
     // Only Miguel's own notes can be edited: an agent's note stays as it is, with no event.
     const mine = await addItem(env, thread, "x", "agent", "a")
@@ -315,6 +328,38 @@ describe("GET /api/changes", () => {
     counter.queries = 0
     await get("/api/changes?after=0")
     expect(counter.queries).toBe(1)
+  })
+
+  it("says reset for a cursor from another database or older than the pruned log, in the same one query", async () => {
+    const { db, env, get, counter } = await app()
+    for (const id of [1, 2, 3, 4]) card(db, id)
+    for (const id of [1, 2, 3, 4]) await answerCard(env, id, { choice: "Yes", via: "tap" }) // events 1..4
+    counter.queries = 0
+    // Newer than the newest event: not ours.
+    expect((await get("/api/changes?after=900")).body).toEqual({ events: [], cursor: 4, more: false, reset: true })
+    expect(counter.queries).toBe(1)
+    // Events 1 and 2 pruned: a cursor at 1 or 2 still follows on from 3; 0 means "from the start".
+    db.exec(`DELETE FROM events WHERE id <= 2`)
+    expect((await get("/api/changes?after=2")).body.events.map((e) => e.id)).toEqual([3, 4])
+    expect((await get("/api/changes?after=0")).body.reset).toBeUndefined()
+    db.exec(`DELETE FROM events WHERE id <= 3`)
+    expect((await get("/api/changes?after=2")).body).toEqual({ events: [], cursor: 4, more: false, reset: true })
+    // The newest cursor is not stale, with or without filters that match nothing.
+    expect((await get("/api/changes?after=4&project=q")).body).toEqual({ events: [], cursor: 4, more: false })
+  })
+
+  it("accepts known kinds only, and at most 20", async () => {
+    const { get } = await app()
+    expect((await get("/api/changes?after=0&kind=card,note.added,thread")).status).toBe(200)
+    const bad = await get("/api/changes?after=0&kind=card.nope")
+    expect(bad.status).toBe(400)
+    expect(bad.body.error).toContain("card.nope")
+    // 49+ values used to go over D1's 100 bound-parameter limit and fail with a 500.
+    const many = Array.from({ length: 49 }, (_, i) => (i % 2 ? "card.answered" : "card.x" + i)).join(",")
+    expect((await get(`/api/changes?after=0&kind=${many}`)).status).toBe(400)
+    const tooMany = ["card", "note", "thread", "card.created", "card.merged", "card.updated", "card.linked", "card.answered", "card.declined", "card.undone", "card.deferred", "card.undeferred", "card.priority", "card.note", "card.note_removed", "card.needs_info", "card.context_added", "card.delivered", "card.picked_up", "card.withdrawn", "card.defaulted"]
+    expect((await get(`/api/changes?after=0&kind=${tooMany.join(",")}`)).status).toBe(400)
+    expect((await get(`/api/changes?after=0&kind=${tooMany.slice(0, 20).join(",")}`)).status).toBe(200)
   })
 })
 
@@ -402,6 +447,16 @@ describe("MCP check since", () => {
     const next = cursorOf(r)
     expect(next).toBeGreaterThan(0)
     expect(await check({ project: "p", since: next })).toContain(`No changes since ${next}.`)
+  })
+
+  it("tells the agent when its cursor is out of date", async () => {
+    const { db, env, check } = await mcp()
+    card(db, 1)
+    await answerCard(env, 1, { choice: "Yes", via: "tap" })
+    const r = await check({ project: "p", since: 500 })
+    expect(r).toContain("Cursor is out of date; use the new one.")
+    expect(cursorOf(r)).toBe(2) // 1: answered, 2: this check delivered it
+    expect(await check({ project: "p", since: cursorOf(r) })).toContain("No changes since 2.")
   })
 
   it("leaves out notes for a connection without the feedback scope", async () => {

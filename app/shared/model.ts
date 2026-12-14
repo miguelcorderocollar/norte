@@ -197,8 +197,12 @@ export type ChangeEvent = {
   at: number
 }
 
-/** `GET /api/changes?after=`: the events after the cursor, oldest first, and the cursor to send next time. */
-export type ChangesPage = { events: ChangeEvent[]; cursor: number; more: boolean }
+/**
+ * `GET /api/changes?after=`: the events after the cursor, oldest first, and the cursor to send next time.
+ * `reset`: the cursor was out of date (older than the pruned log) or not one of ours (newer than the newest
+ * event). No events; `cursor` is the current one. Reload what you show, then follow from there.
+ */
+export type ChangesPage = { events: ChangeEvent[]; cursor: number; more: boolean; reset?: boolean }
 
 export const PROJECT_STAGES = ["building", "live"] as const
 export type ProjectStage = (typeof PROJECT_STAGES)[number]

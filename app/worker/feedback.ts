@@ -221,6 +221,8 @@ export async function setItemStatuses(
     try {
       const stmts = [
         env.DB.prepare(`UPDATE feedback_items SET status = ?, status_note = ?, status_note_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL`).bind(it.status, note, note ? t : null, t, it.id),
+        // Right after the status update: logged only if it applied (a note deleted since the read gets none).
+        eventStmt(env, "note.status", it.id, { actor: "agent", at: t, ifChanged: true }),
       ]
       let stored: Link | undefined
       let links = row.links
@@ -229,7 +231,6 @@ export async function setItemStatuses(
         stored = links.find((x) => linkIdentity(x) === linkIdentity(it.link!)) ?? it.link
         stmts.push(env.DB.prepare(`UPDATE feedback_items SET links = ?, updated_at = ? WHERE id = ?`).bind(JSON.stringify(links), t, it.id))
       }
-      stmts.push(eventStmt(env, "note.status", it.id, { actor: "agent", at: t }))
       await env.DB.batch(stmts)
       row.links = links
       threads.add(row.threadId)
@@ -306,7 +307,8 @@ export async function setItemStatus(env: Env, itemId: number, status: FeedbackSt
     return res.meta.changes > 0
   }
   // Miguel's note goes on as a comment, in the same batch. Each statement after the update runs only if the
-  // one before it wrote a row, so a deleted note gets neither. One event: the status change.
+  // one before it wrote a row, so a deleted note gets neither. One event: the status change. As before #153,
+  // only a comment moves the thread up the list; a bare status change doesn't.
   const stmts = [
     env.DB.prepare(`UPDATE feedback_items SET status = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL`).bind(status, t, itemId),
     eventStmt(env, "note.status", itemId, { actor: "me", at: t, ifChanged: true }),
@@ -314,9 +316,9 @@ export async function setItemStatus(env: Env, itemId: number, status: FeedbackSt
   if (text) {
     stmts.push(
       env.DB.prepare(`INSERT INTO feedback_comments (item_id, author, author_name, body, seen_by_agent_at, seen_by_me_at, created_at) SELECT ?, 'me', NULL, ?, NULL, ?, ? WHERE changes() > 0`).bind(itemId, text, t, t),
+      env.DB.prepare(`UPDATE feedback_threads SET updated_at = ? WHERE id = (SELECT thread_id FROM feedback_items WHERE id = ?) AND changes() > 0`).bind(t, itemId),
     )
   }
-  stmts.push(env.DB.prepare(`UPDATE feedback_threads SET updated_at = ? WHERE id = (SELECT thread_id FROM feedback_items WHERE id = ? AND deleted_at IS NULL)`).bind(t, itemId))
   const [res] = await env.DB.batch(stmts)
   return res.meta.changes > 0
 }

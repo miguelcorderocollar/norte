@@ -106,7 +106,7 @@ For each answer:
 
 If `check` is long, pass `compact: true` for one line per card (id, title, his answer), then `get_card` for the ones you need in full. `list_cards` takes `compact` too.
 
-**What changed since last time.** Every `check` reply ends with `Cursor: N`. Keep it (in your notes or plan), and pass it back as `since: N` on your next `check`: the reply then also lists everything that changed in between, oldest first, one line each (cards asked, answered, withdrawn, defaulted; notes added, moved, commented; by Miguel, agents or Norte). Up to 30 at a time; if it says more are waiting, `check` again with the new cursor. Without `since` you get only the cursor. Use it in long sessions and watchers instead of re-reading every card.
+**What changed since last time.** Every `check` reply ends with `Cursor: N`. Keep it (in your notes or plan), and pass it back as `since: N` on your next `check`: the reply then also lists everything that changed in between, oldest first, one line each (cards asked, answered, withdrawn, defaulted; notes added, moved, commented; by Miguel, agents or Norte, except your own pickups). Up to 30 at a time; if it says more are waiting, `check` again with the new cursor. Without `since` you get only the cursor. If it says the cursor is out of date (older than 30 days, or from another Norte), re-read what you need and use the new cursor. Use it in long sessions and watchers instead of re-reading every card.
 
 Outcomes:
 - **declined**: drop it. Don't re-ask unless something big changed.

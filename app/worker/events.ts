@@ -1,4 +1,4 @@
-import type { ChangeEvent, ChangeKind, ChangesPage } from "@shared/model"
+import { CHANGE_KINDS, type ChangeEvent, type ChangeKind, type ChangesPage } from "@shared/model"
 import { PERSON, type Env } from "./env"
 import { now } from "./util"
 
@@ -67,9 +67,36 @@ const rowToEvent = (r: EventRow): ChangeEvent => ({
 
 export const CHANGES_LIMIT = 100
 export const CHANGES_MAX = 500
+/** At most this many `kind` filters per call. Each takes two bound values, and D1 allows 100 per query. */
+export const KINDS_MAX = 20
+
+const PREFIXES = ["card", "note", "thread"]
 
 /**
- * What happened after a cursor, oldest first, for this person. One indexed query (#83).
+ * Check `kind` filters: each one a known kind (`card.answered`) or a whole group (`card`, `note`, `thread`),
+ * at most KINDS_MAX. Returns the list, or an error message.
+ */
+export function parseKinds(v: string[] | undefined): { ok: true; kinds?: string[] } | { ok: false; error: string } {
+  if (!v?.length) return { ok: true }
+  const kinds = [...new Set(v)]
+  if (kinds.length > KINDS_MAX) return { ok: false, error: `Send at most ${KINDS_MAX} kinds.` }
+  const bad = kinds.filter((k) => !PREFIXES.includes(k) && !(CHANGE_KINDS as readonly string[]).includes(k))
+  if (bad.length) return { ok: false, error: `Unknown kind: ${bad.join(", ")}. Use card, note, thread or one of ${CHANGE_KINDS.join(", ")}.` }
+  return { ok: true, kinds }
+}
+
+/** The person's oldest and newest event ids, as SQL to join in, so bounds come with the page in one query. */
+const BOUNDS = `(SELECT MIN(id) AS lo, MAX(id) AS hi FROM events WHERE person = ?)`
+
+/**
+ * A cursor we can't follow: newer than the newest event (not ours, e.g. from another database) or older than
+ * the pruned log (events after it are gone). 0 is always fine: "from the start".
+ */
+const stale = (after: number, lo: number | null, hi: number | null) => after > (hi ?? 0) || (after > 0 && lo !== null && after < lo - 1)
+
+/**
+ * What happened after a cursor, oldest first, for this person. One indexed query (#83), which also brings the
+ * log's bounds, so a stale cursor comes back as `reset` instead of silent gaps.
  * `after` null means "from now on": no events, just the current cursor. `cursor` is what to send next time;
  * `more` says another page is waiting.
  */
@@ -82,22 +109,29 @@ export async function listChanges(
     return { events: [], cursor: r?.id ?? 0, more: false }
   }
   const limit = Math.min(Math.max(Math.floor(opts.limit ?? CHANGES_LIMIT), 1), CHANGES_MAX)
-  const where = [`person = ?`, `id > ?`]
-  const binds: unknown[] = [PERSON, opts.after]
+  const on = [`e.person = ?`, `e.id > ?`]
+  const binds: unknown[] = [PERSON, PERSON, opts.after]
   if (opts.project) {
-    where.push(`project_id = ?`)
+    on.push(`e.project_id = ?`)
     binds.push(opts.project)
   }
   if (opts.kinds?.length) {
     // `card` matches every card.* kind; `card.answered` only that one.
-    where.push(`(${opts.kinds.map(() => `(kind = ? OR kind LIKE ?)`).join(" OR ")})`)
+    on.push(`(${opts.kinds.map(() => `(e.kind = ? OR e.kind LIKE ?)`).join(" OR ")})`)
     for (const k of opts.kinds) binds.push(k, `${k}.%`)
   }
-  const { results } = await env.DB.prepare(`SELECT id, kind, subject_id, project_id, actor, at FROM events WHERE ${where.join(" AND ")} ORDER BY id LIMIT ?`)
+  // The bounds row LEFT JOINs the page: with no matching events there is still one row, with the bounds and null ids.
+  const { results } = await env.DB.prepare(
+    `SELECT e.id, e.kind, e.subject_id, e.project_id, e.actor, e.at, b.lo, b.hi FROM ${BOUNDS} b
+     LEFT JOIN events e ON ${on.join(" AND ")} ORDER BY e.id LIMIT ?`,
+  )
     .bind(...binds, limit + 1)
-    .all<EventRow>()
-  const more = results.length > limit
-  const events = results.slice(0, limit).map(rowToEvent)
+    .all<EventRow & { lo: number | null; hi: number | null }>()
+  const { lo, hi } = results[0] ?? { lo: null, hi: null }
+  if (stale(opts.after, lo, hi)) return { events: [], cursor: hi ?? 0, more: false, reset: true }
+  const rows = results.filter((r) => r.id !== null)
+  const more = rows.length > limit
+  const events = rows.slice(0, limit).map(rowToEvent)
   return { events, cursor: events.at(-1)?.id ?? opts.after, more }
 }
 
@@ -120,10 +154,10 @@ export const AGENT_CHANGES_LIMIT = 30
  * `notes: false` leaves out note and thread events (a connection without the feedback scope).
  */
 export async function changesForAgent(env: Env, opts: { after: number | null; project?: string; notes: boolean }) {
-  const top = env.DB.prepare(`SELECT COALESCE(MAX(id), 0) AS id FROM events WHERE person = ?`).bind(PERSON)
+  const top = env.DB.prepare(`SELECT MIN(id) AS lo, MAX(id) AS hi FROM events WHERE person = ?`).bind(PERSON)
   if (opts.after === null) {
-    const r = await top.first<{ id: number }>()
-    return { changes: [] as AgentChange[], cursor: r?.id ?? 0, more: false }
+    const r = await top.first<{ hi: number | null }>()
+    return { changes: [] as AgentChange[], cursor: r?.hi ?? 0, more: false, reset: false }
   }
   const where = [`e.person = ?`, `e.id > ?`, `e.kind != 'card.delivered'`]
   const binds: unknown[] = [PERSON, opts.after]
@@ -146,9 +180,10 @@ export async function changesForAgent(env: Env, opts: { after: number | null; pr
     ).bind(...binds, AGENT_CHANGES_LIMIT + 1),
     top,
   ])
+  const { lo, hi } = ((max.results?.[0] ?? {}) as { lo?: number | null; hi?: number | null })
+  if (stale(opts.after, lo ?? null, hi ?? null)) return { changes: [] as AgentChange[], cursor: hi ?? 0, more: false, reset: true }
   const rows = (page.results ?? []) as (EventRow & { title: string | null })[]
   const more = rows.length > AGENT_CHANGES_LIMIT
   const changes = rows.slice(0, AGENT_CHANGES_LIMIT).map((r) => ({ ...rowToEvent(r), title: r.title ?? null }))
-  const newest = ((max.results?.[0] as { id?: number } | undefined)?.id ?? 0) as number
-  return { changes, cursor: more ? changes.at(-1)!.id : Math.max(newest, opts.after), more }
+  return { changes, cursor: more ? changes.at(-1)!.id : Math.max(hi ?? 0, opts.after), more, reset: false }
 }

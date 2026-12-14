@@ -24,7 +24,7 @@ import {
   updateProjectSettings,
 } from "./cards"
 import { isDev, type Env } from "./env"
-import { listChanges, parseCursor } from "./events"
+import { listChanges, parseCursor, parseKinds } from "./events"
 import {
   addComment,
   addItem,
@@ -180,7 +180,9 @@ api.get("/changes", async (c) => {
   const after = parseCursor(q.after)
   const limit = parseCursor(q.limit)
   if (after === "bad" || limit === "bad") return c.json({ error: "after and limit must be whole numbers." }, 400)
-  return c.json(await listChanges(c.env, { after, limit: limit ?? undefined, project: q.project || undefined, kinds: list(q.kind) }))
+  const kinds = parseKinds(list(q.kind))
+  if (!kinds.ok) return c.json({ error: kinds.error }, 400)
+  return c.json(await listChanges(c.env, { after, limit: limit ?? undefined, project: q.project || undefined, kinds: kinds.kinds }))
 })
 
 api.get("/cards", async (c) => {
