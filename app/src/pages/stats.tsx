@@ -78,7 +78,9 @@ function Body({ stats }: { stats: Stats }) {
         <WeeklyChart title="Cards answered" description="Questions, offers and approvals you answered" weeks={weeks} field="answered" unit="answered" />
         <WeeklyChart title="Tasks done" description="Tasks you marked Done" weeks={weeks} field="tasks" unit="done" />
         <WeeklyChart title="Notes written" description="Quick notes and thread notes" weeks={weeks} field="feedback" unit="notes" />
-        <Outcomes o={stats.outcomes} />
+        <div className="order-last @3xl:order-none">
+          <Outcomes o={stats.outcomes} />
+        </div>
         <div className="@3xl:col-span-2">
           <AnswerTimes stats={stats} />
         </div>

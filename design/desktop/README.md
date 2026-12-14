@@ -28,14 +28,14 @@ Keys never fire while you type, with a modifier held, or inside a dialog. `Esc` 
 | Key | What it does |
 | --- | --- |
 | `J` / `K` (or the arrows) | Next and previous in the list. The detail follows. |
-| `Enter` | Send the picked choice. In Notes: go to the composer. |
+| `Enter` | Send the picked choice. In Notes: go to the composer. On a focused button, link or tab it does that control's own action. |
 | `1` to `4` | Pick a choice. The number shows on each choice. |
 | `E` | Write an answer (cursor in the reply box). |
 | `S` | Snooze for a day. |
 | `X` | Skip to the next card. |
-| `/` | Search. |
+| `/` | Search and commands. |
 | `N` | New note. In a thread it goes to the composer; elsewhere it opens a quick note that Norte files. |
-| `⌘K` | Search now. The command palette in phase 2. |
+| `⌘K` | Search and commands. Works while you type. |
 | `?` | The list of shortcuts. |
 
 `2` then `Enter` answers a card and moves to the next one. That is the whole loop.
@@ -49,19 +49,19 @@ Shortcuts press the same buttons a click would (`data-kbd` on the choices and th
 | **Cards** | List on the left (tabs for Waiting, Tasks, Answered, Done, All; filters behind one button). The chosen card on the right. `/cards` opens the first card. After an answer the next card opens. | Built |
 | **Card detail** | The phone's card, with its facts and history beside it when there is room. Snooze, previous and next in the bar. | Built |
 | **Notes** | Threads on the left, grouped by project. The thread on the right, oldest note first, with the composer pinned at the bottom. Opens where something is new. | Built |
-| **Focus** | No list: one card in the middle at reading width, as calm as on the phone. The queue's doors (project, kind, quick) become a quiet strip on the left. `X` skips, `S` snoozes, `1` to `4` and `Enter` answer. | Phase 2 |
-| **Home** | Two columns: the doors on the left, "picked up lately" and what is blocking on the right. | Phase 2 |
-| **Projects** | List of projects on the left, the project (stage, guidelines, toggles) on the right. | Phase 2 |
-| **Settings** | Sections on the left (Notifications, Agents, Voice, Feel), the section on the right. Stats is one of the sections. | Phase 2 |
-| **Stats** | A wider grid of the same charts, inside Settings. | Phase 2 |
-| **Command palette** | `⌘K`: search plus commands (go to a page, a project, new note, new thread, theme). | Phase 2 |
+| **Focus** | No list: one card in the middle at reading width, as calm as on the phone. `X` skips, `S` snoozes until tomorrow (with an undo), `E` writes, `1` to `4` and `Enter` answer. | Built |
+| **Home** | Two columns: the ways in on the left (what is blocking, then the doors), what has been happening on the right (tasks, replies, recently acted on). | Built |
+| **Projects** | Projects on the left, the project (its cards, decisions, notes and settings) on the right. `/projects` opens the first one. | Built |
+| **Settings** | Groups on the left (Notifications, Cards, Voice, Agents, Appearance and account, Stats), one group on the right. `/settings?section=voice` links to a group. | Built |
+| **Stats** | A group in Settings (`/settings/stats`). The charts sit two across when the pane is wide enough. | Built |
+| **Command palette** | `⌘K` or `/`: the search box also runs commands. Before you type it lists the pages and New note. Typing matches commands first (pages, each project's cards and page, theme, shortcuts), then search results. | Built |
 
-Until phase 2, the pages not yet built show in the new frame as one centred column.
+The phone gets none of this: commands only show on a desktop-sized window, and each two-pane screen is its own chunk.
 
 ## How it is built
 
 - `app/src/lib/use-desktop.ts`: one media query, `(min-width: 1024px)`.
-- `app/src/components/desktop/`: `shell.tsx` (the frame), `panes.tsx` (list, rows, empty state), `cards.tsx`, `notes.tsx`, `keys.tsx` (shortcuts and the `?` overlay), `routes.tsx` (phone or desktop for a route).
+- `app/src/components/desktop/`: `shell.tsx` (the frame), `panes.tsx` (list, rows, empty state), `cards.tsx`, `notes.tsx`, `projects.tsx`, `settings.tsx`, `keys.tsx` (shortcuts and the `?` overlay), `commands.ts` (the palette's list), `routes.tsx` (phone or desktop for a route).
 - The same hooks as the phone: `useCards`, `useCard`, `useThreads`, `useThread`, `useCardActions`, `useFeedbackActions`. Every action is still optimistic.
 - The same pieces: `CardView`, `CardContext`, `CardHistory`, `FeedbackItemView`, `StatusFilter`, `NewThread`, `VoiceInput`.
 - The desktop screens are their own chunks. A phone never downloads them.
