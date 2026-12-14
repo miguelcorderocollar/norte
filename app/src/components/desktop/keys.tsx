@@ -29,6 +29,10 @@ export function useKeys(map: Record<string, Handler>) {
         return
       }
       if (busy(e)) return
+      // Enter on a focused button, link or tab belongs to that control, so a picked answer is never sent instead.
+      // A choice button is the exception: click a choice, then Enter sends it.
+      const control = (e.target as HTMLElement | null)?.closest?.("button, a[href], summary, [role='button'], [role='tab'], [role='radio'], [role='checkbox'], [role='switch'], [role='option']")
+      if (e.key === "Enter" && control && !control.matches("[data-kbd='choice']")) return
       const handler = ref.current[e.key] ?? ref.current[e.key.toLowerCase()]
       if (!handler) return
       e.preventDefault()
