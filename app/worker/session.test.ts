@@ -14,7 +14,7 @@ const DAY = 24 * 60 * 60 * 1000
 let n = 0
 
 /** A database with the migrations applied, and a person signed in with a magic link like the phone does. */
-async function signedIn(origin = HTTP) {
+async function signedIn(origin = HTTP, callbackURL = "/") {
   const { db, DB, counter } = fakeD1()
   db.exec(`CREATE TABLE _norte_migrations (name TEXT PRIMARY KEY, at INTEGER NOT NULL)`)
   for (const f of readdirSync("migrations").sort()) {
@@ -35,7 +35,7 @@ async function signedIn(origin = HTTP) {
     link = String(m).match(/magic link for .*?: (\S+)/)?.[1] ?? link
   })
   await auth.handler(
-    new Request(`${origin}/api/auth/sign-in/magic-link`, { method: "POST", headers: { "Content-Type": "application/json", Origin: origin }, body: JSON.stringify({ email: EMAIL, callbackURL: "/" }) }),
+    new Request(`${origin}/api/auth/sign-in/magic-link`, { method: "POST", headers: { "Content-Type": "application/json", Origin: origin }, body: JSON.stringify({ email: EMAIL, callbackURL }) }),
   )
   log.mockRestore()
   const res = await auth.handler(new Request(link.replace(/^https?:\/\/[^/]+/, origin), { redirect: "manual" }))
@@ -44,7 +44,7 @@ async function signedIn(origin = HTTP) {
   const headers = (cookie: string) => new Headers({ Cookie: cookie })
   const baGet = (cookie: string) => auth.api.getSession({ headers: headers(cookie) })
   const user = db.prepare(`SELECT id FROM "user" WHERE email = ?`).get(EMAIL) as { id: string }
-  return { db, env, counter, origin, token, all: cookies.join("; "), headers, baGet, userId: user.id }
+  return { db, env, counter, origin, token, all: cookies.join("; "), headers, baGet, userId: user.id, link, location: res.headers.get("location") }
 }
 
 const setExpiry = (db: ReturnType<typeof fakeD1>["db"], ms: number) => db.prepare(`UPDATE "session" SET expiresAt = ?`).run(new Date(ms).toISOString())
@@ -194,5 +194,14 @@ describe("the API with the new session check (#83)", () => {
     s.db.exec(`UPDATE projects SET person = 'me' WHERE id = 'p'`)
     expect((await send("DELETE", s.all)).status).toBe(200)
     expect((await send("GET", s.all)).status).toBe(404)
+  })
+})
+
+describe("a share made while signed out comes back after a magic link (#148)", () => {
+  it("keeps the link short and lands on the share page with its id", async () => {
+    const s = await signedIn(HTTP, "/share?s=abcdefgh1234")
+    expect(s.link.length).toBeLessThan(2000)
+    expect(s.location).toBe(`${HTTP}/share?s=abcdefgh1234`)
+    expect(s.token).toBeTruthy()
   })
 })

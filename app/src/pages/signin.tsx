@@ -9,9 +9,21 @@ import { Field, FieldGroup, FieldLabel, FieldSeparator } from "@/components/ui/f
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { afterSignIn, authClient, oauthQuery } from "@/lib/auth"
+import { stashShare } from "@/lib/share"
 
-/** A share survives sign-in: come back to /share with its text. Everything else lands on the home page. */
-const returnTo = () => (oauthQuery() || location.pathname !== "/share" ? afterSignIn() : location.pathname + location.search)
+/** Longest callback URL worth sending as it is. Longer shares only come back if the device can keep them. */
+const MAX_RETURN = 1500
+
+/**
+ * A share survives sign-in: its text waits on the device and a short `/share?s=…` comes back (#148).
+ * Everything else lands on the home page.
+ */
+const returnTo = () => {
+  if (oauthQuery() || location.pathname !== "/share") return afterSignIn()
+  const here = location.pathname + location.search
+  if (new URLSearchParams(location.search).has("s")) return here
+  return stashShare(location.search) ?? (here.length <= MAX_RETURN ? here : "/share")
+}
 
 /** Shown when the API says nobody is signed in. Only allow-listed people get past it. */
 export function SignInPage() {
