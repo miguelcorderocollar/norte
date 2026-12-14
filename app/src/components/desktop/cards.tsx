@@ -1,18 +1,19 @@
 import { useEffect, useRef } from "react"
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router"
-import { ArrowDown01Icon, ArrowUp01Icon, Cancel01Icon, Clock01Icon, FilterHorizontalIcon } from "@hugeicons/core-free-icons"
-import { EFFORTS, KINDS, PRIORITIES, type Card } from "@shared/model"
+import { ArrowDown01Icon, ArrowUp01Icon, Cancel01Icon, Clock01Icon, FilterHorizontalIcon, UnfoldLessIcon, UnfoldMoreIcon } from "@hugeicons/core-free-icons"
+import { PRIORITIES, type Card } from "@shared/model"
 import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { toast } from "@/components/ui/toast"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { useCard, useCardActions, useCards, useProjects } from "@/lib/api"
 import { sent } from "@/lib/sounds"
 import { cn } from "@/lib/utils"
-import { groupCards, STATUS_TABS, type Group, type Tab } from "@/pages/browse"
+import { useCollapsed } from "@/lib/collapsed"
+import { groupCards, STATUS_TABS, type Tab } from "@/pages/browse"
+import { CardFilterFields, filterCount, readCardFilters } from "../card-filters"
 import { CardHistory } from "@/pages/card"
 import { cardRowBits } from "../card-row"
 import { CardContext, CardView } from "../card-view"
@@ -37,11 +38,9 @@ export function DesktopCards() {
 
   const tab = (params.get("tab") as Tab) || "waiting"
   const project = params.get("project") ?? ""
-  const kinds = params.get("kind")?.split(",").filter(Boolean) ?? []
-  const efforts = params.get("effort")?.split(",").filter(Boolean) ?? []
-  const priorities = params.get("priority")?.split(",").filter(Boolean) ?? []
+  const filters = readCardFilters(params)
+  const { kinds, efforts, priorities, group } = filters
   const q = params.get("q") ?? ""
-  const group: Group = params.get("group") === "priority" ? "priority" : "project"
   const set = (key: string, value: string | string[] | null) => {
     const next = new URLSearchParams(params)
     const v = Array.isArray(value) ? value.join(",") : value
@@ -49,7 +48,13 @@ export function DesktopCards() {
     else next.delete(key)
     setParams(next, { replace: true })
   }
-  const active = kinds.length + efforts.length + priorities.length + (group === "priority" ? 1 : 0)
+  const clear = () => {
+    const next = new URLSearchParams(params)
+    for (const key of ["priority", "kind", "effort"]) next.delete(key)
+    setParams(next, { replace: true })
+  }
+  // The project is chosen in the sidebar and shown in the pane title, so it isn't counted here.
+  const active = filterCount(filters, false)
 
   const projects = useProjects()
   const cards = useCards({
@@ -65,8 +70,14 @@ export function DesktopCards() {
     order: tab === "waiting" || tab === "tasks" ? "focus" : "recent",
   })
   const groups = groupCards(cards.data ?? [], group)
-  // The order on screen, which is the order J and K move in.
-  const order = groups.flatMap((g) => g.cards)
+  const collapsed = useCollapsed(`cards.${group}`)
+  const groupKeys = groups.map((g) => g.key)
+  const allFolded = collapsed.all(groupKeys)
+  // One project chosen in the sidebar: the pane title already says it, so there is no group label to fold.
+  const labelled = !(group === "project" && project)
+  const folded = (key: string) => labelled && collapsed.has(key)
+  // The order on screen, which is the order J and K move in. Folded groups are skipped.
+  const order = groups.flatMap((g) => (folded(g.key) ? [] : g.cards))
   const selectedId = idParam ?? order[0]?.id ?? null
   const selected = order.find((c) => c.id === selectedId)
   const listRef = useRowInView(selectedId)
@@ -114,6 +125,7 @@ export function DesktopCards() {
     x: () => move(1),
     s: () => snooze(selected),
     f: () => press("filter"),
+    z: () => press("fold"),
     "[": () => tabStep(-1),
     "]": () => tabStep(1),
     ...cardKeys,
@@ -130,6 +142,18 @@ export function DesktopCards() {
             <>
               <PaneTitle
                 action={
+                  <div className="flex items-center gap-0.5">
+                  {labelled && groups.length > 1 && (
+                    <Tooltip>
+                      <TooltipTrigger render={<Button variant="ghost" size="icon-sm" data-kbd="fold" className="text-muted-foreground" aria-label={allFolded ? "Expand all groups" : "Collapse all groups"} onClick={() => collapsed.toggleAll(groupKeys)} />}>
+                        <Icon icon={allFolded ? UnfoldMoreIcon : UnfoldLessIcon} size={18} />
+                      </TooltipTrigger>
+                      <TooltipContent>
+                        {allFolded ? "Expand all" : "Collapse all"}
+                        <Keys keys="Z" />
+                      </TooltipContent>
+                    </Tooltip>
+                  )}
                   <Popover>
                     <Tooltip>
                       <TooltipTrigger
@@ -148,41 +172,15 @@ export function DesktopCards() {
                       </TooltipContent>
                     </Tooltip>
                     <PopoverContent align="end" className="w-80 gap-3">
-                      <FilterRow label="Group by">
-                        <ToggleGroup variant="outline" size="sm" value={[group]} onValueChange={(v) => v[0] && set("group", v[0] === "project" ? null : String(v[0]))}>
-                          <ToggleGroupItem value="project">Project</ToggleGroupItem>
-                          <ToggleGroupItem value="priority">Priority</ToggleGroupItem>
-                        </ToggleGroup>
-                      </FilterRow>
-                      <FilterRow label="Kind">
-                        <ToggleGroup multiple variant="outline" size="sm" className="flex-wrap" value={kinds} onValueChange={(v) => set("kind", v as string[])}>
-                          {KINDS.map((k) => (
-                            <ToggleGroupItem key={k.id} value={k.id}>
-                              {k.label}
-                            </ToggleGroupItem>
-                          ))}
-                        </ToggleGroup>
-                      </FilterRow>
-                      <FilterRow label="Priority">
-                        <ToggleGroup multiple variant="outline" size="sm" value={priorities} onValueChange={(v) => set("priority", v as string[])}>
-                          {PRIORITIES.map((p) => (
-                            <ToggleGroupItem key={p.id} value={p.id}>
-                              {p.label}
-                            </ToggleGroupItem>
-                          ))}
-                        </ToggleGroup>
-                      </FilterRow>
-                      <FilterRow label="Effort">
-                        <ToggleGroup multiple variant="outline" size="sm" value={efforts} onValueChange={(v) => set("effort", v as string[])}>
-                          {EFFORTS.map((e) => (
-                            <ToggleGroupItem key={e.id} value={e.id}>
-                              {e.label}
-                            </ToggleGroupItem>
-                          ))}
-                        </ToggleGroup>
-                      </FilterRow>
+                      <CardFilterFields value={filters} set={set} />
+                      {active > 0 && (
+                        <Button variant="ghost" size="sm" className="self-start text-muted-foreground" onClick={clear}>
+                          Clear
+                        </Button>
+                      )}
                     </PopoverContent>
                   </Popover>
+                  </div>
                 }
               >
                 {projectName ? (
@@ -215,13 +213,13 @@ export function DesktopCards() {
                   <Skeleton key={i} className="h-10 w-full" />
                 ))}
               </div>
-            ) : order.length ? (
+            ) : groups.length ? (
               <FlipList key={search} items=":scope > section > *">
               {groups.map((g) => (
                 <section key={g.key}>
                   {/* One project chosen in the sidebar: the pane title already says it. */}
-                  {!(group === "project" && project) && (
-                    <GroupLabel>
+                  {labelled && (
+                    <GroupLabel folded={folded(g.key)} count={g.cards.length} onToggle={() => collapsed.toggle(g.key)}>
                       {group === "project" ? (
                         <>
                           <ProjectMark name={g.cards[0].projectName} icon={g.cards[0].projectIcon} accent={g.cards[0].projectAccent} imageUrl={g.cards[0].projectIconUrl} className="size-4 rounded text-[9px]" />
@@ -232,7 +230,7 @@ export function DesktopCards() {
                       )}
                     </GroupLabel>
                   )}
-                  {g.cards.map((c) => (
+                  {!folded(g.key) && g.cards.map((c) => (
                     <Row key={c.id} card={c} selected={c.id === selectedId} to={`/cards/${c.id}${search}`} hideProject={group === "project"} hidePriority={group === "priority"} onSnooze={() => snooze(c)} />
                   ))}
                 </section>
@@ -255,28 +253,23 @@ export function DesktopCards() {
   )
 }
 
-function FilterRow({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="flex flex-col gap-1.5">
-      <span className="text-xs font-semibold text-muted-foreground">{label}</span>
-      {children}
-    </div>
-  )
-}
-
 function Row({ card, selected, to, hideProject, hidePriority, onSnooze }: { card: Card; selected: boolean; to: string; hideProject: boolean; hidePriority: boolean; onSnooze: () => void }) {
   const waiting = card.status === "waiting"
   const canSnooze = waiting || card.status === "needs_info"
+  const bits = cardRowBits(card)
+  const blocking = card.blocking && waiting
   return (
     <div className="group/wrap relative">
       <Link to={to} replace aria-current={selected ? "true" : undefined} className={rowClass(selected)}>
         {!hideProject && <ProjectMark name={card.projectName} icon={card.projectIcon} accent={card.projectAccent} imageUrl={card.projectIconUrl} />}
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className={cn("line-clamp-2 text-sm leading-snug", waiting ? "font-semibold" : "font-medium")}>{card.ask}</span>
-          <span className={cn("flex items-center gap-x-1.5 truncate text-xs", selected ? "text-accent-foreground/80" : "text-muted-foreground")}>
-            {card.blocking && waiting && <span className="font-semibold text-destructive">Blocking ·</span>}
-            <span className="truncate">{cardRowBits(card).join(" · ")}</span>
-          </span>
+          <span className={cn("line-clamp-3 text-sm leading-snug", waiting ? "font-semibold" : "font-medium")}>{card.ask}</span>
+          {(blocking || bits.length > 0) && (
+            <span className={cn("flex items-center gap-x-1.5 truncate text-xs", selected ? "text-accent-foreground/80" : "text-muted-foreground")}>
+              {blocking && <span className="font-semibold text-destructive">Blocking{bits.length > 0 && " ·"}</span>}
+              <span className="truncate">{bits.join(" · ")}</span>
+            </span>
+          )}
         </span>
         {waiting && !hidePriority && <PriorityMark priority={card.priority} className={cn(canSnooze && "group-hover/wrap:invisible")} />}
       </Link>

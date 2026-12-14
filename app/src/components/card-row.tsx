@@ -5,9 +5,7 @@ import { STATUS_LABEL, TYPE_LABEL, type Card } from "@shared/model"
 import { Button } from "@/components/ui/button"
 import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@/components/ui/item"
 import { usePrefetchCard } from "@/lib/api"
-import { ago } from "@/lib/time"
 import { PriorityMark } from "./priority"
-import { MoreContext } from "./card-view"
 import { Icon } from "./icons"
 import { ProjectMark } from "./project-icon"
 import type { CardQueue } from "@/lib/advance"
@@ -54,13 +52,13 @@ function useLongPress(onOpen: () => void) {
   }
 }
 
-/** The quiet line under a row's title: type (unless it's a plain question), one word of state at most, and when. No chips: they squeezed the title. */
+/** The quiet line under a row's title: type (unless it's a plain question) and one word of state at most. Often nothing, and then the title has the row. No chips: they squeezed the title. */
 export function cardRowBits(card: Card) {
   const deferred = card.deferredUntil && card.deferredUntil > Date.now()
   const waiting = card.status === "waiting"
   const state =
     card.status === "needs_info" ? "Asked for more" : !waiting ? STATUS_LABEL[card.status] : card.followups.at(-1)?.a ? "New context" : deferred ? "Later" : null
-  return [card.type !== "question" && TYPE_LABEL[card.type], state, ago(card.updatedAt)].filter(Boolean) as string[]
+  return [card.type !== "question" && TYPE_LABEL[card.type], state].filter(Boolean) as string[]
 }
 
 /**
@@ -89,6 +87,7 @@ export function CardRow({
   const canSnooze = quickSnooze && (card.status === "waiting" || card.status === "needs_info")
   const waiting = card.status === "waiting"
   const bits = cardRowBits(card)
+  const blocking = card.blocking && waiting
   return (
     <div className="flex flex-col rounded-xl border bg-card">
       <div className="flex items-center">
@@ -100,11 +99,13 @@ export function CardRow({
             </ItemMedia>
           )}
           <ItemContent className="gap-0.5">
-            <ItemTitle className="line-clamp-2">{card.ask}</ItemTitle>
-            <ItemDescription className="flex items-center gap-x-1.5 truncate">
-              {card.blocking && waiting && <span className="font-semibold text-destructive">Blocking ·</span>}
-              <span className="truncate">{bits.join(" · ")}</span>
-            </ItemDescription>
+            <ItemTitle className="line-clamp-3">{card.ask}</ItemTitle>
+            {(blocking || bits.length > 0) && (
+              <ItemDescription className="flex items-center gap-x-1.5 truncate">
+                {blocking && <span className="font-semibold text-destructive">Blocking{bits.length > 0 && " ·"}</span>}
+                <span className="truncate">{bits.join(" · ")}</span>
+              </ItemDescription>
+            )}
           </ItemContent>
           <ItemActions className="gap-1">
             {waiting && !hidePriority && <PriorityMark priority={card.priority} />}
@@ -128,12 +129,6 @@ export function CardRow({
         )}
       </div>
       {canSnooze && <SnoozeMenu card={card} open={menu} onOpenChange={setMenu} />}
-      {/* The second level is never hidden: tap to read it here, without opening the card. */}
-      {card.details && (
-        <div className="px-3.5 pb-3">
-          <MoreContext details={card.details} />
-        </div>
-      )}
     </div>
   )
 }
