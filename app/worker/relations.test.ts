@@ -2,9 +2,11 @@ import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import { askCard, getCard, getEvents } from "./cards"
-import type { Env } from "./env"
+import { asPerson, type Env } from "./env"
 import { addItem, createThread, getThread, setItemStatus } from "./feedback"
-import { addRelation, parseTarget, removeRelation, withRelations } from "./relations"
+import { addRelation, loadRelations, parseTarget, removeRelation, withRelations } from "./relations"
+import { MARK_CLOSE, MARK_OPEN } from "@shared/model"
+import { search } from "./search"
 import { fakeD1 } from "./test/fake-d1"
 
 function setup(skip?: string) {
@@ -134,6 +136,81 @@ describe("linking from the app", () => {
     expect(await removeRelation(env, cardLink.id)).toBe(false)
     expect((await getCard(env, card.id))!.relations).toEqual([])
     expect((await getThread(env, a.threadId))!.items[0].relations).toHaveLength(1)
+  })
+})
+
+describe("who can link what (#88, #176)", () => {
+  /** Two people: "me" owns project mine, "ann" owns project hers, "bob" is a member of hers. Each project has a card and a note. */
+  async function twoPeople() {
+    const { env, db } = setup()
+    for (const [id, person, word] of [["mine", "me", "mango"], ["hers", "ann", "papaya"]] as const) {
+      db.exec(`INSERT INTO projects (id, person, name, created_at, last_activity_at) VALUES ('${id}', '${person}', '${id}', 1, 1)`)
+      db.exec(`INSERT INTO cards (project_id, type, ask, why, default_action, default_at, kind, effort, status, created_at, updated_at) VALUES ('${id}', 'question', 'Card ${word}', 'w', 'd', 1, 'ideas', 'tap', 'waiting', 1, 1)`)
+      db.exec(`INSERT INTO feedback_threads (person, project_id, title, created_at, updated_at) VALUES ('${person}', '${id}', 'T ${word}', 1, 1)`)
+      db.exec(`INSERT INTO feedback_items (thread_id, author, body, title, created_at, updated_at) VALUES ((SELECT max(id) FROM feedback_threads), 'me', 'Note ${word}', 'Note ${word}', 1, 1)`)
+    }
+    db.exec(`INSERT INTO project_members (project_id, person, added_by, created_at) VALUES ('hers', 'bob', 'ann', 1)`)
+    const id = (sql: string) => (db.prepare(sql).get() as { id: number }).id
+    const mine = { card: { type: "card" as const, id: id(`SELECT id FROM cards WHERE project_id = 'mine'`) }, note: { type: "feedback" as const, id: id(`SELECT i.id FROM feedback_items i JOIN feedback_threads t ON t.id = i.thread_id WHERE t.project_id = 'mine'`) } }
+    const hers = { card: { type: "card" as const, id: id(`SELECT id FROM cards WHERE project_id = 'hers'`) }, note: { type: "feedback" as const, id: id(`SELECT i.id FROM feedback_items i JOIN feedback_threads t ON t.id = i.thread_id WHERE t.project_id = 'hers'`) } }
+    const as = (person: string) => asPerson(env, { person, userId: null })
+    return { env, db, mine, hers, as }
+  }
+
+  it("addRelation refuses a card or note in a project the person can't see, on either end", async () => {
+    const { env, as, mine, hers } = await twoPeople()
+    const me = as("me")
+    for (const [a, b] of [[mine.card, hers.card], [hers.note, mine.card], [mine.note, hers.note], [hers.card, mine.note]]) {
+      expect(await addRelation(me, a, b, "related", { actor: "me" })).toMatchObject({ ok: false })
+    }
+    expect(await addRelation(me, mine.card, mine.note, "related", { actor: "me" })).toMatchObject({ ok: true, created: true })
+    // Nothing leaked into the other person's data.
+    expect((await loadRelations(as("ann"), "card", [hers.card.id])).get(hers.card.id)).toBeUndefined()
+    expect(env).toBeTruthy()
+  })
+
+  it("loadRelations hides a link whose other end the person can't see, even when it exists", async () => {
+    const { db, as, mine, hers } = await twoPeople()
+    // A link made by hand (as an old row or a since-removed share could leave): mine ↔ hers.
+    db.exec(`INSERT INTO relations (person, kind, from_type, from_id, to_type, to_id, created_at) VALUES ('me', 'related', 'card', ${mine.card.id}, 'card', ${hers.card.id}, 1)`)
+    expect((await loadRelations(as("me"), "card", [mine.card.id])).get(mine.card.id)).toBeUndefined()
+    expect((await loadRelations(as("ann"), "card", [hers.card.id])).get(hers.card.id)).toBeUndefined()
+    // Once the person is a member of both projects, it shows.
+    db.exec(`INSERT INTO project_members (project_id, person, added_by, created_at) VALUES ('hers', 'me', 'ann', 1)`)
+    expect((await loadRelations(as("me"), "card", [mine.card.id])).get(mine.card.id)).toMatchObject([{ other: { id: hers.card.id } }])
+  })
+
+  it("a member of a shared project can link its cards and notes, and sees them from both sides", async () => {
+    const { as, hers } = await twoPeople()
+    const bob = as("bob")
+    expect(await addRelation(bob, hers.card, hers.note, "related", { actor: "me" })).toMatchObject({ ok: true, created: true })
+    expect((await loadRelations(bob, "feedback", [hers.note.id])).get(hers.note.id)).toMatchObject([{ other: { type: "card", id: hers.card.id } }])
+    // The owner sees the member's link too; a stranger doesn't.
+    expect((await loadRelations(as("ann"), "card", [hers.card.id])).get(hers.card.id)).toHaveLength(1)
+    expect((await loadRelations(as("me"), "card", [hers.card.id])).get(hers.card.id)).toBeUndefined()
+    expect(await addRelation(as("me"), hers.card, hers.note, "related", { actor: "me" })).toMatchObject({ ok: false })
+  })
+
+  it("an agent connection (its person's env) only reaches that person's projects", async () => {
+    const { as, mine, hers } = await twoPeople()
+    const agent = as("me") // a key or OAuth connection runs as asPerson(env, { person })
+    expect(await addRelation(agent, mine.card, hers.card, "follows", { by: "bot" })).toMatchObject({ ok: false })
+    expect(await addRelation(agent, mine.card, hers.note, "from_feedback", { by: "bot" })).toMatchObject({ ok: false })
+    expect(await addRelation(agent, mine.card, mine.note, "from_feedback", { by: "bot" })).toMatchObject({ ok: true })
+  })
+
+  it("the picker's search only offers what the person can see, and members find shared items", async () => {
+    const { as } = await twoPeople()
+    const titles = async (person: string, q: string) => {
+      const r = await search(as(person), { q, type: ["card", "feedback"], limit: 20 })
+      return [...r.cards.map((c) => c.title), ...r.feedback.map((f) => f.title)].map((t) => t.split(MARK_OPEN).join("").split(MARK_CLOSE).join(""))
+    }
+    expect(await titles("me", "mango")).toContain("Card mango")
+    expect(await titles("me", "papaya")).toEqual([])
+    expect(await titles("ann", "mango")).toEqual([])
+    expect(await titles("bob", "papaya")).toContain("Card papaya")
+    expect(await titles("bob", "mango")).toEqual([])
+    expect(await titles("nobody", "papaya")).toEqual([])
   })
 })
 
