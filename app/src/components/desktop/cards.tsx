@@ -198,7 +198,7 @@ export function DesktopCards() {
                 ))}
               </div>
             ) : order.length ? (
-              <FlipList items=":scope > section > *">
+              <FlipList key={search} items=":scope > section > *">
               {groups.map((g) => (
                 <section key={g.key}>
                   {/* One project chosen in the sidebar: the pane title already says it. */}

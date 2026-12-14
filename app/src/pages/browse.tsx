@@ -212,7 +212,8 @@ export function CardsPage() {
         </div>
       ) : cards.data?.length ? (
         // Rows and group headers move as one list: a snoozed or answered row fades while the rest close the gap.
-        <FlipList className="flex flex-col gap-2" items=":scope > section > *">
+        // Keyed by the URL: a tab or filter change swaps the list at once instead of crossfading two lists.
+        <FlipList key={search} className="flex flex-col gap-2" items=":scope > section > *">
           {shown.map((g) => (
             <section key={g.key} className="flex flex-col gap-2">
               <GroupHeader by={group} group={g} />
