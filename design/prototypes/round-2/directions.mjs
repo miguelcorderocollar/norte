@@ -266,7 +266,7 @@ const quartersDir = {
       ${quarters("#FFFFFF", "", 4, 2)}
       <div class="sc-q" style="left:44px;top:52px;width:150px"><span class="who"><i class="ptile sm">n</i>norte</span><b>How should a deferred card come back?</b></div>
       <div class="sc-q" style="left:282px;top:52px;width:150px"><span class="who"><i class="ptile sm p2">c</i>cancha</span><b>Postgres or SQLite for the sync service?</b></div>
-      <div class="sc-q" style="left:44px;top:338px;width:160px"><span class="who"><i class="ptile sm p3">p</i>personal-skills</span><b>PR #12 is green. Merge?</b></div>
+      <div class="sc-q" style="left:44px;top:338px;width:160px"><span class="who"><i class="ptile sm p3">t</i>trailmap</span><b>PR #12 is green. Merge?</b></div>
       <div class="sc-q" style="left:274px;top:338px;width:160px"><span class="who"><i class="ptile sm">n</i>norte</span><b>What should the app open on?</b></div>
     </div>
     <div class="sc-tag">${spark(18)}agent’s pick, one tap</div>

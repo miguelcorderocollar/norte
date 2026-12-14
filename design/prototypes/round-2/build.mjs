@@ -213,7 +213,7 @@ const home = (d, mode) => `
     <ul class="rows">
       <li><i class="ptile">n</i><div class="t"><b>norte</b><span>A few waiting · 12 min ago</span></div>${pips(4, 5)}<span class="chev">${ico("right", 18)}</span></li>
       <li><i class="ptile p2">c</i><div class="t"><b>cancha</b><span>A couple waiting · 3 h ago</span></div>${pips(2, 5)}<span class="chev">${ico("right", 18)}</span></li>
-      <li><i class="ptile p3">p</i><div class="t"><b>personal-skills</b><span>One waiting · yesterday</span></div>${pips(1, 5)}<span class="chev">${ico("right", 18)}</span></li>
+      <li><i class="ptile p3">t</i><div class="t"><b>trailmap</b><span>One waiting · yesterday</span></div>${pips(1, 5)}<span class="chev">${ico("right", 18)}</span></li>
     </ul>
   </div>
   ${tabs("Home")}

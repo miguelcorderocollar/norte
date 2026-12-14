@@ -267,7 +267,7 @@ const browse = (d, m) => `
       ${crow("What should the app open on?", "norte, a tap, 2 days left")}
       ${crow("Postgres or SQLite for the sync service?", "cancha, real thinking, no rush")}
       ${crow("Can agents add items to feedback threads?", "norte, a minute, 3 days left")}
-      ${crow("PR #12 is green and ready. Merge?", "personal-skills, a tap, 4 days left")}
+      ${crow("PR #12 is green and ready. Merge?", "trailmap, a tap, 4 days left")}
     </div>
   </div>
   ${tabs("Browse")}
