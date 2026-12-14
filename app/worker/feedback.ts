@@ -190,7 +190,7 @@ export async function setItemStatuses(
     const note = it.note?.trim() || null
     try {
       const stmts = [
-        env.DB.prepare(`UPDATE feedback_items SET status = ?, status_note = ?, status_note_at = ?, updated_at = ? WHERE id = ?`).bind(it.status, note, note ? t : null, t, it.id),
+        env.DB.prepare(`UPDATE feedback_items SET status = ?, status_note = ?, status_note_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL`).bind(it.status, note, note ? t : null, t, it.id),
       ]
       let stored: Link | undefined
       let links = row.links
@@ -236,16 +236,19 @@ export async function setItemTitle(env: Env, itemId: number, title: string) {
   return true
 }
 
-export async function addComment(env: Env, itemId: number, body: string, author: "me" | "agent", authorName?: string) {
+/** Adds a comment. False when the note doesn't exist or was deleted, so nothing lands on a note Miguel removed. */
+export async function addComment(env: Env, itemId: number, body: string, author: "me" | "agent", authorName?: string): Promise<boolean> {
   const t = now()
+  const item = await env.DB.prepare(`SELECT thread_id FROM feedback_items WHERE id = ? AND deleted_at IS NULL`).bind(itemId).first<{ thread_id: number }>()
+  if (!item) return false
   await env.DB.prepare(
     `INSERT INTO feedback_comments (item_id, author, author_name, body, seen_by_agent_at, seen_by_me_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
   )
     .bind(itemId, author, authorName ?? null, body.trim(), author === "agent" ? t : null, author === "me" ? t : null, t)
     .run()
-  const item = await env.DB.prepare(`SELECT thread_id FROM feedback_items WHERE id = ?`).bind(itemId).first<{ thread_id: number }>()
   await env.DB.prepare(`UPDATE feedback_items SET updated_at = ? WHERE id = ?`).bind(t, itemId).run()
-  if (item) await touchThread(env, item.thread_id)
+  await touchThread(env, item.thread_id)
+  return true
 }
 
 /**
@@ -256,12 +259,12 @@ export async function setItemStatus(env: Env, itemId: number, status: FeedbackSt
   const t = now()
   const text = note?.trim() || null
   if (by === "agent") {
-    const res = await env.DB.prepare(`UPDATE feedback_items SET status = ?, status_note = ?, status_note_at = ?, updated_at = ? WHERE id = ?`)
+    const res = await env.DB.prepare(`UPDATE feedback_items SET status = ?, status_note = ?, status_note_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL`)
       .bind(status, text, text ? t : null, t, itemId)
       .run()
     return res.meta.changes > 0
   }
-  const res = await env.DB.prepare(`UPDATE feedback_items SET status = ?, updated_at = ? WHERE id = ?`).bind(status, t, itemId).run()
+  const res = await env.DB.prepare(`UPDATE feedback_items SET status = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL`).bind(status, t, itemId).run()
   if (res.meta.changes > 0 && text) await addComment(env, itemId, text, "me")
   return res.meta.changes > 0
 }

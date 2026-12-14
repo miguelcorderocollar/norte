@@ -92,6 +92,20 @@ describe("deleting a note", () => {
     expect((await search(env, { q: "quokka" })).feedback.some((h) => h.itemId === gone)).toBe(true)
   })
 
+  it("takes no replies or status changes once deleted, so Undo brings back only what Miguel saw", async () => {
+    const { env, call, ready } = setup()
+    await ready()
+    const { threadId, gone } = await seed(env)
+    await call("DELETE", `/api/feedback/items/${gone}`)
+    expect(await addComment(env, gone, "late agent reply", "agent", "bot")).toBe(false)
+    const { setItemStatus } = await import("./feedback")
+    expect(await setItemStatus(env, gone, "addressed", "agent")).toBe(false)
+    await call("POST", `/api/feedback/items/${gone}/restore`)
+    const back = (await getThread(env, threadId))!.items.find((i) => i.id === gone)!
+    expect(back.comments.map((c) => c.body)).not.toContain("late agent reply")
+    expect(back.status).not.toBe("addressed")
+  })
+
   it("is scoped to Miguel's threads and cannot touch missing notes", async () => {
     const { env, db, call, ready } = setup()
     await ready()
