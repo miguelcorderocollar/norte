@@ -30,4 +30,39 @@ describe("runScheduler", () => {
     expect(db.prepare(`SELECT COUNT(*) n FROM cards WHERE status='waiting' AND notified_at IS NOT NULL`).get()).toEqual({ n: 100 })
     expect(db.prepare(`SELECT COUNT(*) n FROM notifications`).get()).toEqual({ n: 1 })
   })
+
+  // #83: most ticks have nothing due and shouldn't read cards (or the clock).
+  function setup(settings: object) {
+    const { db, counter, DB } = fakeD1()
+    for (const f of readdirSync("migrations").sort()) db.exec(readFileSync(join("migrations", f), "utf8"))
+    db.exec(`INSERT INTO projects (id, name, created_at, last_activity_at) VALUES ('p', 'P', 1, 1)`)
+    db.prepare(`INSERT INTO settings (person, data) VALUES ('me', ?)`).run(JSON.stringify({ quietHours: null, windows: [], timezone: "UTC", ...settings }))
+    const card = (notified: number | null) =>
+      db
+        .prepare(
+          `INSERT INTO cards (project_id, type, ask, why, default_action, default_at, kind, effort, status, notified_at, created_at, updated_at)
+           VALUES ('p', 'question', 'a', 'w', 'd', ?, 'ideas', 'tap', 'waiting', ?, 1, 1)`,
+        )
+        .run(Date.now() + 1e9, notified)
+    return { db, counter, env: { DB } as unknown as Env, card }
+  }
+  const at = (hhmm: string) => Date.parse(`2026-12-14T${hhmm}:00Z`)
+
+  it("stops after a few queries when nothing is new", async () => {
+    const { counter, env, card } = setup({ notifyMode: "digest", digestTimes: ["09:00"] })
+    card(5)
+    const before = counter.queries
+    expect(await runScheduler(env, at("09:10"))).toEqual({ defaulted: 0, sent: null })
+    expect(counter.queries - before).toBeLessThanOrEqual(4)
+  })
+
+  it("sends the digest once in its hour, and nothing outside it", async () => {
+    const { db, env, card } = setup({ notifyMode: "digest", digestTimes: ["09:00"] })
+    card(null)
+    expect((await runScheduler(env, at("08:50"))).sent).toBeNull()
+    expect((await runScheduler(env, at("09:05"))).sent).not.toBeNull()
+    card(null)
+    expect((await runScheduler(env, at("09:20"))).sent).toBeNull() // slot used
+    expect(db.prepare(`SELECT COUNT(*) n FROM notifications`).get()).toEqual({ n: 1 })
+  })
 })

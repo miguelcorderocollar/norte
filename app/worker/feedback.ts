@@ -9,14 +9,14 @@ import { isPending, now, parseJson } from "./util"
 type Row = Record<string, unknown>
 
 const threadSelect = () => `SELECT t.*, p.name AS project_name,
-  (SELECT COUNT(*) FROM feedback_items i WHERE i.thread_id = t.id) AS item_count,
-  (SELECT COUNT(*) FROM feedback_items i WHERE i.thread_id = t.id AND i.status IN ('addressed', 'wont_do')) AS done_count,
-  (SELECT COUNT(*) FROM feedback_items i WHERE i.thread_id = t.id AND i.status = 'in_progress') AS in_progress_count,
-  (SELECT COUNT(*) FROM feedback_items i WHERE i.thread_id = t.id AND i.status = 'addressed' AND i.updated_at > ${Math.floor(now()) - 7 * 24 * 3600 * 1000}) AS addressed_week_count,
-  (SELECT COUNT(*) FROM feedback_items i WHERE i.thread_id = t.id AND i.author = 'me' AND i.seen_by_agent_at IS NULL)
-    + (SELECT COUNT(*) FROM feedback_comments m JOIN feedback_items i ON i.id = m.item_id WHERE i.thread_id = t.id AND m.author = 'me' AND m.seen_by_agent_at IS NULL) AS unseen_by_agent,
-  (SELECT COUNT(*) FROM feedback_items i WHERE i.thread_id = t.id AND i.author = 'agent' AND i.seen_by_me_at IS NULL)
-    + (SELECT COUNT(*) FROM feedback_comments m JOIN feedback_items i ON i.id = m.item_id WHERE i.thread_id = t.id AND m.author = 'agent' AND m.seen_by_me_at IS NULL) AS unseen_by_me
+  (SELECT COUNT(*) FROM feedback_items i WHERE i.deleted_at IS NULL AND i.thread_id = t.id) AS item_count,
+  (SELECT COUNT(*) FROM feedback_items i WHERE i.deleted_at IS NULL AND i.thread_id = t.id AND i.status IN ('addressed', 'wont_do')) AS done_count,
+  (SELECT COUNT(*) FROM feedback_items i WHERE i.deleted_at IS NULL AND i.thread_id = t.id AND i.status = 'in_progress') AS in_progress_count,
+  (SELECT COUNT(*) FROM feedback_items i WHERE i.deleted_at IS NULL AND i.thread_id = t.id AND i.status = 'addressed' AND i.updated_at > ${Math.floor(now()) - 7 * 24 * 3600 * 1000}) AS addressed_week_count,
+  (SELECT COUNT(*) FROM feedback_items i WHERE i.deleted_at IS NULL AND i.thread_id = t.id AND i.author = 'me' AND i.seen_by_agent_at IS NULL)
+    + (SELECT COUNT(*) FROM feedback_comments m JOIN feedback_items i ON i.id = m.item_id WHERE i.deleted_at IS NULL AND i.thread_id = t.id AND m.author = 'me' AND m.seen_by_agent_at IS NULL) AS unseen_by_agent,
+  (SELECT COUNT(*) FROM feedback_items i WHERE i.deleted_at IS NULL AND i.thread_id = t.id AND i.author = 'agent' AND i.seen_by_me_at IS NULL)
+    + (SELECT COUNT(*) FROM feedback_comments m JOIN feedback_items i ON i.id = m.item_id WHERE i.deleted_at IS NULL AND i.thread_id = t.id AND m.author = 'agent' AND m.seen_by_me_at IS NULL) AS unseen_by_me
   FROM feedback_threads t LEFT JOIN projects p ON p.id = t.project_id`
 
 function rowToThread(r: Row): FeedbackThread {
@@ -61,11 +61,11 @@ export async function getThread(env: Env, id: number) {
   const r = await env.DB.prepare(`${threadSelect()} WHERE t.id = ? AND t.person = ?`).bind(id, PERSON).first()
   if (!r) return null
   const thread = rowToThread(r)
-  const { results: items } = await env.DB.prepare(`SELECT * FROM feedback_items WHERE thread_id = ? ORDER BY created_at, id`)
+  const { results: items } = await env.DB.prepare(`SELECT * FROM feedback_items WHERE thread_id = ? AND deleted_at IS NULL ORDER BY created_at, id`)
     .bind(id)
     .all()
   const { results: comments } = await env.DB.prepare(
-    `SELECT m.* FROM feedback_comments m JOIN feedback_items i ON i.id = m.item_id WHERE i.thread_id = ? ORDER BY m.created_at, m.id`,
+    `SELECT m.* FROM feedback_comments m JOIN feedback_items i ON i.id = m.item_id WHERE i.thread_id = ? AND i.deleted_at IS NULL ORDER BY m.created_at, m.id`,
   )
     .bind(id)
     .all()
@@ -157,7 +157,7 @@ export async function addItem(env: Env, threadId: number, body: string, author: 
 
 /** Add one link to a feedback item without touching its text or status. Returns the link as stored (merged), or null if the item doesn't exist. */
 export async function addItemLink(env: Env, itemId: number, link: Link) {
-  const row = await env.DB.prepare(`SELECT links, thread_id FROM feedback_items WHERE id = ?`).bind(itemId).first<{ links: string; thread_id: number }>()
+  const row = await env.DB.prepare(`SELECT links, thread_id FROM feedback_items WHERE id = ? AND deleted_at IS NULL`).bind(itemId).first<{ links: string; thread_id: number }>()
   if (!row) return null
   const links = mergeLinks(readLinks(parseJson<unknown>(row.links, [])), [link])
   await env.DB.prepare(`UPDATE feedback_items SET links = ?, updated_at = ? WHERE id = ?`).bind(JSON.stringify(links), now(), itemId).run()
@@ -174,7 +174,7 @@ export async function setItemStatuses(
   items: { id: number; status: FeedbackStatus; note?: string; link?: Link | null }[],
 ) {
   const ids = [...new Set(items.map((i) => i.id))]
-  const { results } = await env.DB.prepare(`SELECT id, links, thread_id FROM feedback_items WHERE id IN (${ids.map(() => "?").join(",")})`)
+  const { results } = await env.DB.prepare(`SELECT id, links, thread_id FROM feedback_items WHERE deleted_at IS NULL AND id IN (${ids.map(() => "?").join(",")})`)
     .bind(...ids)
     .all<{ id: number; links: string; thread_id: number }>()
   const rows = new Map(results.map((r) => [r.id, { links: readLinks(parseJson<unknown>(r.links, [])), threadId: r.thread_id }]))
@@ -190,7 +190,7 @@ export async function setItemStatuses(
     const note = it.note?.trim() || null
     try {
       const stmts = [
-        env.DB.prepare(`UPDATE feedback_items SET status = ?, status_note = ?, status_note_at = ?, updated_at = ? WHERE id = ?`).bind(it.status, note, note ? t : null, t, it.id),
+        env.DB.prepare(`UPDATE feedback_items SET status = ?, status_note = ?, status_note_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL`).bind(it.status, note, note ? t : null, t, it.id),
       ]
       let stored: Link | undefined
       let links = row.links
@@ -236,16 +236,19 @@ export async function setItemTitle(env: Env, itemId: number, title: string) {
   return true
 }
 
-export async function addComment(env: Env, itemId: number, body: string, author: "me" | "agent", authorName?: string) {
+/** Adds a comment. False when the note doesn't exist or was deleted, so nothing lands on a note Miguel removed. */
+export async function addComment(env: Env, itemId: number, body: string, author: "me" | "agent", authorName?: string): Promise<boolean> {
   const t = now()
+  const item = await env.DB.prepare(`SELECT thread_id FROM feedback_items WHERE id = ? AND deleted_at IS NULL`).bind(itemId).first<{ thread_id: number }>()
+  if (!item) return false
   await env.DB.prepare(
     `INSERT INTO feedback_comments (item_id, author, author_name, body, seen_by_agent_at, seen_by_me_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
   )
     .bind(itemId, author, authorName ?? null, body.trim(), author === "agent" ? t : null, author === "me" ? t : null, t)
     .run()
-  const item = await env.DB.prepare(`SELECT thread_id FROM feedback_items WHERE id = ?`).bind(itemId).first<{ thread_id: number }>()
   await env.DB.prepare(`UPDATE feedback_items SET updated_at = ? WHERE id = ?`).bind(t, itemId).run()
-  if (item) await touchThread(env, item.thread_id)
+  await touchThread(env, item.thread_id)
+  return true
 }
 
 /**
@@ -256,12 +259,12 @@ export async function setItemStatus(env: Env, itemId: number, status: FeedbackSt
   const t = now()
   const text = note?.trim() || null
   if (by === "agent") {
-    const res = await env.DB.prepare(`UPDATE feedback_items SET status = ?, status_note = ?, status_note_at = ?, updated_at = ? WHERE id = ?`)
+    const res = await env.DB.prepare(`UPDATE feedback_items SET status = ?, status_note = ?, status_note_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL`)
       .bind(status, text, text ? t : null, t, itemId)
       .run()
     return res.meta.changes > 0
   }
-  const res = await env.DB.prepare(`UPDATE feedback_items SET status = ?, updated_at = ? WHERE id = ?`).bind(status, t, itemId).run()
+  const res = await env.DB.prepare(`UPDATE feedback_items SET status = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL`).bind(status, t, itemId).run()
   if (res.meta.changes > 0 && text) await addComment(env, itemId, text, "me")
   return res.meta.changes > 0
 }
@@ -300,14 +303,25 @@ export async function feedbackPendingForAgent(env: Env, projectId?: string) {
   return threads.filter((t) => t.unseenByAgent > 0)
 }
 
-/** Take back a feedback item Miguel wrote, with its comments. Only his own. */
-export async function deleteMyItem(env: Env, itemId: number) {
-  const item = await env.DB.prepare(`SELECT thread_id FROM feedback_items WHERE id = ? AND author = 'me'`).bind(itemId).first<{ thread_id: number }>()
+/**
+ * Delete a note from the app (soft: it keeps its row, comments and links, hidden everywhere, so Undo can bring it back).
+ * Scoped to Miguel's threads. Only the app calls this; there is no MCP tool.
+ */
+export async function deleteItem(env: Env, itemId: number) {
+  return setDeleted(env, itemId, true)
+}
+
+export async function restoreItem(env: Env, itemId: number) {
+  return setDeleted(env, itemId, false)
+}
+
+async function setDeleted(env: Env, itemId: number, deleted: boolean) {
+  const item = await env.DB.prepare(`SELECT i.thread_id FROM feedback_items i JOIN feedback_threads t ON t.id = i.thread_id WHERE i.id = ? AND t.person = ?`)
+    .bind(itemId, PERSON)
+    .first<{ thread_id: number }>()
   if (!item) return false
-  await env.DB.batch([
-    env.DB.prepare(`DELETE FROM feedback_comments WHERE item_id = ?`).bind(itemId),
-    env.DB.prepare(`DELETE FROM feedback_items WHERE id = ?`).bind(itemId),
-  ])
+  await env.DB.prepare(`UPDATE feedback_items SET deleted_at = ? WHERE id = ?`).bind(deleted ? now() : null, itemId).run()
+  if (!deleted) await touchThread(env, item.thread_id)
   return true
 }
 

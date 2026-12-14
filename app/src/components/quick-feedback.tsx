@@ -6,6 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { toast } from "@/components/ui/toast"
 import { useVoiceNote } from "@/lib/voice"
 import { transcribeNote, type VoiceNote } from "@/lib/voice-note"
+import { useKeyboardInset } from "@/lib/use-keyboard-inset"
 import { useQuickFeedback } from "@/lib/quick-feedback"
 import { cn } from "@/lib/utils"
 import { Icon } from "./icons"
@@ -86,7 +87,10 @@ export function QuickFeedback({ aboveTabBar }: { aboveTabBar: boolean }) {
   )
 }
 
-/** The typed quick note: a sheet with a box and one send button. `initialText` pre-fills it (Share into Norte). */
+/**
+ * The typed quick note: a box and one send button. `initialText` pre-fills it (Share into Norte).
+ * Below the desktop width it is a sheet on the bottom edge of what you can see, so the on-screen keyboard never covers it.
+ */
 export function TypedNoteDialog({
   open,
   onOpenChange,
@@ -106,9 +110,13 @@ export function TypedNoteDialog({
   placeholder?: string
   children?: React.ReactNode
 }) {
+  const kb = useKeyboardInset(open)
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent
+        className="max-lg:top-auto max-lg:bottom-(--kb) max-lg:max-h-(--vvh) max-lg:translate-y-0 max-lg:overflow-y-auto max-lg:rounded-b-none max-lg:pb-[max(1.5rem,env(safe-area-inset-bottom))] max-sm:max-w-full max-lg:data-open:zoom-in-100 max-lg:data-closed:zoom-out-100"
+        style={{ "--kb": `${kb.inset}px`, "--vvh": kb.height ? `${kb.height}px` : "100dvh" } as React.CSSProperties}
+      >
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>

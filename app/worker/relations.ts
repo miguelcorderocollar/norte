@@ -13,7 +13,8 @@ export function parseTarget(raw: string): RelationRef | null {
 }
 
 const SELECT = `SELECT r.*, fc.ask AS fc_ask, fc.status AS fc_status, tc.ask AS tc_ask, tc.status AS tc_status,
-    ff.title AS ff_title, ff.status AS ff_status, ff.thread_id AS ff_thread, tf.title AS tf_title, tf.status AS tf_status, tf.thread_id AS tf_thread
+    ff.title AS ff_title, ff.status AS ff_status, ff.thread_id AS ff_thread, tf.title AS tf_title, tf.status AS tf_status, tf.thread_id AS tf_thread,
+    ff.deleted_at AS ff_deleted, tf.deleted_at AS tf_deleted
   FROM relations r
   LEFT JOIN cards fc ON r.from_type = 'card' AND fc.id = r.from_id
   LEFT JOIN cards tc ON r.to_type = 'card' AND tc.id = r.to_id
@@ -59,6 +60,8 @@ export async function loadRelations(env: Env, type: RelationRef["type"], ids: nu
     // A relation between two ids in different chunks comes back twice.
     if (seen.has(r.id as number)) continue
     seen.add(r.id as number)
+    // A note that was deleted from the app drops out of the relation lists on both sides.
+    if ((r.from_type === "feedback" && r.ff_deleted) || (r.to_type === "feedback" && r.tf_deleted)) continue
     const kind = r.kind as RelationKind
     if (r.from_type === type && mine.has(r.from_id as number)) push(r.from_id as number, { id: r.id as number, kind, direction: "out", other: side(r, "to") })
     if (r.to_type === type && mine.has(r.to_id as number)) push(r.to_id as number, { id: r.id as number, kind, direction: "in", other: side(r, "from") })
@@ -77,7 +80,7 @@ async function exists(env: Env, ref: RelationRef) {
   const sql =
     ref.type === "card"
       ? `SELECT id FROM cards WHERE id = ? AND person = ?`
-      : `SELECT i.id FROM feedback_items i JOIN feedback_threads t ON t.id = i.thread_id WHERE i.id = ? AND t.person = ?`
+      : `SELECT i.id FROM feedback_items i JOIN feedback_threads t ON t.id = i.thread_id WHERE i.id = ? AND t.person = ? AND i.deleted_at IS NULL`
   return !!(await env.DB.prepare(sql).bind(ref.id, PERSON).first())
 }
 

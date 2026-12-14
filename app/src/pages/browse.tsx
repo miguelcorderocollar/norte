@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { useSearchParams } from "react-router"
+import { useLocation, useSearchParams } from "react-router"
 import { ArrowDown01Icon, Search01Icon } from "@hugeicons/core-free-icons"
 import { EFFORTS, KINDS, PRIORITIES, type Card } from "@shared/model"
 import { PageHeader } from "@/components/app-shell"
@@ -15,6 +15,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { useCards, useProjects } from "@/lib/api"
+import { swipeTarget, useSwipeTabs } from "@/lib/swipe-tabs"
 import { cn } from "@/lib/utils"
 
 export const STATUS_TABS = {
@@ -85,6 +86,13 @@ export function CardsPage() {
   const active = kinds.length + efforts.length + priorities.length + (group === "priority" ? 1 : 0)
   const showFilters = filtersOpen
 
+  const { search } = useLocation()
+  const tabKeys = Object.keys(STATUS_TABS) as Tab[]
+  const swipe = useSwipeTabs((step) => {
+    const to = swipeTarget(tabKeys, tab, step)
+    if (to) set("tab", to === "waiting" ? null : to)
+  })
+
   const projects = useProjects()
   const cards = useCards({
     status: [...STATUS_TABS[tab].status],
@@ -99,6 +107,10 @@ export function CardsPage() {
     deferred: true,
     order: tab === "waiting" || tab === "tasks" ? "focus" : "recent",
   })
+
+  const shown = cards.data ? groupCards(cards.data, group) : []
+  // The order on screen: opening a card from here carries it, so answering moves on to the next one down.
+  const queue = { queue: shown.flatMap((g) => g.cards.map((c) => c.id)), list: `/cards${search}` }
 
   const projectItems = [{ value: "", label: "All projects" }, ...(projects.data ?? []).map((p) => ({ value: p.id, label: p.name }))]
 
@@ -190,6 +202,8 @@ export function CardsPage() {
         )}
       </div>
 
+      {/* Swipe sideways to change tab (phone). The list keeps scrolling up and down as usual. */}
+      <div className="flex min-h-[60svh] flex-col gap-5" {...swipe}>
       {cards.isLoading ? (
         <div className="flex flex-col gap-2">
           {[0, 1, 2].map((i) => (
@@ -199,14 +213,14 @@ export function CardsPage() {
       ) : cards.data?.length ? (
         // Rows and group headers move as one list: a snoozed or answered row fades while the rest close the gap.
         <FlipList className="flex flex-col gap-2" items=":scope > section > *">
-          {groupCards(cards.data, group).map((g) => (
+          {shown.map((g) => (
             <section key={g.key} className="flex flex-col gap-2">
               <GroupHeader by={group} group={g} />
               {g.cards.map((c) =>
                 tab === "tasks" ? (
-                  <TaskRow key={c.id} card={c} hideProject={group === "project"} />
+                  <TaskRow key={c.id} card={c} queue={queue} hideProject={group === "project"} />
                 ) : (
-                <CardRow key={c.id} card={c} quickSnooze hideProject={group === "project"} hidePriority={group === "priority"} />
+                <CardRow key={c.id} card={c} queue={queue} quickSnooze hideProject={group === "project"} hidePriority={group === "priority"} />
                 ),
               )}
             </section>
@@ -220,6 +234,7 @@ export function CardsPage() {
           </EmptyHeader>
         </Empty>
       )}
+      </div>
     </div>
   )
 }

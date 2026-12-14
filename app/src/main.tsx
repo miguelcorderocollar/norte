@@ -79,8 +79,7 @@ createRoot(document.getElementById("root")!).render(
                       <Route path="notes/:id?" element={<NotesScreen />} />
                       <Route path="feedback" element={<Redirect to="/notes" />} />
                       <Route path="feedback/:id" element={<Redirect to="/notes" withId />} />
-                      <Route path="settings" element={<SettingsScreen />} />
-                      <Route path="settings/stats" element={<SettingsScreen stats />} />
+                      <Route path="settings/:section?" element={<SettingsScreen />} />
                       <Route path="*" element={<HomePage />} />
                     </Route>
                   </Routes>

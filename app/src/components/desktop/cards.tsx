@@ -80,9 +80,10 @@ export function DesktopCards() {
     if (next.id !== selectedId || !idParam) open(next.id)
   }
   // After an answer the card leaves a Waiting list at once (optimistic): go to the one that was under it, or the one above.
+  // The last order that still held the open card: by the time an answer lands the card is already out of the list.
   const orderRef = useRef(order)
   useEffect(() => {
-    orderRef.current = order
+    if (!selectedId || order.some((c) => c.id === selectedId)) orderRef.current = order
   })
   const moveOn = (from: number) => {
     const list = orderRef.current

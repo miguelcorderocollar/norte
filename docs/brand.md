@@ -263,3 +263,9 @@ How the app should feel. The layout rules above are the specifics; these are the
 - **Charts and project accents** stay in the blue family: sea blue, sky, steel blue, blue-grey and ink (`chart-1` to `chart-5`).
 - **Trademark and domain** checks are not done.
 - Applying all of this to the app is issue #4.
+
+## Phone layout notes
+
+- **Home projects** are tiles, two to a row on a phone (three on a wide pane): the project's icon, its name and a quiet waiting count in words.
+- **Settings** is a short list of sections in three groups. Each opens `/settings/<section>` with a back button; desktop lists the same sections on the left.
+- **Sheets with a text box sit above the keyboard.** On iOS Safari and Android Chrome (108+) the keyboard shrinks only the *visual* viewport, so `fixed; bottom: 0` ends up behind it. `useKeyboardInset` (`app/src/lib/use-keyboard-inset.ts`) reads `visualViewport` and the typed note (`TypedNoteDialog`) anchors to its bottom edge below 1024px. We don't use `interactive-widget=resizes-content`: iOS ignores it and on Android it would resize the whole layout and lift the tab bar. Checked by faking a 330px keyboard in a desktop browser (sheet bottom landed on the visual viewport's bottom); not yet on a real phone.

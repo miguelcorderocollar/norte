@@ -1,6 +1,6 @@
 import { Hono, type Context, type Next } from "hono"
-import { requireMcpAuth } from "@better-auth/mcp"
-import { getAuth, mcpResource } from "./auth"
+import { LinearRouter } from "hono/router/linear-router"
+import { mcpResource } from "./mcp-resource"
 import { effectiveScopes, listConnections, revokeConnection, sweepUnusedClients, verifyConnection } from "./connections"
 import { MCP_SCOPE_IDS, NOTE_TAGS, PRIORITY_IDS, isNoteTag, SEARCH_TYPES, normalizeKind, type Answer, type Priority, type FeedbackStatus, type SearchType, type Settings } from "@shared/model"
 import {
@@ -27,7 +27,8 @@ import { isDev, type Env } from "./env"
 import {
   addComment,
   addItem,
-  deleteMyItem,
+  deleteItem,
+  restoreItem,
   createThread,
   editItem,
   getThread,
@@ -52,6 +53,7 @@ import {
 } from "./notify"
 import { ICON_MAX_BYTES, checkIcon, getProjectIcon, removeIconFromApp, setIconFromApp } from "./project-icon"
 import { search } from "./search"
+import { readSession, type SignedIn } from "./session"
 import { seed, seedCalls } from "./seed"
 import { createToken, getSettings, listTokens, revokeToken, saveSettings, verifyToken } from "./settings"
 import { transcribe } from "./transcribe"
@@ -63,9 +65,17 @@ import { createVoiceSession, endVoiceCall, listVoiceCalls, recordVoiceAction, re
 /** What the voice agent can say when a card isn't open any more. */
 const notOpenMessage = (status: string) => `That card is already ${status.replace("_", " ")}.`
 
-type Session = Awaited<ReturnType<ReturnType<typeof getAuth>["api"]["getSession"]>>
-type App = { Bindings: Env; Variables: { session: Session } }
-const app = new Hono<App>()
+/**
+ * Better Auth (and its OAuth and MCP plugins) is a large part of the bundle. It's loaded only by the
+ * requests that need it: sign-in, OAuth, an OAuth-signed MCP call, or a session `readSession` hands over.
+ * The app's API and bearer-key MCP calls never load it, so a new isolate doesn't evaluate it (#83).
+ */
+const auth = () => import("./auth")
+
+type App = { Bindings: Env; Variables: { session: SignedIn | null } }
+// LinearRouter has no build step. The default router compiles every route into one regex on the first
+// request, which a new isolate (most of Norte's traffic) pays each time (#83). ~70 routes scan in microseconds.
+const app = new Hono<App>({ router: new LinearRouter() })
 
 app.use("*", async (c, next) => {
   if (!isMigrated()) await ensureMigrated(c.env)
@@ -77,9 +87,17 @@ app.use("*", async (c, next) => {
 /**
  * The web app needs a signed-in, allow-listed person (Better Auth: GitHub or magic link).
  * In local dev it stays open when nobody is signed in, so seeding and screenshots work.
+ *
+ * The session is checked on every request. `readSession` does the ordinary case without building
+ * Better Auth (#83); anything else (expired, due for refresh) goes to Better Auth's own `getSession`.
  */
 async function requireMe(c: Context<App>, next: Next) {
-  const session = await getAuth(c.env, new URL(c.req.url).origin).api.getSession({ headers: c.req.raw.headers })
+  const origin = new URL(c.req.url).origin
+  let session = await readSession(c.env, c.req.raw.headers, c.env.BETTER_AUTH_URL || origin)
+  if (session === undefined) {
+    const s = await (await auth()).getAuth(c.env, origin).api.getSession({ headers: c.req.raw.headers, query: { disableCookieCache: true } })
+    session = s ? { session: { id: s.session.id, userId: s.session.userId, expiresAt: s.session.expiresAt }, user: { id: s.user.id, name: s.user.name, email: s.user.email, image: s.user.image ?? null } } : null
+  }
   c.set("session", session)
   if (session || isDev(c.env)) return next()
   return c.json({ error: "Not signed in." }, 401)
@@ -89,14 +107,14 @@ async function requireMe(c: Context<App>, next: Next) {
 app.get("/api/signin-options", (c) => c.json({ github: !!(c.env.GITHUB_CLIENT_ID && c.env.GITHUB_CLIENT_SECRET), email: true }))
 
 // Sign-in routes. Mounted before the guarded API.
-app.on(["GET", "POST"], "/api/auth/*", (c) => getAuth(c.env, new URL(c.req.url).origin).handler(c.req.raw))
+app.on(["GET", "POST"], "/api/auth/*", async (c) => (await auth()).getAuth(c.env, new URL(c.req.url).origin).handler(c.req.raw))
 
 // ---------- MCP (agents) ----------
 // Two ways in: a bearer key (CLI agents, every scope) or OAuth (Claude.ai, ChatGPT and other remote clients,
 // the scopes Miguel approved). OAuth discovery lives under /.well-known and /api/auth/oauth2.
 
 // Protected-resource and authorization-server metadata (RFC 9728 and 8414) for MCP clients.
-app.on(["GET", "HEAD", "OPTIONS"], "/.well-known/*", (c) => getAuth(c.env, new URL(c.req.url).origin).handler(c.req.raw))
+app.on(["GET", "HEAD", "OPTIONS"], "/.well-known/*", async (c) => (await auth()).getAuth(c.env, new URL(c.req.url).origin).handler(c.req.raw))
 
 const ALL_SCOPES: McpClient["scopes"] = new Set(MCP_SCOPE_IDS)
 
@@ -109,6 +127,7 @@ app.all("/mcp", async (c) => {
   // Not one of our keys: it's an OAuth access token, or nothing. With nothing, the client gets the
   // 401 and `WWW-Authenticate` that starts its sign-in.
   const origin = new URL(c.req.url).origin
+  const { getAuth, requireMcpAuth } = await auth()
   const guard = requireMcpAuth(
     getAuth(c.env, origin),
     async (req, claims) => {
@@ -133,7 +152,7 @@ app.all("/mcp", async (c) => {
 
 // ---------- API (the web app) ----------
 
-const api = new Hono<App>()
+const api = new Hono<App>({ router: new LinearRouter() })
 api.use("*", requireMe)
 
 const id = (c: Context<App>) => Number(c.req.param("id"))
@@ -342,7 +361,8 @@ api.post("/feedback/:id/items", async (c) => {
   c.executionCtx.waitUntil(autoTagItem(c.env, itemId).catch(() => {}))
   return c.json({ ...(await getThread(c.env, id(c))), itemId })
 })
-api.delete("/feedback/items/:id", async (c) => c.json({ ok: await deleteMyItem(c.env, id(c)) }))
+api.delete("/feedback/items/:id", async (c) => c.json({ ok: await deleteItem(c.env, id(c)) }))
+api.post("/feedback/items/:id/restore", async (c) => c.json({ ok: await restoreItem(c.env, id(c)) }))
 api.post("/feedback/:id/seen", async (c) => {
   await markSeenByMe(c.env, id(c))
   return c.json({ ok: true })

@@ -16,8 +16,7 @@ async function connect(scopes: string[]) {
 
 describe("MCP scopes (#85)", () => {
   it("gives every registered tool a scope, and every scope entry a tool", async () => {
-    const source = readFileSync("worker/mcp.ts", "utf8")
-    const registered = [...source.matchAll(/registerTool\(\s*"([a-z_]+)"/g)].map((m) => m[1])
+    const registered = (await (await connect([])).listTools()).tools.map((t) => t.name)
     expect(registered.length).toBeGreaterThan(10)
     expect(registered.sort()).toEqual(Object.keys(TOOL_SCOPE).sort())
     for (const scope of Object.values(TOOL_SCOPE)) expect(MCP_SCOPE_IDS).toContain(scope)

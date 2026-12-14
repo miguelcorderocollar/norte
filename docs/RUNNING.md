@@ -16,7 +16,7 @@ npm run seed             # in another terminal: round-2 questions, examples, a f
 - `npm run tick` runs the scheduler once: defaults that expired, then any digest due. In production it runs every 15 minutes.
 - `npm run typecheck`, `npm run build`.
 
-**Voice notes:** put an OpenRouter key in `.dev.vars` as `OPENROUTER_API_KEY=…` and restart. Until then the mic button explains that it's missing, and typing works.
+**Voice notes:** put an OpenRouter key in `.dev.vars` as `OPENROUTER_API_KEY=…` and restart. Until then the mic button explains that it's missing, and typing works. Language is Auto (English or Spanish) by default: Norte sends a hint and retries when the text looks like another language. Pin one in Settings → Voice if you like. Titles and routing use `anthropic/claude-haiku-5.5` with thinking off; with it on, a small `max_tokens` came back empty (#139). Watch failures with `wrangler tail` (no note text is logged).
 
 **Voice calls (#15):** put an OpenAI key in `.dev.vars` as `OPENAI_API_KEY=…` and restart; in production `cf workers secrets` it as `OPENAI_API_KEY`. The Worker only uses it to mint 60-second client secrets (`POST /api/voice/session`); the phone then talks to OpenAI over WebRTC with model `gpt-realtime-2.1-mini`. Open `/call`. Settings has the on/off switch, voice and the daily minute cap (enforced when a call starts, and the phone hangs up at the limit). The call's migration is `0007_voice_calls.sql`.
 
@@ -59,6 +59,7 @@ Open that URL on the Android phone in Chrome, then **Add to Home screen**, then 
 - **GitHub:** only the logins in `ALLOWED_GITHUB` (in `cloudflare.config.ts`). The OAuth app "Norte" lives under GitHub → Settings → Developer settings → OAuth Apps. Its callback is `<origin>/api/auth/callback/github`.
 - **Magic link:** only addresses in the `ALLOWED_EMAILS` secret. Sent with Resend, using a send-only key limited to one domain. Anyone else gets the same "check your email" answer, but no email.
 - **Sessions** last 90 days and are stored in D1. The Better Auth tables are created by `migrations/0003_auth.sql` (regenerate with `node scripts/auth-schema.mjs`).
+- **The API's session check** (`worker/session.ts`) doesn't build Better Auth. On every request it verifies the signed session cookie with `BETTER_AUTH_SECRET` and looks the token up in D1, so signing out or deleting a session row stops it on the next request. Only the imported signing key is kept between requests. Anything unusual (an expired session, the daily refresh, "don't remember me") goes to Better Auth's `getSession`. Better Auth itself is loaded only for sign-in, OAuth and those cases (#83).
 - **Locally**, the app stays open when you're not signed in (`DEV_MODE=true`), and magic links are printed to the dev server log when `RESEND_API_KEY` is empty.
 
 **Production secrets:** `BETTER_AUTH_SECRET`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `ALLOWED_EMAILS`, `RESEND_API_KEY`, `OPENROUTER_API_KEY`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_JWK`, plus `DEV_MODE=false` and a random `DEV_MCP_TOKEN`. Both dev secrets must exist because they're declared, but they do nothing unless `DEV_MODE` is `"true"`. **Never set it to true in production.**
@@ -96,7 +97,7 @@ A tool without its scope answers with an error that names the scope. Feedback st
 
 **Disconnect:** Settings → Connected apps → Revoke. It deletes the app's consent and tokens, and `/mcp` checks the consent on every call, so the app stops at once, not when its access token (1 hour) expires. Each call also uses only the scopes in both the token and the current consent, so reconnecting with fewer scopes narrows tokens issued before. Without `read`, write tools confirm with the card number and don't print the card. Last used is written at most once a minute.
 
-**How it works:** Better Auth's `mcp` plugin (`@better-auth/mcp`, on `@better-auth/oauth-provider` and the `jwt` plugin) in `worker/auth.ts`. OAuth 2.1 with PKCE (S256 only) and open dynamic client registration; tokens are ES256 JWTs bound to `<origin>/mcp`, refresh tokens last 90 days and the app always gets `offline_access` so it doesn't sign in hourly. Discovery: `/.well-known/oauth-protected-resource/mcp` and `/.well-known/oauth-authorization-server/api/auth` (both reach the Worker first: `runWorkerFirst` in `cloudflare.config.ts`). The signing keys live in D1 (`jwks`), encrypted with `BETTER_AUTH_SECRET`, so there's no new secret. Tables are in `migrations/0019_mcp_oauth.sql`. Registration is open because that's how these apps connect; a registered app can do nothing until the signed-in person approves it, and the scheduler deletes clients nobody approved after a day (never one that was approved and later revoked). To keep a script from spending the free plan's daily D1 writes, registration answers 429 once 200 unapproved clients registered in the last 24 hours (`MAX_UNAPPROVED_CLIENTS` in `worker/connections.ts`); an isolate that saw it full refuses for 15 minutes without asking D1 again. If Claude.ai ever can't connect with a 429, that cap is why: it clears as the sweep removes day-old clients. A client name over 200 characters is refused, and names are cut to 60 on screen. Better Auth is built once per isolate (the signing keys are cached with it), so a token check doesn't read D1 for keys.
+**How it works:** Better Auth's `mcp` plugin (`@better-auth/mcp`, on `@better-auth/oauth-provider` and the `jwt` plugin) in `worker/auth.ts`. OAuth 2.1 with PKCE (S256 only) and open dynamic client registration; tokens are ES256 JWTs bound to `<origin>/mcp`, refresh tokens last 90 days and the app always gets `offline_access` so it doesn't sign in hourly. Discovery: `/.well-known/oauth-protected-resource/mcp` and `/.well-known/oauth-authorization-server/api/auth` (both reach the Worker first: `runWorkerFirst` in `cloudflare.config.ts`). The signing keys live in D1 (`jwks`), encrypted with `BETTER_AUTH_SECRET`, so there's no new secret. Tables are in `migrations/0019_mcp_oauth.sql`. Registration is open because that's how these apps connect; a registered app can do nothing until the signed-in person approves it, and the scheduler deletes clients nobody approved after a day (never one that was approved and later revoked). To keep a script from spending the free plan's daily D1 writes, registration answers 429 once 200 unapproved clients registered in the last 24 hours (`MAX_UNAPPROVED_CLIENTS` in `worker/connections.ts`); an isolate that saw it full refuses for 15 minutes without asking D1 again. If Claude.ai ever can't connect with a 429, that cap is why: it clears as the sweep removes day-old clients. A client name over 200 characters is refused, and names are cut to 60 on screen. Better Auth is built once per isolate (the signing keys are cached with it), so a token check doesn't read D1 for keys. It's a lazy import: bearer-key calls and the app's API never load it.
 
 **Things to know:**
 - Removing someone from `ALLOWED_GITHUB` or `ALLOWED_EMAILS` stops new sign-ins but **doesn't cut OAuth connections that already exist**. Revoke them in Settings → Connected apps (or delete the person's `oauthConsent` rows).
@@ -122,6 +123,20 @@ It prints requests, errors, CPU p50 and p99 against the free plan's 10 ms limit,
 - D1 rows written are above 90k a day (free limit 100k).
 
 When it exits 2, the coordinator makes a Norte card for Miguel (`only_you`) with the numbers and the options (slim the hot path, or Workers Paid at $5/month). Thresholds live at the top of the script. Numbers come from `cf sql query` (`events.workersInvocations`) and `cf d1 insights`.
+
+## CPU per route (local)
+
+Norte's traffic is light, so most requests land on a new isolate and pay its first-use costs. Two benches measure per-route CPU on the built Worker, cold (first request in a new isolate) and warm. Compare before and after a change; the absolute numbers aren't Cloudflare's.
+
+```bash
+cd app && npm run build
+node scripts/cpu-bench/workerd.mjs                    # workerd (Miniflare), CPU from a V8 profile, I/O excluded
+node scripts/cpu-bench/bench.mjs all                  # Node, D1 time subtracted; faster, less faithful
+BENCH_ROUTES="home,mcp check" node scripts/cpu-bench/workerd.mjs   # some routes only
+BENCH_PROF=/tmp/prof node scripts/cpu-bench/workerd.mjs            # also save each route's cold profile
+```
+
+What keeps it low (#83): the API checks sessions without Better Auth, Better Auth is a lazy import, the router has no build step (`LinearRouter`), MCP tool schemas and the `tools/list` answer are built once per isolate and a `tools/call` registers only its tool, `/api/home` reads in one D1 batch, `ask`'s duplicate check reads titles only, and the scheduler reads cards only when a notification is due. Two habits: each D1 query costs Worker CPU too (the binding runs in the isolate), so batch reads; and the first `Intl.DateTimeFormat` in an isolate costs about 5 ms, so only read local time (`localParts`) when the answer matters.
 
 ## CI
 

@@ -90,11 +90,33 @@ export const useCards = (q: CardQuery, opts?: { enabled?: boolean }) =>
     queryFn: () => api<Card[]>(`/cards?${qs(q)}`),
     ...opts,
   })
-export const useCard = (id: number) =>
-  useQuery({
+const fetchCard = (id: number) => api<{ card: Card; events: CardEvent[] }>(`/cards/${id}`)
+
+/** The card as the lists already hold it, so its page can open at once while the history loads. */
+export function cardFromLists(qc: QueryClient, id: number): Card | undefined {
+  for (const [, list] of qc.getQueriesData<Card[]>({ queryKey: ["cards"] })) {
+    const c = list?.find((x) => x.id === id)
+    if (c) return c
+  }
+}
+
+export const useCard = (id: number) => {
+  const qc = useQueryClient()
+  return useQuery({
     queryKey: ["card", id],
-    queryFn: () => api<{ card: Card; events: CardEvent[] }>(`/cards/${id}`),
+    queryFn: () => fetchCard(id),
+    placeholderData: () => {
+      const card = cardFromLists(qc, id)
+      return card ? { card, events: [] } : undefined
+    },
   })
+}
+
+/** Warm a card's page on mouse hover (not on touch: a flick would fetch every row; the list already holds the card) so opening it needs no wait. */
+export function usePrefetchCard() {
+  const qc = useQueryClient()
+  return (id: number) => void qc.prefetchQuery({ queryKey: ["card", id], queryFn: () => fetchCard(id), staleTime: 30_000 })
+}
 export const useProjects = (enabled = true) =>
   useQuery({
     queryKey: ["projects"],
@@ -512,6 +534,19 @@ export function useFeedbackActions() {
   const patchItem = (qc: QueryClient, itemId: number, fn: (i: FeedbackItem) => FeedbackItem) =>
     qc.setQueriesData<{ thread: FeedbackThread; items: FeedbackItem[] }>({ queryKey: ["thread"] }, (d) => d && { ...d, items: d.items.map((i) => (i.id === itemId ? fn(i) : i)) })
 
+  // Take a note out of its thread (-1) or put it back in order (1), keeping the counts in step.
+  const shiftItem = (qc: QueryClient, item: FeedbackItem, by: 1 | -1) => {
+    qc.setQueryData<{ thread: FeedbackThread; items: FeedbackItem[] }>(
+      ["thread", item.threadId],
+      (d) =>
+        d && {
+          thread: { ...d.thread, itemCount: Math.max(0, d.thread.itemCount + by) },
+          items: by < 0 ? d.items.filter((i) => i.id !== item.id) : d.items.some((i) => i.id === item.id) ? d.items : [...d.items, item].sort((a, b) => a.createdAt - b.createdAt || a.id - b.id),
+        }
+    )
+    qc.setQueriesData<FeedbackThread[]>({ queryKey: ["threads"] }, (l) => l?.map((t) => (t.id === item.threadId ? { ...t, itemCount: Math.max(0, t.itemCount + by) } : t)))
+  }
+
   return {
     createThread: useOptimistic<{ title: string; description?: string; project?: string }, { thread: FeedbackThread }>({
       failTitle: "Couldn't start the thread",
@@ -616,6 +651,19 @@ export function useFeedbackActions() {
           l?.map((t) => (t.id === v.fromThreadId ? { ...t, itemCount: Math.max(0, t.itemCount - 1) } : t.id === v.threadId ? { ...t, itemCount: t.itemCount + 1 } : t))
         )
       },
+    }),
+    // Delete a note: it leaves the thread at once. Soft on the server, so restoreItem (Undo) brings it back.
+    deleteItem: useOptimistic<{ item: FeedbackItem }>({
+      failTitle: "Couldn't delete that note",
+      touches: FB,
+      mutationFn: (v) => api(`/feedback/items/${v.item.id}`, { method: "DELETE" }),
+      apply: (qc, v) => shiftItem(qc, v.item, -1),
+    }),
+    restoreItem: useOptimistic<{ item: FeedbackItem }>({
+      failTitle: "Couldn't undo that",
+      touches: FB,
+      mutationFn: (v) => api(`/feedback/items/${v.item.id}/restore`, { method: "POST" }),
+      apply: (qc, v) => shiftItem(qc, v.item, 1),
     }),
     updateItem: useOptimistic<{
       id: number

@@ -1,7 +1,8 @@
 import { useState } from "react"
+import type { HugeiconsIconProps } from "@hugeicons/react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Link } from "react-router"
-import { Add01Icon, ArrowRight01Icon, ChartHistogramIcon, Copy01Icon, Delete02Icon, Key01Icon, PlugSocketIcon } from "@hugeicons/core-free-icons"
+import { Link, Navigate, useParams, useSearchParams } from "react-router"
+import { Add01Icon, Analytics01Icon, ArrowLeft01Icon, ArrowRight01Icon, ChartHistogramIcon, Copy01Icon, Delete02Icon, InboxIcon, Key01Icon, Mic01Icon, Notification03Icon, PaintBrush01Icon, PlugSocketIcon, Robot01Icon, UserCircleIcon } from "@hugeicons/core-free-icons"
 import { formatPerHour, MCP_SCOPES, shortAppName, TRANSCRIPTION_MODELS, type Connection, type Settings, type TimeWindow } from "@shared/model"
 import { PageHeader } from "@/components/app-shell"
 import { Icon } from "@/components/icons"
@@ -25,6 +26,7 @@ import { analyticsConfigured, analyticsOn, setAnalyticsOn } from "@/lib/analytic
 import { authClient } from "@/lib/auth"
 import { currentSubscription, disablePush, enablePush, pushSupported } from "@/lib/push"
 import { ago } from "@/lib/time"
+import { StatsPage } from "@/pages/stats"
 
 const MODES: { value: Settings["notifyMode"]; label: string; hint: string }[] = [
   { value: "digest", label: "Digest", hint: "A short note at the times below, only if something is waiting." },
@@ -34,40 +36,114 @@ const MODES: { value: Settings["notifyMode"]; label: string; hint: string }[] = 
 ]
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
 
-/** The groups the desktop layout lists on the left. The phone shows every group, one under the other. */
+/** The sections of Settings. Phone: a list that opens one section per page. Desktop: the same list on the left. */
 export const SETTINGS_SECTIONS = [
-  { id: "notifications", label: "Notifications" },
-  { id: "cards", label: "Cards" },
-  { id: "voice", label: "Voice" },
-  { id: "agents", label: "Agents" },
-  { id: "account", label: "Appearance and account" },
-] as const
+  { id: "notifications", label: "Notifications", icon: Notification03Icon },
+  { id: "voice", label: "Voice", icon: Mic01Icon },
+  { id: "cards", label: "Cards", icon: InboxIcon },
+  { id: "agents", label: "Agents and keys", icon: Robot01Icon },
+  { id: "stats", label: "Stats", icon: ChartHistogramIcon },
+  { id: "analytics", label: "Usage analytics", icon: Analytics01Icon },
+  { id: "appearance", label: "Appearance", icon: PaintBrush01Icon },
+  { id: "account", label: "Account", icon: UserCircleIcon },
+] as const satisfies readonly { id: string; label: string; icon: HugeiconsIconProps["icon"] }[]
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number]["id"]
 
-/** `section`: show only that group (desktop). Without it, everything (phone). */
-export function SettingsPage({ section }: { section?: SettingsSection } = {}) {
+/** How the phone list groups the sections, like the Settings app on a phone. */
+const GROUPS: SettingsSection[][] = [
+  ["notifications", "voice", "cards"],
+  ["agents", "stats", "analytics"],
+  ["appearance", "account"],
+]
+
+export const settingsSection = (id: string | undefined) => SETTINGS_SECTIONS.find((s) => s.id === id)
+
+/** The settings of one section. Every control saves as you change it. */
+export function SettingsPage({ section }: { section: SettingsSection }) {
   const { data: s, isLoading } = useSettings()
   const save = useSaveSettings()
   const set = (patch: Partial<Settings>) => save.mutate(patch, { onError: (e) => toast.add({ title: "Not saved", description: e.message, type: "error" }) })
 
-  const show = (id: SettingsSection) => !section || section === id
-
+  if (section === "stats") return <StatsPage embedded />
+  if (section === "analytics") return <UsageCard />
+  if (section === "appearance") return <AppearanceCard />
+  if (section === "account") return <AccountCard />
+  if (section === "agents")
+    return (
+      <>
+        <AgentsCard />
+        <ConnectedAppsCard />
+      </>
+    )
   if (isLoading || !s) return <Skeleton className="h-96 w-full rounded-3xl" />
+  if (section === "notifications")
+    return (
+      <>
+        <NotificationsCard s={s} set={set} />
+        <PushCard />
+      </>
+    )
+  if (section === "voice")
+    return (
+      <>
+        <VoiceCard s={s} set={set} />
+        <CallsCard s={s} set={set} />
+      </>
+    )
+  return <CardsCard s={s} set={set} />
+}
 
+/** `/settings` on a phone: short groups of sections. `/settings/<section>` opens one, with a way back. */
+export function PhoneSettings() {
+  const { section: id } = useParams()
+  const [params] = useSearchParams()
+  // Older links used `/settings?section=voice`.
+  const legacy = settingsSection(params.get("section") ?? undefined)
+  if (id === undefined && legacy) return <Navigate to={`/settings/${legacy.id}`} replace />
+  if (id === undefined) return <SettingsList />
+  const section = settingsSection(id)
+  if (!section) return <Navigate to="/settings" replace />
   return (
     <div className="flex flex-col gap-5">
-      {!section && <PageHeader title="Settings" />}
-      {show("notifications") && <NotificationsCard s={s} set={set} />}
-      {show("notifications") && <PushCard />}
-      {show("cards") && <CardsCard s={s} set={set} />}
-      {show("voice") && <VoiceCard s={s} set={set} />}
-      {show("voice") && <CallsCard s={s} set={set} />}
-      {!section && <StatsRow />}
-      {show("agents") && <AgentsCard />}
-      {show("agents") && <ConnectedAppsCard />}
-      {show("account") && <AppearanceCard />}
-      {show("account") && <UsageCard />}
-      {show("account") && <AccountCard />}
+      <div className="flex flex-col gap-1">
+        <Button variant="ghost" size="sm" nativeButton={false} render={<Link to="/settings" />} className="-ml-2 self-start">
+          <Icon icon={ArrowLeft01Icon} data-icon="inline-start" />
+          Settings
+        </Button>
+        <PageHeader title={section.label} className="mb-0" />
+      </div>
+      <SettingsPage section={section.id} />
+    </div>
+  )
+}
+
+function SettingsList() {
+  const { data: s } = useSettings()
+  const { theme } = useTheme()
+  const value: Partial<Record<SettingsSection, string>> = {
+    notifications: s && MODES.find((m) => m.value === s.notifyMode)?.label,
+    appearance: theme[0].toUpperCase() + theme.slice(1),
+  }
+  return (
+    <div className="flex flex-col gap-5">
+      <PageHeader title="Settings" className="mb-0" />
+      {GROUPS.map((ids) => (
+        <div key={ids[0]} className="flex flex-col divide-y overflow-hidden rounded-xl border bg-card">
+          {ids.map((id) => {
+            const row = settingsSection(id)!
+            return (
+              <Link key={id} to={`/settings/${id}`} className="flex min-h-14 items-center gap-3 px-4 py-2.5 transition-colors outline-none hover:bg-muted/60 focus-visible:bg-muted active:bg-muted">
+                <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-brand dark:bg-brand/20">
+                  <Icon icon={row.icon} size={18} />
+                </span>
+                <span className="min-w-0 flex-1 truncate font-semibold">{row.label}</span>
+                {value[id] && <span className="shrink-0 text-sm text-muted-foreground">{value[id]}</span>}
+                <Icon icon={ArrowRight01Icon} size={18} className="shrink-0 text-muted-foreground" />
+              </Link>
+            )
+          })}
+        </div>
+      ))}
     </div>
   )
 }
@@ -254,9 +330,6 @@ function CardsCard({ s, set }: CardProps) {
   const expiryItems = EXPIRY.map((d) => ({ value: String(d), label: d === 1 ? "1 day" : `${d} days` }))
   return (
     <Card>
-      <CardHeader>
-        <CardTitle>Cards</CardTitle>
-      </CardHeader>
       <CardContent>
         <FieldGroup>
           <Field orientation="horizontal">
@@ -326,6 +399,11 @@ function CardsCard({ s, set }: CardProps) {
   )
 }
 
+const languageItems = [
+  { value: "auto", label: "Auto (English or Spanish)" },
+  { value: "en", label: "English" },
+  { value: "es", label: "Spanish" },
+]
 const modelItems = TRANSCRIPTION_MODELS.map((m) => ({ value: m.id, label: `${m.label} · ${formatPerHour(m.perHour)}` }))
 
 function VoiceCard({ s, set }: CardProps) {
@@ -366,7 +444,20 @@ function VoiceCard({ s, set }: CardProps) {
           </Field>
           <Field>
             <FieldLabel htmlFor="lang">Language</FieldLabel>
-            <Input id="lang" placeholder="Auto-detect (or es, en…)" defaultValue={s.transcriptionLanguage} onBlur={(e) => e.target.value !== s.transcriptionLanguage && set({ transcriptionLanguage: e.target.value })} />
+            <Select items={languageItems} value={s.transcriptionLanguage || "auto"} onValueChange={(v) => v && set({ transcriptionLanguage: v === "auto" ? "" : v })}>
+              <SelectTrigger id="lang" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  {languageItems.map((l) => (
+                    <SelectItem key={l.value} value={l.value}>
+                      {l.label}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </SelectContent>
+            </Select>
           </Field>
         </FieldGroup>
       </CardContent>
@@ -476,7 +567,6 @@ function AgentsCard() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Agents</CardTitle>
         <CardDescription>One key per machine. Agents connect to {origin}/mcp with it.</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
@@ -622,9 +712,6 @@ function AppearanceCard() {
   const { theme, setTheme } = useTheme()
   return (
     <Card>
-      <CardHeader>
-        <CardTitle>Appearance</CardTitle>
-      </CardHeader>
       <CardContent>
         <ToggleGroup variant="outline" size="sm" value={[theme]} onValueChange={(v) => v[0] && setTheme(v[0] as typeof theme)}>
           <ToggleGroupItem value="system">System</ToggleGroupItem>
@@ -643,7 +730,6 @@ function UsageCard() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Usage analytics</CardTitle>
         <CardDescription>
           {configured
             ? "Counts which features get used, to help build Norte. Only ids and kinds are sent: never card text, notes, names or emails."
@@ -671,22 +757,6 @@ function UsageCard() {
   )
 }
 
-function StatsRow() {
-  return (
-    <Item variant="outline" className="rounded-2xl bg-card" render={<Link to="/settings/stats" />}>
-      <ItemMedia variant="icon">
-        <Icon icon={ChartHistogramIcon} />
-      </ItemMedia>
-      <ItemContent>
-        <ItemTitle>Stats</ItemTitle>
-      </ItemContent>
-      <ItemActions>
-        <Icon icon={ArrowRight01Icon} size={16} className="text-muted-foreground" />
-      </ItemActions>
-    </Item>
-  )
-}
-
 function AccountCard() {
   const me = useMe()
   const qc = useQueryClient()
@@ -694,7 +764,6 @@ function AccountCard() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Account</CardTitle>
         <CardDescription>{user ? `Signed in as ${user.name || user.email} (${user.email}).` : "Not signed in (local dev is open without signing in)."}</CardDescription>
       </CardHeader>
       {user && (
