@@ -1,9 +1,10 @@
-import { NavLink, Outlet, useLocation } from "react-router"
-import { Home01Icon, InboxIcon, BubbleChatIcon, Settings01Icon, Folder01Icon, Search01Icon } from "@hugeicons/core-free-icons"
+import { Link, NavLink, Outlet, useLocation } from "react-router"
+import { ArrowLeft01Icon, Home01Icon, InboxIcon, BubbleChatIcon, Settings01Icon, Folder01Icon, Search01Icon } from "@hugeicons/core-free-icons"
 import { cn } from "@/lib/utils"
 import { useHome } from "@/lib/api"
 import { Icon } from "./icons"
 import { Logo } from "./logo"
+import { Button } from "./ui/button"
 import { Kbd } from "./ui/kbd"
 import { useSearchDialog } from "./search"
 import { usePageViews } from "@/lib/use-page-views"
@@ -79,7 +80,7 @@ export function AppShell() {
             <Icon icon={Search01Icon} size={22} />
           </button>
         </div>
-        <main className={cn("mx-auto w-full max-w-2xl flex-1 px-5 pt-3 md:px-8 md:pt-8", focus ? "pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-12" : "pb-[calc(9rem+env(safe-area-inset-bottom))] md:pb-12")}>
+        <main className={cn("mx-auto w-full max-w-2xl flex-1 px-5 pt-1 md:px-8 md:pt-6", focus ? "pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-12" : "pb-[calc(9rem+env(safe-area-inset-bottom))] md:pb-12")}>
           <Outlet />
         </main>
       </div>
@@ -122,14 +123,43 @@ export function AppShell() {
   )
 }
 
-export function PageHeader({ title, description, action, className }: { title: string; description?: string; action?: React.ReactNode; className?: string }) {
+/**
+ * A page's top: the way back (if any) sitting right on the title, one quiet line, and one action.
+ * It adds no space under itself: the page's own gap is the only space between the title and the content.
+ * `children`: small facts that belong to the title (counts, a link), kept tight under it.
+ */
+export function PageHeader({
+  title,
+  description,
+  action,
+  back,
+  children,
+  className,
+}: {
+  title: string
+  description?: string
+  action?: React.ReactNode
+  /** `desktop: false` hides it from 1024px, where the list beside the page is the way back. */
+  back?: { to: string; label: string; desktop?: boolean }
+  children?: React.ReactNode
+  className?: string
+}) {
   return (
-    <header className={cn("mb-6 flex items-start justify-between gap-4", className)}>
-      <div className="flex min-w-0 flex-col gap-1">
-        <h1 className="text-[28px] leading-tight font-extrabold tracking-tight">{title}</h1>
-        {description && <p className="text-sm text-muted-foreground">{description}</p>}
+    <header className={cn("flex flex-col", className)}>
+      {back && (
+        <Button variant="ghost" size="sm" className={cn("-ml-2 self-start", back.desktop === false && "lg:hidden")} nativeButton={false} render={<Link to={back.to} />}>
+          <Icon icon={ArrowLeft01Icon} data-icon="inline-start" />
+          {back.label}
+        </Button>
+      )}
+      <div className="flex items-start justify-between gap-4">
+        <div className="flex min-w-0 flex-col gap-1">
+          <h1 className="text-[28px] leading-tight font-extrabold tracking-tight">{title}</h1>
+          {description && <p className="text-sm text-muted-foreground">{description}</p>}
+          {children}
+        </div>
+        {action}
       </div>
-      {action}
     </header>
   )
 }

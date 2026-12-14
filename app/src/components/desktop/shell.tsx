@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { Link, NavLink, Outlet, useLocation, useSearchParams } from "react-router"
+import { Link, NavLink, Outlet, useLocation, useNavigate, useSearchParams } from "react-router"
 import { BubbleChatIcon, Folder01Icon, Home01Icon, InboxIcon, KeyboardIcon, PencilEdit02Icon, Search01Icon, Settings01Icon, Target02Icon } from "@hugeicons/core-free-icons"
 import type { HugeiconsIconProps } from "@hugeicons/react"
 import { Kbd } from "@/components/ui/kbd"
@@ -16,13 +16,13 @@ import { ProjectMark } from "../project-icon"
 import { TypedNoteDialog } from "../quick-feedback"
 import { useSearchDialog } from "../search"
 import { onShellCommand } from "./commands"
-import { focusReply, ShortcutsOverlay, useKeys } from "./keys"
+import { focusReply, Keys, ShortcutsOverlay, useKeys } from "./keys"
 
 const NAV = [
-  { to: "/", label: "Home", icon: Home01Icon, end: true },
-  { to: "/focus", label: "Focus", icon: Target02Icon },
-  { to: "/cards", label: "Cards", icon: InboxIcon },
-  { to: "/notes", label: "Notes", icon: BubbleChatIcon },
+  { to: "/", label: "Home", icon: Home01Icon, end: true, keys: "G H" },
+  { to: "/focus", label: "Focus", icon: Target02Icon, keys: "G F" },
+  { to: "/cards", label: "Cards", icon: InboxIcon, keys: "G C" },
+  { to: "/notes", label: "Notes", icon: BubbleChatIcon, keys: "G N" },
 ]
 
 /** Pages that fill the window with two panes. Everything else is one centred column. */
@@ -31,14 +31,14 @@ const TWO_PANE = /^\/(cards|notes|projects|settings)(\/|$)/
 const ROW = "group/row relative flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-sm text-muted-foreground transition-colors outline-none hover:bg-muted hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 max-xl:justify-center max-xl:px-0"
 const ROW_ON = "bg-accent font-semibold text-accent-foreground hover:bg-accent hover:text-accent-foreground"
 
-/** In the icon rail (1024 to 1279px) a row is only its icon, so its name and key show in a tooltip. */
+/** A row's name and key, on hover. In the icon rail (1024 to 1279px) the row is only its icon, so this is also its name. */
 function Tip({ label, keys, children }: { label: string; keys?: string; children: React.ReactElement }) {
   return (
     <Tooltip>
       <TooltipTrigger render={children} />
       <TooltipContent side="right" className={cn(!keys && "xl:hidden")}>
         {label}
-        {keys && <Kbd>{keys}</Kbd>}
+        {keys && <Keys keys={keys} />}
       </TooltipContent>
     </Tooltip>
   )
@@ -55,6 +55,7 @@ function RowIcon({ icon }: { icon: HugeiconsIconProps["icon"] }) {
 export function DesktopShell() {
   const { pathname } = useLocation()
   const [params] = useSearchParams()
+  const navigate = useNavigate()
   const home = useHome()
   const projects = useProjects()
   const search = useSearchDialog()
@@ -68,7 +69,18 @@ export function DesktopShell() {
   // In a thread, N goes to its composer. Anywhere else it opens a quick note that Norte files.
   const newNote = () => (pathname.startsWith("/notes") ? focusReply() : setNoteOpen(true))
 
-  useKeys({ "?": () => setKeysOpen(true), n: newNote })
+  useKeys({
+    "?": () => setKeysOpen(true),
+    n: newNote,
+    // Go to: G, then the page's letter.
+    "g h": () => navigate("/"),
+    "g f": () => navigate("/focus"),
+    "g c": () => navigate("/cards"),
+    "g t": () => navigate("/cards?tab=tasks"),
+    "g n": () => navigate("/notes"),
+    "g p": () => navigate("/projects"),
+    "g s": () => navigate("/settings"),
+  })
   // The command palette asks; the shell does.
   useEffect(() => onShellCommand((c) => (c === "new-note" ? setNoteOpen(true) : setKeysOpen(true))), [])
 
@@ -89,7 +101,7 @@ export function DesktopShell() {
         </Tip>
 
         {NAV.map((n) => (
-          <Tip key={n.to} label={n.label}>
+          <Tip key={n.to} label={n.label} keys={n.keys}>
             <NavLink to={n.to} end={n.end} className={({ isActive }) => cn(ROW, isActive && !(n.to === "/cards" && project) && ROW_ON)}>
               <RowIcon icon={n.icon} />
               <span className="max-xl:hidden">{n.label}</span>
@@ -99,7 +111,7 @@ export function DesktopShell() {
         ))}
 
         <div className="mt-4 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto [scrollbar-width:none]">
-          <Tip label="Projects">
+          <Tip label="Projects" keys="G P">
             <NavLink
               to="/projects"
               className={({ isActive }) =>
@@ -137,7 +149,7 @@ export function DesktopShell() {
             <span className="max-xl:hidden">Keyboard</span>
           </button>
         </Tip>
-        <Tip label="Settings">
+        <Tip label="Settings" keys="G S">
           <NavLink to="/settings" className={({ isActive }) => cn(ROW, isActive && ROW_ON)}>
             <RowIcon icon={Settings01Icon} />
             <span className="max-xl:hidden">Settings</span>
@@ -149,7 +161,7 @@ export function DesktopShell() {
         {twoPane ? (
           <Outlet />
         ) : (
-          <div className={cn("mx-auto w-full px-8 pt-10 pb-12", pathname === "/" ? "max-w-5xl" : "max-w-2xl")}>
+          <div className={cn("mx-auto w-full px-8 pt-6 pb-12", pathname === "/" ? "max-w-5xl" : "max-w-2xl")}>
             <Outlet />
           </div>
         )}

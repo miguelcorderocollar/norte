@@ -1,7 +1,7 @@
 import { Markdown } from "@/components/markdown"
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Link, useLocation, useNavigate, useParams } from "react-router"
-import { Add01Icon, ArrowDown01Icon, ArrowLeft01Icon, ArrowRight01Icon, ArrowUp01Icon, BubbleChatIcon, InboxIcon, Note01Icon as NoteIcon, Search01Icon, ViewIcon } from "@hugeicons/core-free-icons"
+import { Add01Icon, ArrowDown01Icon, ArrowRight01Icon, ArrowUp01Icon, BubbleChatIcon, InboxIcon, Note01Icon as NoteIcon, Search01Icon, ViewIcon } from "@hugeicons/core-free-icons"
 import { FEEDBACK_STATUSES, FEEDBACK_STATUS_LABEL, type FeedbackItem, type FeedbackStatus, type FeedbackThread, type SearchHit } from "@shared/model"
 import { PageHeader } from "@/components/app-shell"
 import { Icon } from "@/components/icons"
@@ -25,6 +25,8 @@ import { matchesAll } from "@shared/match"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
+import { Kbd } from "@/components/ui/kbd"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { useFeedbackActions, useProjects, useSearch, useThread, useThreads } from "@/lib/api"
 import { openMove } from "@/lib/quick-feedback"
 import { ago } from "@/lib/time"
@@ -113,11 +115,10 @@ export function NotesPage() {
   const threads = (data ?? []).filter((t) => (filtering ? matchesAll(`${t.title} ${t.description ?? ""} ${t.projectName ?? ""}`, filter) || inside.has(t.id) : t.status === show))
 
   return (
-    <div className="flex flex-col gap-5">
-      <div className="flex flex-col gap-1.5">
-        <PageHeader title="Notes" action={<NewThread />} className="mb-0" />
+    <div className="flex flex-col gap-4">
+      <PageHeader title="Notes" action={<NewThread />}>
         <NoteStats counts={threadCounts(open)} />
-      </div>
+      </PageHeader>
       <div className="flex flex-wrap items-center gap-3">
         <div className="min-w-48 flex-1">
           <FilterBox value={filter} onChange={setFilter} placeholder="Filter threads and notes" />
@@ -206,9 +207,15 @@ export function NewThread({ compact }: { compact?: boolean } = {}) {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       {compact ? (
-        <DialogTrigger render={<Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label="New thread" title="New thread" />}>
-          <Icon icon={Add01Icon} size={18} />
-        </DialogTrigger>
+        <Tooltip>
+          <TooltipTrigger render={<DialogTrigger render={<Button variant="ghost" size="icon-sm" data-kbd="new-thread" className="text-muted-foreground" aria-label="New thread" />} />}>
+            <Icon icon={Add01Icon} size={18} />
+          </TooltipTrigger>
+          <TooltipContent>
+            New thread
+            <Kbd>T</Kbd>
+          </TooltipContent>
+        </Tooltip>
       ) : (
         <DialogTrigger render={<Button />}>
           <Icon icon={Add01Icon} data-icon="inline-start" />
@@ -344,12 +351,9 @@ export function ThreadPage() {
   const { thread } = data
 
   return (
-    <div className="flex flex-col gap-5">
-      <Button variant="ghost" size="sm" className="-ml-2 self-start" nativeButton={false} render={<Link to="/notes" />}>
-        <Icon icon={ArrowLeft01Icon} data-icon="inline-start" />
-        Notes
-      </Button>
+    <div className="flex flex-col gap-4">
       <PageHeader
+        back={{ to: "/notes", label: "Notes" }}
         title={thread.title}
         description={thread.projectName || undefined}
         action={
@@ -368,9 +372,9 @@ export function ThreadPage() {
             </Button>
           )
         }
-      />
-
-      <NoteStats counts={itemCounts(data.items)} className="-mt-3" />
+      >
+        <NoteStats counts={itemCounts(data.items)} />
+      </PageHeader>
 
       {thread.status === "open" && (
         <VoiceInput

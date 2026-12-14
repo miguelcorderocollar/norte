@@ -175,7 +175,7 @@ export function FocusPage() {
   useKeys({ x: () => skip(), j: () => skip(), ArrowRight: () => skip(), s: keySnooze, ...cardKeys })
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-2 lg:gap-3">
       <div className="flex items-center justify-between gap-2">
         <Button variant="ghost" size="sm" className="-ml-2 lg:hidden" onClick={() => navigate("/")}>
           <Icon icon={ArrowLeft01Icon} data-icon="inline-start" />
@@ -226,7 +226,7 @@ export function FocusPage() {
           </EmptyContent>
         </Empty>
       ) : (
-        <>
+        <div className="flex flex-col gap-6">
           <div ref={leaveRef} data-pane="detail">
           <Arrive key={card.id}>
           <SwipeCard enabled={settings.data?.swipeGestures ?? true} canSkip={left > 0} onSkip={swipeSkip} onSnooze={swipeSnooze}>
@@ -247,12 +247,12 @@ export function FocusPage() {
             {left > 0 && (
               <Button variant="ghost" size="sm" onClick={() => skip()}>
                 Skip
-                <Kbd className="hidden md:inline-flex">X</Kbd>
+                <Kbd className="hidden lg:inline-flex">X</Kbd>
                 <Icon icon={ArrowRight01Icon} data-icon="inline-end" />
               </Button>
             )}
           </div>
-        </>
+        </div>
       )}
     </div>
   )

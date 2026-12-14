@@ -1,10 +1,6 @@
 import { useState } from "react"
-import { Link } from "react-router"
-import { ArrowLeft01Icon } from "@hugeicons/core-free-icons"
-import { Icon } from "@/components/icons"
 import { PageHeader } from "@/components/app-shell"
 import { ActionList, CountChips, mmss, money } from "@/components/call-summary"
-import { Button } from "@/components/ui/button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useVoiceCalls } from "@/lib/api"
@@ -21,11 +17,7 @@ export function CallHistoryPage() {
 
   return (
     <div className="flex flex-col gap-4">
-      <Button variant="ghost" size="sm" nativeButton={false} render={<Link to="/call" />} className="self-start">
-        <Icon icon={ArrowLeft01Icon} data-icon="inline-start" />
-        Call
-      </Button>
-      <PageHeader title="Calls" />
+      <PageHeader back={{ to: "/call", label: "Call" }} title="Calls" />
 
       {projects.size > 1 && (
         <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1" role="group" aria-label="Filter by project">

@@ -13,7 +13,7 @@ import { FeedbackItemView, groupThreads, itemCounts, NewThread, NoteStats, threa
 import { Icon } from "../icons"
 import { TagFilter, type TagFilterValue } from "../note-tag"
 import { VoiceInput } from "../voice-input"
-import { focusReply, useKeys } from "./keys"
+import { focusReply, press, useKeys } from "./keys"
 import { EmptyDetail, GroupLabel, ListPane, PaneTitle, rowClass, TwoPane, usePaneEnter, useRowInView } from "./panes"
 import { FlipList } from "../flip-list"
 
@@ -35,7 +35,17 @@ export function DesktopNotes() {
     const next = order[i < 0 ? 0 : Math.min(Math.max(i + by, 0), order.length - 1)]
     if (next.id !== selectedId || !idParam) navigate(`/notes/${next.id}`, { replace: true })
   }
-  useKeys({ j: () => move(1), ArrowDown: () => move(1), k: () => move(-1), ArrowUp: () => move(-1), e: focusReply, Enter: focusReply })
+  useKeys({
+    j: () => move(1),
+    ArrowDown: () => move(1),
+    k: () => move(-1),
+    ArrowUp: () => move(-1),
+    e: focusReply,
+    Enter: focusReply,
+    t: () => press("new-thread"),
+    "[": () => setShow("open"),
+    "]": () => setShow("closed"),
+  })
 
   return (
     <TwoPane

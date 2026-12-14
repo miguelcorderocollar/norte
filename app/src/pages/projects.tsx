@@ -1,6 +1,6 @@
 import { useRef, useState } from "react"
 import { Link, useParams } from "react-router"
-import { ArrowLeft01Icon, ArrowRight01Icon, BubbleChatIcon, LinkSquare02Icon } from "@hugeicons/core-free-icons"
+import { ArrowRight01Icon, BubbleChatIcon, LinkSquare02Icon } from "@hugeicons/core-free-icons"
 import { PROJECT_ACCENTS, PROJECT_ICONS, softCount, type Project, type ProjectStage } from "@shared/model"
 import { PageHeader } from "@/components/app-shell"
 import { CardRow } from "@/components/card-row"
@@ -13,7 +13,10 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/u
 import { Field, FieldContent, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@/components/ui/item"
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Kbd } from "@/components/ui/kbd"
 import { Skeleton } from "@/components/ui/skeleton"
+import { press, useKeys } from "@/components/desktop/keys"
+import { stepTab } from "@/lib/keymap"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { Switch } from "@/components/ui/switch"
@@ -45,7 +48,7 @@ export function ProjectsPage() {
     </Item>
   )
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-4">
       <PageHeader title="Projects" />
       {isLoading ? (
         <Skeleton className="h-20 w-full rounded-2xl" />
@@ -339,6 +342,9 @@ function ProjectSettings({ p }: { p: Project }) {
   )
 }
 
+const PROJECT_TABS = ["waiting", "decided", "feedback", "settings"] as const
+type ProjectTab = (typeof PROJECT_TABS)[number]
+
 /** `id`: the desktop layout shows the project beside the list and says which one; the phone reads it from the address. */
 export function ProjectPage({ id: idProp }: { id?: string } = {}) {
   const fromRoute = useParams().id
@@ -348,34 +354,36 @@ export function ProjectPage({ id: idProp }: { id?: string } = {}) {
   const decided = useCards({ project: id, status: ["answered", "picked_up", "declined", "defaulted"], order: "recent" })
   const threads = useThreads(id)
   const p = project.data
+  const [tab, setTab] = useState<ProjectTab>("waiting")
+  // Enter answers the project's cards; [ and ] step through its tabs.
+  useKeys({ Enter: () => press("answer"), "[": () => setTab((t) => stepTab(PROJECT_TABS, t, -1)), "]": () => setTab((t) => stepTab(PROJECT_TABS, t, 1)) })
 
   if (project.isLoading || !p) return <Skeleton className="h-40 w-full rounded-3xl" />
 
   return (
-    <div className="flex flex-col gap-6">
-      <Button variant="ghost" size="sm" className="-ml-2 self-start lg:hidden" nativeButton={false} render={<Link to="/projects" />}>
-        <Icon icon={ArrowLeft01Icon} data-icon="inline-start" />
-        Projects
-      </Button>
+    <div className="flex flex-col gap-4">
       <PageHeader
+        back={{ to: "/projects", label: "Projects", desktop: false }}
         title={p.name}
         description={p.description ?? undefined}
         action={
           p.waiting > 0 ? (
-            <Button nativeButton={false} render={<Link to={`/focus?project=${p.id}`} />}>
+            <Button nativeButton={false} data-kbd="answer" render={<Link to={`/focus?project=${p.id}`} />}>
               Answer
+              <Kbd className="hidden bg-primary-foreground/15 text-primary-foreground lg:inline-flex">↵</Kbd>
             </Button>
           ) : undefined
         }
-      />
-      {p.repoUrl && (
-        <Button variant="outline" size="sm" className="-mt-3 self-start" nativeButton={false} render={<a href={p.repoUrl} target="_blank" rel="noreferrer" />}>
-          <Icon icon={LinkSquare02Icon} data-icon="inline-start" />
-          Repository
-        </Button>
-      )}
+      >
+        {p.repoUrl && (
+          <Button variant="outline" size="sm" className="mt-1 self-start" nativeButton={false} render={<a href={p.repoUrl} target="_blank" rel="noreferrer" />}>
+            <Icon icon={LinkSquare02Icon} data-icon="inline-start" />
+            Repository
+          </Button>
+        )}
+      </PageHeader>
 
-      <Tabs defaultValue="waiting">
+      <Tabs value={tab} onValueChange={(v) => setTab(v as ProjectTab)}>
         <TabsList className="w-full">
           <TabsTrigger value="waiting">Waiting</TabsTrigger>
           <TabsTrigger value="decided">Decisions</TabsTrigger>

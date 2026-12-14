@@ -115,7 +115,7 @@ export function CardsPage() {
   const projectItems = [{ value: "", label: "All projects" }, ...(projects.data ?? []).map((p) => ({ value: p.id, label: p.name }))]
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-4">
       <PageHeader title="Cards" />
 
       <Tabs value={tab} onValueChange={(v) => set("tab", v === "waiting" ? null : String(v))}>

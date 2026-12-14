@@ -1,11 +1,7 @@
 import { useState } from "react"
-import { Link } from "react-router"
-import { ArrowLeft01Icon } from "@hugeicons/core-free-icons"
 import { kindLabel } from "@shared/model"
 import type { AnswerTimeRow, Stats, StatsWeek } from "@shared/stats"
 import { PageHeader } from "@/components/app-shell"
-import { Icon } from "@/components/icons"
-import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
@@ -36,16 +32,8 @@ export function StatsPage({ embedded }: { embedded?: boolean } = {}) {
   const { data, isError } = useStats(weeks)
 
   return (
-    <div className="@container flex flex-col gap-5">
-      {!embedded && (
-        <>
-          <Button variant="ghost" size="sm" nativeButton={false} render={<Link to="/settings" />} className="self-start">
-            <Icon icon={ArrowLeft01Icon} data-icon="inline-start" />
-            Settings
-          </Button>
-          <PageHeader title="Stats" />
-        </>
-      )}
+    <div className="@container flex flex-col gap-4">
+      {!embedded && <PageHeader back={{ to: "/settings", label: "Settings" }} title="Stats" />}
       <ToggleGroup variant="outline" size="sm" value={[String(weeks)]} onValueChange={(v) => v[0] && setWeeks(Number(v[0]))} className="self-start">
         {RANGES.map((r) => (
           <ToggleGroupItem key={r.weeks} value={String(r.weeks)}>

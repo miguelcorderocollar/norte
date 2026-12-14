@@ -1,5 +1,5 @@
 import { Markdown } from "@/components/markdown"
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { Link } from "react-router"
 import { ArrowDown01Icon, ArrowUp01Icon, GitBranchIcon, MoreHorizontalIcon, Robot01Icon, Tick02Icon } from "@hugeicons/core-free-icons"
 import { STATUS_LABEL, TASK_CANT, TASK_DONE, TYPE_LABEL, effortLabel, kindLabel, type Card, type Followup } from "@shared/model"
@@ -21,6 +21,7 @@ import { ProjectMark } from "./project-icon"
 import { LinkChips } from "./link-chips"
 import { RelationChips } from "./relation-chips"
 import { VoiceInput } from "./voice-input"
+import { focusReply, onCardCommand } from "./desktop/keys"
 import type { VoiceNote } from "@/lib/voice-note"
 
 /** One quiet line above the question: where it's from, and only the signals that change what you do. Kind and effort sit with the other facts at the bottom. */
@@ -167,6 +168,37 @@ function CardForm({ card, onDone, draft, hideContext }: Props & { draft?: Stored
     } else answer(picked ?? undefined, text, via, voice)
   }
 
+  // A and D from the keyboard: the two rare actions that otherwise sit behind the three dots.
+  const canAsk = waiting && !isTask
+  useEffect(
+    () =>
+      onCardCommand((c) => {
+        if (!canAsk) return
+        if (c === "decline") return setDeclineOpen(true)
+        setMode("ask")
+        focusReply()
+      }),
+    [canAsk],
+  )
+
+  // The keys shown on the sheet's rows work while it is open, wherever the focus is.
+  useEffect(() => {
+    if (!moreOpen) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.repeat || e.isComposing || e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement | null)?.closest?.("input, textarea, [contenteditable]")) return
+      const k = e.key.toLowerCase()
+      if (k === "escape") return setMoreOpen(false)
+      if (isTask || (k !== "a" && k !== "d")) return
+      e.preventDefault()
+      setMoreOpen(false)
+      if (k === "d") return setDeclineOpen(true)
+      setMode("ask")
+      focusReply()
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [moreOpen, isTask])
+
   const hasPick = !!card.recommended
   const pickIsChoice = hasPick && card.choices.includes(card.recommended!)
   const m = MODES[mode]
@@ -232,29 +264,34 @@ function CardForm({ card, onDone, draft, hideContext }: Props & { draft?: Stored
           <div className="flex items-stretch gap-2">
             {isTask ? (
               <>
-                <Button size="lg" className="h-12 flex-1 text-base" onClick={() => taskOutcome(TASK_DONE)}>
+                <Button size="lg" data-kbd="act" className="h-12 flex-1 text-base" onClick={() => taskOutcome(TASK_DONE)}>
                   Done
+                  <KeyHint>1</KeyHint>
                 </Button>
-                <Button size="lg" variant="outline" className="h-12 flex-1 text-base" onClick={() => setCantOpen(true)}>
+                <Button size="lg" data-kbd="act" variant="outline" className="h-12 flex-1 text-base" onClick={() => setCantOpen(true)}>
                   Can't do
+                  <Kbd className="hidden lg:inline-flex">2</Kbd>
                 </Button>
               </>
             ) : picked ? (
               <Button size="lg" data-kbd="send" className="h-12 min-w-0 flex-1 text-base" onClick={() => answer(picked)}>
                 <span className="truncate">Send "{picked}"</span>
+                <KeyHint>↵</KeyHint>
               </Button>
             ) : hasPick ? (
               <Button
                 size="lg"
+                data-kbd="yours"
                 className="h-12 min-w-0 flex-1 text-base"
                 onClick={() => answer(pickIsChoice ? card.recommended! : undefined, pickIsChoice ? undefined : `Go with your pick: ${card.recommended}`)}
               >
                 <span className="truncate">Go with yours{pickIsChoice ? `: ${card.recommended}` : ""}</span>
+                <KeyHint>Y</KeyHint>
               </Button>
             ) : (
               <span className="flex-1" />
             )}
-            <Button size="lg" variant="outline" className="size-12 shrink-0 p-0" aria-label="More: not now, ask for more, decline" onClick={() => setMoreOpen(true)}>
+            <Button size="lg" variant="outline" data-kbd="more" className="size-12 shrink-0 p-0" aria-label="More: not now, ask for more, decline" title="More (M)" onClick={() => setMoreOpen(true)}>
               <Icon icon={MoreHorizontalIcon} size={22} />
             </Button>
           </div>
@@ -322,6 +359,7 @@ function CardForm({ card, onDone, draft, hideContext }: Props & { draft?: Stored
               <SheetGroup>
                 <SheetRow
                   title="Ask for more"
+                  keys="A"
                   onClick={() => {
                     setMode("ask")
                     setMoreOpen(false)
@@ -337,6 +375,7 @@ function CardForm({ card, onDone, draft, hideContext }: Props & { draft?: Stored
                 <SheetRow
                   title="Decline"
                   hint="Agents won't ask this again"
+                  keys="D"
                   destructive
                   onClick={() => {
                     setMoreOpen(false)
@@ -419,11 +458,19 @@ function SheetGroup({ label, children }: { label?: string; children: React.React
   )
 }
 
-function SheetRow({ title, hint, destructive, onClick }: { title: string; hint?: string; destructive?: boolean; onClick: () => void }) {
+/** The key that does the same as a button, at its end. Desktop only. */
+function KeyHint({ children }: { children: React.ReactNode }) {
+  return <Kbd className="hidden bg-primary-foreground/15 text-primary-foreground lg:inline-flex">{children}</Kbd>
+}
+
+function SheetRow({ title, hint, keys, destructive, onClick }: { title: string; hint?: string; keys?: string; destructive?: boolean; onClick: () => void }) {
   return (
-    <button type="button" onClick={onClick} className="flex min-h-12 flex-col justify-center px-4 py-2.5 text-left transition-colors hover:bg-muted/60 active:bg-muted">
-      <span className={cn("text-[15px] font-semibold", destructive && "text-destructive")}>{title}</span>
-      {hint && <span className="text-xs text-muted-foreground">{hint}</span>}
+    <button type="button" onClick={onClick} className="flex min-h-12 items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors hover:bg-muted/60 active:bg-muted">
+      <span className="flex min-w-0 flex-col">
+        <span className={cn("text-[15px] font-semibold", destructive && "text-destructive")}>{title}</span>
+        {hint && <span className="text-xs text-muted-foreground">{hint}</span>}
+      </span>
+      {keys && <Kbd className="hidden lg:inline-flex">{keys}</Kbd>}
     </button>
   )
 }
@@ -433,7 +480,7 @@ export function MoreContext({ details }: { details: string }) {
   const [open, setOpen] = useState(false)
   return (
     <div className="flex flex-col gap-2">
-      <button type="button" className="flex items-center gap-1 self-start text-sm font-bold text-brand underline-offset-4 hover:underline" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <button type="button" data-kbd="context" className="flex items-center gap-1 self-start text-sm font-bold text-brand underline-offset-4 hover:underline" aria-expanded={open} onClick={() => setOpen(!open)}>
         {open ? "Less context" : "More context"}
         <Icon icon={open ? ArrowUp01Icon : ArrowDown01Icon} size={16} />
       </button>
