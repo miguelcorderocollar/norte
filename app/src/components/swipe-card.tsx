@@ -1,5 +1,6 @@
 import { useRef, useState, type PointerEvent, type ReactNode } from "react"
 import { cn } from "cn"
+import { haptic } from "@/lib/haptics"
 import { reducedMotion } from "@/lib/sounds"
 import { EASE_OUT } from "@/lib/motion"
 
@@ -27,6 +28,8 @@ export function SwipeCard({ children, enabled, canSkip, onSkip, onSnooze }: Prop
   const [dx, setDx] = useState(0)
   const [phase, setPhase] = useState<"idle" | "drag" | "back" | "out">("idle")
   const start = useRef<{ id: number; x: number; y: number; t: number; locked: boolean } | null>(null)
+  // Whether the drag is past the threshold: one pulse each time that changes.
+  const past = useRef(false)
 
   if (!enabled) return <>{children}</>
 
@@ -40,6 +43,7 @@ export function SwipeCard({ children, enabled, canSkip, onSkip, onSnooze }: Prop
     if (e.pointerType === "mouse" || !e.isPrimary || phase === "out") return
     if ((e.target as HTMLElement).closest(IGNORE)) return
     start.current = { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp, locked: false }
+    past.current = false
   }
 
   const move = (e: PointerEvent<HTMLDivElement>) => {
@@ -57,6 +61,9 @@ export function SwipeCard({ children, enabled, canSkip, onSkip, onSnooze }: Prop
       e.currentTarget.setPointerCapture(e.pointerId)
       setPhase("drag")
     }
+    const over = Math.abs(mx) >= THRESHOLD && (mx > 0 || canSkip)
+    if (over !== past.current) haptic("tick")
+    past.current = over
     // Skip needs somewhere to go: with nothing after this card, left resists.
     setDx(mx < 0 && !canSkip ? mx * 0.15 : mx)
   }
@@ -72,6 +79,8 @@ export function SwipeCard({ children, enabled, canSkip, onSkip, onSnooze }: Prop
     const dir = mx < 0 ? "skip" : "snooze"
     if (!go || (dir === "skip" && !canSkip)) return reset()
     const act = dir === "skip" ? onSkip : onSnooze
+    // A quick flick never crossed the threshold: it still gets its pulse.
+    if (!past.current) haptic("tick")
     if (reducedMotion()) {
       setPhase("idle")
       setDx(0)

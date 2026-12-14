@@ -1,6 +1,7 @@
 // Short sounds and the "Sent" tick, used by the call screen and the app. Web Audio only, so there are no files.
 // Quiet and brief (under 400 ms), played on their own audio context: they never pause or talk over the model.
 import type { Settings } from "@shared/model"
+import { configureHaptics, haptic, type HapticKind } from "./haptics"
 import { EASE_OUT, lastInputWasKey } from "./motion"
 
 export type SoundKind = "answer" | "more" | "snooze" | "decline" | "note" | "feedback" | "sent"
@@ -36,8 +37,9 @@ export const soundForTool = (tool: string): SoundKind | undefined => TOOL_SOUND[
 // ---- Preferences, set from Settings by <Feel /> so plain code can read them. ----
 let soundsOn = true
 let motionPref: Settings["motion"] = "system"
-export function configureFeel(s: Pick<Settings, "sounds" | "motion">) {
+export function configureFeel(s: Pick<Settings, "sounds" | "motion" | "haptics">) {
   soundsOn = s.sounds
+  configureHaptics(s.haptics)
   motionPref = s.motion
   syncMotionAttr()
 }
@@ -118,9 +120,13 @@ export function showTick(label = "Sent") {
   }, 1200)
 }
 
-/** Everything that says "that went": the action's sound and the tick. */
+/** The pulse that goes with each sound: answers and snoozes have their own, the rest a light tick. */
+const SOUND_HAPTIC: Partial<Record<SoundKind, HapticKind>> = { answer: "done", snooze: "snooze" }
+
+/** Everything that says "that went": the action's sound, a short vibration and the tick. */
 export function sent(kind: SoundKind, label = "Sent") {
   playSound(kind)
+  haptic(SOUND_HAPTIC[kind] ?? "tick")
   showTick(label)
 }
 

@@ -3,7 +3,7 @@ import { Link, useLocation, useSearchParams } from "react-router"
 import { ArrowDown01Icon, FilterHorizontalIcon, Search01Icon, UnfoldLessIcon, UnfoldMoreIcon } from "@hugeicons/core-free-icons"
 import { PRIORITIES, type Card } from "@shared/model"
 import { PageHeader } from "@/components/app-shell"
-import { CardFilterFields, filterCount, readCardFilters, type Group } from "@/components/card-filters"
+import { CardFilterFields, FilterCount, filterCount, readCardFilters, type Group } from "@/components/card-filters"
 import { CardRow } from "@/components/card-row"
 import { FlipList } from "@/components/flip-list"
 import { TaskRow } from "@/components/task-row"
@@ -151,9 +151,9 @@ export function CardsPage() {
             <Icon icon={Search01Icon} />
           </InputGroupAddon>
         </InputGroup>
-        <Button variant="outline" size={active ? "default" : "icon"} className={cn(active > 0 && "text-brand")} aria-label={active ? `Filters: ${active} on` : "Filters"} onClick={() => setFiltersOpen(true)}>
+        <Button variant="outline" size={active ? "default" : "icon"} className={cn(active > 0 && "border-primary bg-accent text-accent-foreground hover:bg-accent")} aria-label={active ? `Filters: ${active} on` : "Filters"} onClick={() => setFiltersOpen(true)}>
           <Icon icon={FilterHorizontalIcon} size={18} />
-          {active > 0 && active}
+          {active > 0 && <FilterCount n={active} />}
         </Button>
         {groups.length > 1 && (
           <Button variant="outline" size="icon" aria-label={allFolded ? "Expand all groups" : "Collapse all groups"} title={allFolded ? "Expand all" : "Collapse all"} onClick={() => collapsed.toggleAll(groupKeys)}>
