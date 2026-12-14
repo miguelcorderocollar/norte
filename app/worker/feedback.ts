@@ -5,16 +5,22 @@ import { PERSON, type Env } from "./env"
 import { eventStmt, type Actor, type EventOpts } from "./events"
 import { loadRelations } from "./relations"
 import { fallbackTitle } from "./titles"
-import { isPending, now, parseJson } from "./util"
+import { isPending, now, parseJson, PENDING_MS } from "./util"
 
 type Row = Record<string, unknown>
 
+/**
+ * A quick note that is still being routed sits in the Inbox in the database, but nothing lists it there:
+ * it shows up once, in the thread it is filed to (or in the Inbox if routing finds no place, or was lost).
+ */
+const notFiling = () => `NOT (i.routing IS 'pending' AND i.created_at > ${Math.floor(now()) - PENDING_MS})`
+
 const threadSelect = () => `SELECT t.*, p.name AS project_name,
-  (SELECT COUNT(*) FROM feedback_items i WHERE i.deleted_at IS NULL AND i.thread_id = t.id) AS item_count,
+  (SELECT COUNT(*) FROM feedback_items i WHERE i.deleted_at IS NULL AND i.thread_id = t.id AND ${notFiling()}) AS item_count,
   (SELECT COUNT(*) FROM feedback_items i WHERE i.deleted_at IS NULL AND i.thread_id = t.id AND i.status IN ('addressed', 'wont_do')) AS done_count,
   (SELECT COUNT(*) FROM feedback_items i WHERE i.deleted_at IS NULL AND i.thread_id = t.id AND i.status = 'in_progress') AS in_progress_count,
   (SELECT COUNT(*) FROM feedback_items i WHERE i.deleted_at IS NULL AND i.thread_id = t.id AND i.status = 'addressed' AND i.updated_at > ${Math.floor(now()) - 7 * 24 * 3600 * 1000}) AS addressed_week_count,
-  (SELECT COUNT(*) FROM feedback_items i WHERE i.deleted_at IS NULL AND i.thread_id = t.id AND i.author = 'me' AND i.seen_by_agent_at IS NULL)
+  (SELECT COUNT(*) FROM feedback_items i WHERE i.deleted_at IS NULL AND i.thread_id = t.id AND i.author = 'me' AND i.seen_by_agent_at IS NULL AND ${notFiling()})
     + (SELECT COUNT(*) FROM feedback_comments m JOIN feedback_items i ON i.id = m.item_id WHERE i.deleted_at IS NULL AND i.thread_id = t.id AND m.author = 'me' AND m.seen_by_agent_at IS NULL) AS unseen_by_agent,
   (SELECT COUNT(*) FROM feedback_items i WHERE i.deleted_at IS NULL AND i.thread_id = t.id AND i.author = 'agent' AND i.seen_by_me_at IS NULL)
     + (SELECT COUNT(*) FROM feedback_comments m JOIN feedback_items i ON i.id = m.item_id WHERE i.deleted_at IS NULL AND i.thread_id = t.id AND m.author = 'agent' AND m.seen_by_me_at IS NULL) AS unseen_by_me
@@ -62,7 +68,7 @@ export async function getThread(env: Env, id: number) {
   const r = await env.DB.prepare(`${threadSelect()} WHERE t.id = ? AND t.person = ?`).bind(id, PERSON).first()
   if (!r) return null
   const thread = rowToThread(r)
-  const { results: items } = await env.DB.prepare(`SELECT * FROM feedback_items WHERE thread_id = ? AND deleted_at IS NULL ORDER BY created_at, id`)
+  const { results: items } = await env.DB.prepare(`SELECT i.* FROM feedback_items i WHERE i.thread_id = ? AND i.deleted_at IS NULL AND ${notFiling()} ORDER BY i.created_at, i.id`)
     .bind(id)
     .all()
   const { results: comments } = await env.DB.prepare(

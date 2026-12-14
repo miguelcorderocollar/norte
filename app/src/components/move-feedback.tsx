@@ -1,13 +1,21 @@
+import { useEffect } from "react"
+import { useNavigate } from "react-router"
 import { InboxIcon } from "@hugeicons/core-free-icons"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { toast } from "@/components/ui/toast"
 import { useFeedbackActions, useProjects, useThreads } from "@/lib/api"
-import { closeMove, useMoveTarget } from "@/lib/quick-feedback"
+import { closeMove, setNoteNavigator, useMoveTarget } from "@/lib/quick-feedback"
 import { Icon } from "./icons"
 
 /** Pick where a feedback note goes: any open thread, or a project that has none yet (a thread is started for it). One tap moves it. */
 export function MoveFeedback() {
   const target = useMoveTarget()
+  // The "Filed in…" toast opens the note it is about; it sits outside the router, so it borrows this one's navigate.
+  const navigate = useNavigate()
+  useEffect(() => {
+    setNoteNavigator(navigate)
+    return () => setNoteNavigator(null)
+  }, [navigate])
   const threads = useThreads()
   const projects = useProjects()
   const { moveItem } = useFeedbackActions()

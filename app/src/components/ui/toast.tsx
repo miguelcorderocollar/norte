@@ -6,7 +6,7 @@ import { cn } from "cn"
 
 import { Button } from "@/components/ui/button"
 import { HugeiconsIcon } from "@hugeicons/react"
-import { Cancel01Icon, CheckmarkCircle02Icon, InformationCircleIcon, Alert02Icon, MultiplicationSignCircleIcon, Loading03Icon } from "@hugeicons/core-free-icons"
+import { ArrowRight01Icon, Cancel01Icon, CheckmarkCircle02Icon, InformationCircleIcon, Alert02Icon, MultiplicationSignCircleIcon, Loading03Icon } from "@hugeicons/core-free-icons"
 
 const toast = ToastPrimitive.createToastManager()
 
@@ -183,19 +183,44 @@ function ToastIcon({ type }: { type: string | undefined }) {
 function ToastList() {
   const { toasts } = ToastPrimitive.useToastManager()
 
-  return toasts.map((toastItem) => (
-    <Toast key={toastItem.id} toast={toastItem}>
-      <ToastContent>
-        <ToastIcon type={toastItem.type} />
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <ToastTitle />
-          <ToastDescription />
-        </div>
-        <ToastAction />
-        <ToastClose />
-      </ToastContent>
-    </Toast>
-  ))
+  return toasts.map((toastItem) => {
+    // A toast about one thing (a filed note) opens it on tap: pass `data: { onOpen }`.
+    const onOpen = (toastItem.data as { onOpen?: () => void } | undefined)?.onOpen
+    const text = (
+      <>
+        <ToastTitle className={cn(onOpen && "flex items-center gap-1")}>
+          {onOpen ? (
+            <>
+              <span className="truncate">{toastItem.title}</span>
+              <HugeiconsIcon icon={ArrowRight01Icon} strokeWidth={2} className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+            </>
+          ) : undefined}
+        </ToastTitle>
+        <ToastDescription className={cn(onOpen && "truncate")} />
+      </>
+    )
+    return (
+      <Toast key={toastItem.id} toast={toastItem}>
+        <ToastContent>
+          <ToastIcon type={toastItem.type} />
+          {onOpen ? (
+            <button
+              type="button"
+              onClick={onOpen}
+              aria-label={`Open note: ${typeof toastItem.title === "string" ? toastItem.title : ""}`}
+              className="-m-2 flex min-w-0 flex-1 flex-col gap-1 rounded-lg p-2 text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 active:bg-muted"
+            >
+              {text}
+            </button>
+          ) : (
+            <div className="flex min-w-0 flex-1 flex-col gap-1">{text}</div>
+          )}
+          <ToastAction />
+          <ToastClose />
+        </ToastContent>
+      </Toast>
+    )
+  })
 }
 
 function Toaster({

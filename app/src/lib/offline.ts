@@ -7,7 +7,7 @@
 import { onlineManager, type QueryClient } from "@tanstack/react-query"
 import { createSyncStoragePersister } from "@tanstack/query-sync-storage-persister"
 import { toast } from "@/components/ui/toast"
-import { flushNotes } from "./note-outbox"
+import { flushNotes, whenPlaced } from "./note-outbox"
 import { api, ApiError, CARD_BODIES, FEEDBACK_SENDS, onReconnect, probeNow, withReplay } from "./api"
 
 // TanStack assumes online until an event says otherwise, so a page opened offline must be told.
@@ -50,7 +50,9 @@ const FEEDBACK_REFRESH = [["threads"], ["thread"], ["home"]]
 
 export function registerOfflineMutations(qc: QueryClient) {
   // Quick notes kept offline go out when the connection is back (and at start, after a reload).
-  const sendNotes = () => void flushNotes(() => FEEDBACK_REFRESH.forEach((queryKey) => qc.invalidateQueries({ queryKey })))
+  // A note shows up once it's filed (#164), so look again then.
+  const refreshNotes = () => FEEDBACK_REFRESH.forEach((queryKey) => qc.invalidateQueries({ queryKey }))
+  const sendNotes = () => void flushNotes((itemId) => (itemId ? void whenPlaced(itemId).then(refreshNotes) : refreshNotes()))
   onlineManager.subscribe((online) => online && sendNotes())
   onReconnect(sendNotes)
   document.addEventListener("visibilitychange", () => {

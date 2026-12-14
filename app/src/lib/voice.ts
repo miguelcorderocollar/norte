@@ -17,6 +17,8 @@ export function useVoiceNote(onText: (text: string) => void, onError: (message: 
   const timer = useRef<number | null>(null)
   const cancelled = useRef(false)
   const sending = useRef(false)
+  // How loud the mic is right now, for a waveform. Read with `level()`; null when the browser has no Web Audio.
+  const meter = useRef<{ ctx: AudioContext; analyser: AnalyserNode; buf: Uint8Array<ArrayBuffer> } | null>(null)
   const sendRef = useRef(onSend)
   useEffect(() => {
     sendRef.current = onSend
@@ -27,6 +29,8 @@ export function useVoiceNote(onText: (text: string) => void, onError: (message: 
     timer.current = null
     recorder.current?.stream.getTracks().forEach((t) => t.stop())
     recorder.current = null
+    void meter.current?.ctx.close().catch(() => {})
+    meter.current = null
   }
   useEffect(() => cleanup, [])
 
@@ -68,6 +72,16 @@ export function useVoiceNote(onText: (text: string) => void, onError: (message: 
         }
       }
       recorder.current = rec
+      try {
+        const ctx = new AudioContext()
+        if (ctx.state === "suspended") void ctx.resume()
+        const analyser = ctx.createAnalyser()
+        analyser.fftSize = 256
+        ctx.createMediaStreamSource(stream).connect(analyser)
+        meter.current = { ctx, analyser, buf: new Uint8Array(analyser.fftSize) }
+      } catch {
+        meter.current = null // no meter: the recording still works
+      }
       rec.start()
       setSeconds(0)
       timer.current = window.setInterval(() => setSeconds((s) => s + 1), 1000)
@@ -89,5 +103,16 @@ export function useVoiceNote(onText: (text: string) => void, onError: (message: 
     stop()
   }, [stop])
 
-  return { state, seconds, start, stop, stopAndSend, cancel }
+  /** The mic level now, 0 (silence) to 1 (loud). */
+  const level = useCallback(() => {
+    const m = meter.current
+    if (!m) return 0
+    m.analyser.getByteTimeDomainData(m.buf)
+    let sum = 0
+    for (const v of m.buf) sum += ((v - 128) / 128) ** 2
+    // Speech sits around 0.05 to 0.3 RMS: stretch it so normal talking fills most of the height.
+    return Math.min(1, Math.sqrt(sum / m.buf.length) * 3.5)
+  }, [])
+
+  return { state, seconds, start, stop, stopAndSend, cancel, level }
 }

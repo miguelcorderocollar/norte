@@ -47,23 +47,42 @@ export function queueNote(n: Waiting) {
   if (!list.some((x) => x.clientId === n.clientId)) write([...list, n])
 }
 
+export type Placement = { itemId: number; threadId: number; threadTitle: string; projectId: string | null; projectName: string | null; inbox: boolean; pending: boolean }
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+/** Where a quick note ended up. Looks a few times (about 25 seconds at most); `pending` is still true if routing never answered. */
+export async function whenPlaced(itemId: number) {
+  let place: Placement | null = null
+  for (let i = 0; i < 20; i++) {
+    await wait(i === 0 ? 700 : 1200)
+    place = await api<Placement>(`/feedback/items/${itemId}/placement`).catch(() => null)
+    if (place && !place.pending) break
+  }
+  return place
+}
+
 /** Only these mean "this note can never be filed". Anything else (a server hiccup, a session that ran out, too many requests) is tried again later. */
 const refused = (e: unknown) => e instanceof ApiError && (e.status === 400 || e.status === 404)
 
-/** Send what waits, oldest first, one at a time. A note the server refuses is dropped, with its text in a toast; anything else keeps it and stops. */
-export async function flushNotes(onSent?: () => void) {
+/**
+ * Send what waits, oldest first, one at a time. A note the server refuses is dropped, with its text in a toast; anything else keeps it and stops.
+ * `onSent` gets the new note's id, so the caller can wait for it to be filed.
+ */
+export async function flushNotes(onSent?: (itemId?: number) => void) {
   if (flushing || !onlineManager.isOnline()) return
   flushing = true
   try {
     for (const n of read()) {
+      let itemId: number | undefined
       try {
-        await api("/feedback/quick", { method: "POST", json: n })
+        itemId = (await api<{ itemId?: number } | undefined>("/feedback/quick", { method: "POST", json: n }))?.itemId
       } catch (e) {
         if (!refused(e)) break
         toast.add({ title: "A note made offline didn't go through", description: `${(e as Error).message} Your text: "${n.body}"`, type: "error", timeout: 0 })
       }
       write(read().filter((x) => x.clientId !== n.clientId))
-      onSent?.()
+      onSent?.(itemId)
     }
   } finally {
     flushing = false
