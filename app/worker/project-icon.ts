@@ -72,19 +72,23 @@ export async function getProjectIcon(env: Env, id: string): Promise<{ data: Uint
 let last = 0
 const stamp = () => (last = Math.max(now(), last + 1))
 
+/** Write the bytes only if the project still points at this save's `v`, so a later save can never be overwritten by an earlier one. */
 const put = (env: Env, id: string, bytes: Uint8Array, type: IconType, t: number) =>
   env.DB.prepare(
-    `INSERT INTO project_icons (project_id, data, content_type, updated_at) VALUES (?, ?, ?, ?)
+    `INSERT INTO project_icons (project_id, data, content_type, updated_at)
+     SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM projects WHERE id = ? AND person = ? AND icon_image_at = ?)
      ON CONFLICT(project_id) DO UPDATE SET data = excluded.data, content_type = excluded.content_type, updated_at = excluded.updated_at`,
-  ).bind(id, bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), type, t)
+  ).bind(id, bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), type, t, id, PERSON, t)
 
 /** App: Miguel's upload. From now on agents can't change the image. Returns the new `v`, or null for an unknown project. */
 export async function setIconFromApp(env: Env, id: string, bytes: Uint8Array, type: IconType): Promise<number | null> {
   const t = stamp()
-  const r = await env.DB.prepare(`UPDATE projects SET icon_image_at = ?, icon_owner_at = ? WHERE id = ? AND person = ?`).bind(t, t, id, PERSON).run()
-  if (!r.meta.changes) return null
-  await put(env, id, bytes, type, t).run()
-  return t
+  // One batch (one transaction): the owner flag, the new `v` and the bytes land together or not at all.
+  const [r] = await env.DB.batch([
+    env.DB.prepare(`UPDATE projects SET icon_image_at = ?, icon_owner_at = ? WHERE id = ? AND person = ?`).bind(t, t, id, PERSON),
+    put(env, id, bytes, type, t),
+  ])
+  return r.meta.changes ? t : null
 }
 
 /** App: Miguel removes the image. Agents still can't set one afterwards. */
@@ -101,11 +105,13 @@ export const ICON_OWNER_REFUSAL = "Miguel has set or removed this project's imag
 /** MCP: set or replace the image while Miguel hasn't uploaded or removed one. One guarded UPDATE, so his save wins. */
 export async function setIconFromAgent(env: Env, id: string, bytes: Uint8Array, type: IconType): Promise<"set" | "refused" | "not_found"> {
   const t = stamp()
-  const r = await env.DB.prepare(`UPDATE projects SET icon_image_at = ? WHERE id = ? AND person = ? AND icon_owner_at IS NULL`).bind(t, id, PERSON).run()
-  if (r.meta.changes) {
-    await put(env, id, bytes, type, t).run()
-    return "set"
-  }
+  // One batch (one transaction), and the bytes are written only if this save's `v` is still current,
+  // so an upload from the app at the same moment always wins.
+  const [r] = await env.DB.batch([
+    env.DB.prepare(`UPDATE projects SET icon_image_at = ? WHERE id = ? AND person = ? AND icon_owner_at IS NULL`).bind(t, id, PERSON),
+    put(env, id, bytes, type, t),
+  ])
+  if (r.meta.changes) return "set"
   const exists = await env.DB.prepare(`SELECT 1 AS x FROM projects WHERE id = ? AND person = ?`).bind(id, PERSON).first()
   return exists ? "refused" : "not_found"
 }

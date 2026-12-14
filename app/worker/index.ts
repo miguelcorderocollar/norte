@@ -272,7 +272,9 @@ api.get("/projects/:pid/icon", async (c) => {
 })
 // Raw image bytes in the body, the type in Content-Type.
 api.put("/projects/:pid/icon", async (c) => {
-  const len = Number(c.req.header("content-length") ?? 0)
+  // Insist on a real length, so a chunked or unlabeled body is never buffered before the size check.
+  const len = Number(c.req.header("content-length"))
+  if (!Number.isFinite(len) || len <= 0) return c.json({ error: "Send the image with a Content-Length." }, 411)
   if (len > ICON_MAX_BYTES) return c.json({ error: `The image is too big; the limit is ${ICON_MAX_BYTES / 1024} KB.` }, 413)
   const bytes = new Uint8Array(await c.req.arrayBuffer())
   const checked = checkIcon(bytes, c.req.header("content-type"))
