@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { fullAt, SHORT, swipeOutcome, type SwipeAction } from "./swipe-row"
+import { fullAt, SHORT, swipeLevel, swipeOutcome, type SwipeAction } from "./swipe-row"
 
 const icon = [] as unknown as SwipeAction["icon"]
 const noop = () => {}
@@ -31,5 +31,24 @@ describe("swipeOutcome", () => {
   it("no pick: past the short point opens the card, however far", () => {
     expect(swipeOutcome(open, SHORT, W)).toBe("release")
     expect(swipeOutcome(open, 340, W)).toBe("release")
+  })
+})
+
+describe("swipeLevel holds a level near its threshold", () => {
+  const W = 358
+  const pick = { icon, label: "Go", onFull: () => {} }
+  const snooze = { icon, label: "Snooze", onRelease: () => {}, onFull: () => {} }
+  it("keeps full until the finger comes back past the slack", () => {
+    const at = fullAt(W)
+    expect(swipeLevel(pick, at - 1, W)).toBe("none")
+    expect(swipeLevel(pick, at - 1, W, "full")).toBe("full")
+    expect(swipeLevel(pick, at - 30, W, "full")).toBe("none")
+    expect(swipeOutcome(pick, at - 1, W, 0, "full")).toBe("full")
+  })
+  it("keeps the short action the same way", () => {
+    expect(swipeLevel(snooze, SHORT - 1, W)).toBe("none")
+    expect(swipeLevel(snooze, SHORT - 1, W, "release")).toBe("release")
+    expect(swipeLevel(snooze, fullAt(W) - 1, W, "full")).toBe("full")
+    expect(swipeLevel(snooze, SHORT - 1, W, "full")).toBe("release")
   })
 })
