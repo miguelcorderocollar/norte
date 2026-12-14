@@ -144,6 +144,16 @@ describe("the API with the new session check (#83)", () => {
     expect((await call(s.env, "/api/home", s.all)).status).toBe(401)
   })
 
+  it("stops a revoked session at once, even through Better Auth's fallback", async () => {
+    // Review of #135: a "don't remember me" cookie sends the request to Better Auth, whose 5-minute cookie
+    // cache would trust the signed session_data cookie without reading D1. The fallback turns that cache off.
+    const s = await signedIn()
+    expect((await call(s.env, "/api/home", `${s.all}; better-auth.dont_remember=x`)).status).toBe(200)
+    s.db.exec(`DELETE FROM "session"`)
+    expect((await call(s.env, "/api/home", s.all)).status).toBe(401)
+    expect((await call(s.env, "/api/home", `${s.all}; better-auth.dont_remember=x`)).status).toBe(401)
+  })
+
   it("still refreshes a day-old session through Better Auth", async () => {
     const s = await signedIn()
     setExpiry(s.db, Date.now() + 30 * DAY)

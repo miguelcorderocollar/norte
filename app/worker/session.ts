@@ -39,6 +39,8 @@ export async function readSession(env: Env, headers: Headers, baseURL: string): 
   if (!value) return cookies.has(secure ? TOKEN_COOKIE : SECURE + TOKEN_COOKIE) ? undefined : null
   if (cookies.has((secure ? SECURE : "") + DONT_REMEMBER_COOKIE)) return undefined
 
+  // Only BETTER_AUTH_SECRET is supported. If secret rotation (BETTER_AUTH_SECRETS) is ever set up, teach this check
+  // the new first secret too, or every API request will get 401 (it fails closed).
   const token = await verifySigned(value, env.BETTER_AUTH_SECRET)
   if (!token) return null
 

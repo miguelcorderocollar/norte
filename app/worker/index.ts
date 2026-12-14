@@ -94,7 +94,7 @@ async function requireMe(c: Context<App>, next: Next) {
   const origin = new URL(c.req.url).origin
   let session = await readSession(c.env, c.req.raw.headers, c.env.BETTER_AUTH_URL || origin)
   if (session === undefined) {
-    const s = await (await auth()).getAuth(c.env, origin).api.getSession({ headers: c.req.raw.headers })
+    const s = await (await auth()).getAuth(c.env, origin).api.getSession({ headers: c.req.raw.headers, query: { disableCookieCache: true } })
     session = s ? { session: { id: s.session.id, userId: s.session.userId, expiresAt: s.session.expiresAt }, user: { id: s.user.id, name: s.user.name, email: s.user.email, image: s.user.image ?? null } } : null
   }
   c.set("session", session)
