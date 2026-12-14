@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { Link, NavLink, Outlet, useLocation, useSearchParams } from "react-router"
 import { BubbleChatIcon, Folder01Icon, Home01Icon, InboxIcon, KeyboardIcon, PencilEdit02Icon, Search01Icon, Settings01Icon, Target02Icon } from "@hugeicons/core-free-icons"
 import type { HugeiconsIconProps } from "@hugeicons/react"
@@ -15,6 +15,7 @@ import { OfflineChip } from "../offline-chip"
 import { ProjectMark } from "../project-icon"
 import { TypedNoteDialog } from "../quick-feedback"
 import { useSearchDialog } from "../search"
+import { onShellCommand } from "./commands"
 import { focusReply, ShortcutsOverlay, useKeys } from "./keys"
 
 const NAV = [
@@ -25,7 +26,7 @@ const NAV = [
 ]
 
 /** Pages that fill the window with two panes. Everything else is one centred column. */
-const TWO_PANE = /^\/(cards|notes)(\/|$)/
+const TWO_PANE = /^\/(cards|notes|projects|settings)(\/|$)/
 
 const ROW = "group/row relative flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-sm text-muted-foreground transition-colors outline-none hover:bg-muted hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 max-xl:justify-center max-xl:px-0"
 const ROW_ON = "bg-accent font-semibold text-accent-foreground hover:bg-accent hover:text-accent-foreground"
@@ -68,6 +69,8 @@ export function DesktopShell() {
   const newNote = () => (pathname.startsWith("/notes") ? focusReply() : setNoteOpen(true))
 
   useKeys({ "?": () => setKeysOpen(true), n: newNote })
+  // The command palette asks; the shell does.
+  useEffect(() => onShellCommand((c) => (c === "new-note" ? setNoteOpen(true) : setKeysOpen(true))), [])
 
   return (
     <div className="flex h-svh overflow-hidden bg-background">
@@ -113,7 +116,7 @@ export function DesktopShell() {
               <Tip key={p.id} label={p.name}>
                 {/* A project is a filter on Cards. Click it again to see every project. */}
                 <Link to={on ? "/cards" : `/cards?project=${p.id}`} aria-current={on ? "true" : undefined} className={cn(ROW, on && ROW_ON)}>
-                  <ProjectMark name={p.name} icon={p.icon} accent={p.accent} className="size-5 rounded-md text-[10px]" />
+                  <ProjectMark name={p.name} icon={p.icon} accent={p.accent} imageUrl={p.iconUrl} className="size-5 rounded-md text-[10px]" />
                   <span className="truncate max-xl:hidden">{p.name}</span>
                   {p.waiting > 0 && <span aria-label="Cards waiting" className="ml-auto size-1.5 shrink-0 rounded-full bg-muted-foreground/60 max-xl:hidden" />}
                 </Link>
@@ -146,7 +149,7 @@ export function DesktopShell() {
         {twoPane ? (
           <Outlet />
         ) : (
-          <div className="mx-auto w-full max-w-2xl px-8 pt-8 pb-12">
+          <div className={cn("mx-auto w-full px-8 pt-10 pb-12", pathname === "/" ? "max-w-5xl" : "max-w-2xl")}>
             <Outlet />
           </div>
         )}

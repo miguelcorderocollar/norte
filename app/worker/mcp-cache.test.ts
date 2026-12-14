@@ -106,4 +106,19 @@ describe("one tool per tools/call (#83)", () => {
     expect(batch).toHaveLength(2)
     expect(batch.every((r) => r.result.content[0].text.length > 0)).toBe(true)
   })
+
+  it("set_project's icon works on the one-tool path, validated by the cached schema", async () => {
+    const env = db()
+    const png = btoa(String.fromCharCode(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0))
+    expect(Object.keys(registered(buildServer(env, client, ctx, "set_project")))).toEqual(["set_project"])
+    const ok = await post(env, call("set_project", { project: "p", name: "P", icon: { data: png, content_type: "image/png" } }))
+    expect(ok.result?.content?.[0].text).toContain("Set the project image")
+    // A type outside the enum fails the zod schema (cached once per isolate), before the handler runs.
+    const bad = await post(env, call("set_project", { project: "q", icon: { data: png, content_type: "text/html" } }, 2))
+    expect(bad.result?.isError).toBe(true)
+    expect(bad.result?.content?.[0].text).toMatch(/content_type|Invalid/i)
+    const list = await post(env, { jsonrpc: "2.0", id: 3, method: "tools/list", params: {} })
+    const sp = list.result?.tools?.find((t) => t.name === "set_project") as unknown as { inputSchema: { properties: Record<string, unknown> } }
+    expect(sp.inputSchema.properties.icon).toBeTruthy()
+  })
 })

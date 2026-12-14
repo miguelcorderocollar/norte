@@ -158,4 +158,31 @@ describe("the API with the new session check (#83)", () => {
     expect((await call(s.env, "/api/home", s.token)).status).toBe(401)
     expect((s.db.prepare(`SELECT COUNT(*) AS n FROM "session"`).get() as { n: number }).n).toBe(0)
   })
+
+  it("keeps the project icon routes behind the session check (#131)", async () => {
+    const s = await signedIn()
+    s.db.exec(`INSERT INTO projects (id, name, created_at, last_activity_at) VALUES ('p', 'P', 1, 1)`)
+    const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0])
+    const send = (method: string, cookie?: string) =>
+      worker.fetch(
+        new Request(`${HTTP}/api/projects/p/icon`, {
+          method,
+          headers: { ...(cookie ? { Cookie: cookie } : {}), ...(method === "PUT" ? { "Content-Type": "image/png", "Content-Length": String(png.length) } : {}) },
+          body: method === "PUT" ? png : undefined,
+        }),
+        s.env,
+        { waitUntil() {}, passThroughOnException() {} } as unknown as ExecutionContext,
+      )
+    for (const m of ["GET", "PUT", "DELETE"]) expect([m, (await send(m)).status]).toEqual([m, 401])
+    expect((await send("PUT", s.all)).status).toBe(200)
+    const got = await send("GET", s.all)
+    expect(got.status).toBe(200)
+    expect(got.headers.get("Content-Type")).toBe("image/png")
+    // Another person's project with the same bytes stays unreadable: GET is scoped to the person.
+    s.db.exec(`UPDATE projects SET person = 'someone-else' WHERE id = 'p'`)
+    expect((await send("GET", s.all)).status).toBe(404)
+    s.db.exec(`UPDATE projects SET person = 'me' WHERE id = 'p'`)
+    expect((await send("DELETE", s.all)).status).toBe(200)
+    expect((await send("GET", s.all)).status).toBe(404)
+  })
 })

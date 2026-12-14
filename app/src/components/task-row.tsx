@@ -31,7 +31,7 @@ export function TaskRow({ card, hideProject = false }: { card: Card; hideProject
         {!hideProject && (
           <span title={card.projectName}>
             <span className="sr-only">{card.projectName}</span>
-            <ProjectMark name={card.projectName} icon={card.projectIcon} accent={card.projectAccent} />
+            <ProjectMark name={card.projectName} icon={card.projectIcon} accent={card.projectAccent} imageUrl={card.projectIconUrl} />
           </span>
         )}
         <span className="flex min-w-0 flex-col gap-0.5">

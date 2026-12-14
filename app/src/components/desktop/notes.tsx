@@ -9,7 +9,7 @@ import { useFeedbackActions, useThread, useThreads } from "@/lib/api"
 import { sent } from "@/lib/sounds"
 import { ago } from "@/lib/time"
 import { cn } from "@/lib/utils"
-import { FeedbackItemView, groupThreads, NewThread, StatusFilter, useNoteExpanded, useThreadVisit, type Filter } from "@/pages/feedback"
+import { FeedbackItemView, groupThreads, itemCounts, NewThread, NoteStats, threadCounts, StatusFilter, useNoteExpanded, useThreadVisit, type Filter } from "@/pages/feedback"
 import { Icon } from "../icons"
 import { TagFilter, type TagFilterValue } from "../note-tag"
 import { VoiceInput } from "../voice-input"
@@ -44,6 +44,7 @@ export function DesktopNotes() {
           header={
             <>
               <PaneTitle action={<NewThread compact />}>Notes</PaneTitle>
+              <NoteStats counts={threadCounts((data ?? []).filter((t) => t.status === "open"))} className="px-1 text-xs" />
               <Tabs value={show} onValueChange={(v) => setShow(v as "open" | "closed")}>
                 <TabsList className="w-full">
                   <TabsTrigger value="open">Open</TabsTrigger>
@@ -81,8 +82,8 @@ export function DesktopNotes() {
 }
 
 function ThreadRow({ thread: t, selected }: { thread: FeedbackThread; selected: boolean }) {
-  const open = t.itemCount - t.doneCount
-  const bits = [t.itemCount ? `${open} open` : "Empty", t.inProgressCount > 0 && `${t.inProgressCount} in progress`, t.isInbox && t.itemCount > 0 && "Needs a home"].filter(Boolean)
+  const open = t.itemCount - t.doneCount - t.inProgressCount
+  const bits = [t.itemCount === 0 ? "Empty" : open > 0 ? `${open} open` : t.inProgressCount === 0 && "All done", t.inProgressCount > 0 && `${t.inProgressCount} in progress`, t.isInbox && t.itemCount > 0 && "Needs a home"].filter(Boolean)
   return (
     <Link to={`/notes/${t.id}`} replace aria-current={selected ? "true" : undefined} className={rowClass(selected)}>
       <Icon icon={t.isInbox ? InboxIcon : t.isGeneral ? Note01Icon : BubbleChatIcon} size={18} className={cn("shrink-0", selected ? "text-accent-foreground" : "text-muted-foreground")} />
@@ -132,16 +133,14 @@ function Thread({ id }: { id: number }) {
   const { thread } = data
   const byStatus = filter === "all" ? data.items : data.items.filter((i) => i.status === filter)
   const items = tagFilter === "all" ? byStatus : byStatus.filter((i) => i.tag === tagFilter)
-  const addressed = data.items.filter((i) => i.status === "addressed").length
 
   return (
     <section data-pane="detail" aria-label="Thread" className="flex min-w-0 flex-1 flex-col">
       <header className="flex h-12 shrink-0 items-center justify-between gap-4 border-b px-6">
         <div className="flex min-w-0 items-baseline gap-3">
           <h2 className="truncate text-base font-extrabold tracking-tight">{thread.title}</h2>
-          <span className="shrink-0 truncate text-sm text-muted-foreground">
-            {[thread.projectName, data.items.length ? `${addressed} of ${data.items.length} addressed` : null].filter(Boolean).join(" · ")}
-          </span>
+          {thread.projectName && <span className="shrink-0 truncate text-sm text-muted-foreground">{thread.projectName}</span>}
+          <NoteStats counts={itemCounts(data.items)} className="shrink-0 flex-nowrap" />
         </div>
         {!thread.isInbox && !thread.isGeneral && (
           <Button variant="outline" size="sm" onClick={() => actions.updateThread.mutate({ id, status: thread.status === "open" ? "closed" : "open" })}>

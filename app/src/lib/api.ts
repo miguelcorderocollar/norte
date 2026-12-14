@@ -95,10 +95,11 @@ export const useCard = (id: number) =>
     queryKey: ["card", id],
     queryFn: () => api<{ card: Card; events: CardEvent[] }>(`/cards/${id}`),
   })
-export const useProjects = () =>
+export const useProjects = (enabled = true) =>
   useQuery({
     queryKey: ["projects"],
     queryFn: () => api<Project[]>("/projects"),
+    enabled,
   })
 /** Active and archived projects, for the Projects page. */
 export const useAllProjects = () =>
@@ -533,6 +534,7 @@ export function useFeedbackActions() {
           itemCount: 0,
           doneCount: 0,
           inProgressCount: 0,
+          addressedWeekCount: 0,
           unseenByAgent: 0,
           unseenByMe: 0,
         }
@@ -631,7 +633,7 @@ export function useFeedbackActions() {
           ...i,
           ...(v.body && { body: v.body }),
           ...(v.title?.trim() && { title: v.title.trim(), titleSource: "manual" as const }),
-          ...(v.status && { status: v.status }),
+          ...(v.status && { status: v.status, updatedAt: Date.now() }),
           ...(v.tag !== undefined && { tag: v.tag, tagSource: v.tag ? ("manual" as const) : null }),
         }))
       },
@@ -700,6 +702,26 @@ export function useSaveSettings() {
       // Undo only the keys this change touched.
       return (c) => c.setQueryData<Settings>(["settings"], (s) => s && old && { ...s, ...Object.fromEntries(Object.keys(patch).map((k) => [k, old[k as keyof Settings]])) })
     },
+  })
+}
+
+/** Upload (`blob`) or remove (`blob: null`) a project's image. The local preview shows at once. */
+export function useSaveProjectIcon() {
+  return useOptimistic<{ id: string; blob: Blob | null; preview: string | null }, Project>({
+    failTitle: "Image not saved",
+    touches: [["project"], ["projects"], ["cards"], ["home"]],
+    mutationFn: (v) =>
+      v.blob
+        ? api<Project>(`/projects/${v.id}/icon`, { method: "PUT", body: v.blob, headers: { "Content-Type": v.blob.type } })
+        : api<Project>(`/projects/${v.id}/icon`, { method: "DELETE" }),
+    apply: (qc, v) => {
+      const patch = { iconUrl: v.preview, iconOwnerAt: Date.now() }
+      const merge = (p: Project) => ({ ...p, ...patch })
+      qc.setQueryData<Project>(["project", v.id], (p) => p && merge(p))
+      qc.setQueryData<Project[]>(["projects"], (l) => l?.map((p) => (p.id === v.id ? merge(p) : p)))
+      qc.setQueryData<Project[]>(["projects", "all"], (l) => l?.map((p) => (p.id === v.id ? merge(p) : p)))
+    },
+    refresh: [["project"], ["projects"], ["cards"], ["home"]],
   })
 }
 

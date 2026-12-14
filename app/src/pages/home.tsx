@@ -6,7 +6,9 @@ import { Compass, Icon } from "@/components/icons"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
-import { useHome, useMe } from "@/lib/api"
+import { CardRow } from "@/components/card-row"
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { useCards, useHome, useMe } from "@/lib/api"
 import { ago } from "@/lib/time"
 import { cn } from "@/lib/utils"
 
@@ -27,6 +29,46 @@ function Doors({ children }: { children: React.ReactNode }) {
   return <div className="flex flex-col divide-y overflow-hidden rounded-xl border bg-card">{children}</div>
 }
 
+/** The newest waiting cards, with a few quick filters. One cached request feeds every filter. */
+function Latest({ blocking, projects }: { blocking: number; projects: { id: string; name: string }[] }) {
+  const [filter, setFilter] = useState("all")
+  const cards = useCards({ status: ["waiting", "needs_info"], excludeType: ["task"], order: "recent", deferred: true, limit: 40 })
+  // Snoozed cards stay out of sight until their time comes. The clock is read once per visit, so render stays pure.
+  const [openedAt] = useState(() => Date.now())
+  const all = (cards.data ?? []).filter((c) => !(c.deferredUntil && c.deferredUntil > openedAt))
+  if (all.length === 0) return null
+  const filters = [{ id: "all", label: "All" }, ...(blocking > 0 ? [{ id: "blocking", label: "Blocking" }] : []), ...projects.slice(0, 2).map((p) => ({ id: p.id, label: p.name }))]
+  const active = filters.some((f) => f.id === filter) ? filter : "all"
+  const rows = all.filter((c) => (active === "all" ? true : active === "blocking" ? c.blocking : c.projectId === active)).slice(0, 5)
+  const seeAll = active === "all" ? "/cards" : active === "blocking" ? "/cards?blocking=1" : `/cards?project=${active}`
+  return (
+    <section className="flex flex-col gap-2.5">
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-sm font-semibold text-muted-foreground">Latest</h2>
+        <Link to={seeAll} className="text-sm font-semibold text-primary hover:underline">
+          See all
+        </Link>
+      </div>
+      {filters.length > 1 && (
+        <ToggleGroup variant="outline" size="sm" className="max-w-full flex-wrap" value={[active]} onValueChange={(v) => v[0] && setFilter(String(v[0]))}>
+          {filters.map((f) => (
+            <ToggleGroupItem key={f.id} value={f.id} className="max-w-40 truncate">
+              {f.label}
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
+      )}
+      {rows.length > 0 && (
+        <div className="flex flex-col gap-2">
+          {rows.map((c) => (
+            <CardRow key={c.id} card={c} />
+          ))}
+        </div>
+      )}
+    </section>
+  )
+}
+
 export function HomePage() {
   const { data, isLoading } = useHome()
   const me = useMe()
@@ -44,7 +86,9 @@ export function HomePage() {
   }
 
   return (
-    <div className="flex flex-col gap-7">
+    <div className="flex flex-col gap-7 lg:grid lg:grid-cols-2 lg:items-start lg:gap-10">
+      {/* Desktop: the ways in on the left, what's been happening on the right. Phone: one column, same order. */}
+      <div className="flex min-w-0 flex-col gap-7">
       {data.blocking > 0 && (
         <section className="flex items-center justify-between gap-3 rounded-xl border bg-card py-2.5 pr-2.5 pl-4">
           <span className="flex items-center gap-2 font-bold">
@@ -85,6 +129,8 @@ export function HomePage() {
             </Doors>
           </section>
 
+          <Latest blocking={data.blocking - data.blockingTasks} projects={data.projects} />
+
           {data.kinds.length > 0 && (
             <section className="flex flex-col gap-2.5">
               <button
@@ -108,6 +154,8 @@ export function HomePage() {
         </>
       )}
 
+      </div>
+      <div className="flex min-w-0 flex-col gap-7">
       {data.tasks > 0 && (
         <Doors>
           <Door to="/cards?tab=tasks" title={`Tasks · ${data.tasks}`} />
@@ -142,6 +190,7 @@ export function HomePage() {
         See everything
         <Icon icon={ArrowRight01Icon} data-icon="inline-end" />
       </Button>
+      </div>
     </div>
   )
 }

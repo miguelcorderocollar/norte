@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { Link, useParams } from "react-router"
 import { ArrowLeft01Icon, ArrowRight01Icon, BubbleChatIcon, LinkSquare02Icon } from "@hugeicons/core-free-icons"
 import { PROJECT_ACCENTS, PROJECT_ICONS, softCount, type Project, type ProjectStage } from "@shared/model"
@@ -18,7 +18,9 @@ import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { Switch } from "@/components/ui/switch"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { useAllProjects, useCards, useProject, useSaveProject, useThreads } from "@/lib/api"
+import { useAllProjects, useCards, useProject, useSaveProject, useSaveProjectIcon, useThreads } from "@/lib/api"
+import { prepareIcon } from "@/lib/icon-image"
+import { toast } from "@/components/ui/toast"
 import { ago } from "@/lib/time"
 
 export function ProjectsPage() {
@@ -29,7 +31,7 @@ export function ProjectsPage() {
   const row = (p: Project) => (
     <Item key={p.id} variant="outline" className={`rounded-2xl bg-card ${p.archivedAt ? "opacity-70" : ""}`} render={<Link to={`/projects/${p.id}`} />}>
       <ItemMedia variant="icon">
-        <ProjectMark name={p.name} icon={p.icon} accent={p.accent} />
+        <ProjectMark name={p.name} icon={p.icon} accent={p.accent} imageUrl={p.iconUrl} />
       </ItemMedia>
       <ItemContent>
         <ItemTitle>{p.name}</ItemTitle>
@@ -90,6 +92,17 @@ const AUTONOMY: { key: "allowMerge" | "allowDeploy" | "allowProdData" | "allowSp
 
 function ProjectSettings({ p }: { p: Project }) {
   const save = useSaveProject()
+  const saveImage = useSaveProjectIcon()
+  const fileRef = useRef<HTMLInputElement>(null)
+  const upload = async (file: File | undefined) => {
+    if (!file) return
+    try {
+      const blob = await prepareIcon(file)
+      saveImage.mutate({ id: p.id, blob, preview: URL.createObjectURL(blob) })
+    } catch (e) {
+      toast.add({ title: "Image not saved", description: (e as Error).message, type: "error" })
+    }
+  }
   const [name, setName] = useState(p.name)
   const [repo, setRepo] = useState(p.repoUrl ?? "")
   const [text, setText] = useState(p.guidelines ?? "")
@@ -119,6 +132,27 @@ function ProjectSettings({ p }: { p: Project }) {
             <Field>
               <FieldLabel>Icon</FieldLabel>
               <FieldDescription>Shown on cards and in Cards. Until you pick one, it's the first letter of the name.</FieldDescription>
+              <div className="flex items-center gap-3">
+                <ProjectMark name={p.name} icon={p.icon} accent={p.accent} imageUrl={p.iconUrl} size="md" className="rounded-xl" />
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept="image/png,image/webp,image/jpeg,image/svg+xml"
+                  className="hidden"
+                  onChange={(e) => {
+                    void upload(e.target.files?.[0])
+                    e.target.value = ""
+                  }}
+                />
+                <Button type="button" variant="outline" size="sm" onClick={() => fileRef.current?.click()}>
+                  Upload image
+                </Button>
+                {p.iconUrl && (
+                  <Button type="button" variant="ghost" size="sm" onClick={() => saveImage.mutate({ id: p.id, blob: null, preview: null })}>
+                    Remove image
+                  </Button>
+                )}
+              </div>
               <ToggleGroup
                 spacing={1}
                 className="flex-wrap"
@@ -305,8 +339,10 @@ function ProjectSettings({ p }: { p: Project }) {
   )
 }
 
-export function ProjectPage() {
-  const id = useParams().id!
+/** `id`: the desktop layout shows the project beside the list and says which one; the phone reads it from the address. */
+export function ProjectPage({ id: idProp }: { id?: string } = {}) {
+  const fromRoute = useParams().id
+  const id = idProp ?? fromRoute!
   const project = useProject(id)
   const waiting = useCards({ project: id, status: ["waiting"], order: "focus", deferred: true })
   const decided = useCards({ project: id, status: ["answered", "picked_up", "declined", "defaulted"], order: "recent" })
@@ -317,7 +353,7 @@ export function ProjectPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <Button variant="ghost" size="sm" className="-ml-2 self-start" nativeButton={false} render={<Link to="/projects" />}>
+      <Button variant="ghost" size="sm" className="-ml-2 self-start lg:hidden" nativeButton={false} render={<Link to="/projects" />}>
         <Icon icon={ArrowLeft01Icon} data-icon="inline-start" />
         Projects
       </Button>

@@ -46,7 +46,7 @@ function GroupHeader({ by, group }: { by: Group; group: { key: string; cards: Ca
     <div className="flex items-center gap-2 px-1 pt-2">
       {by === "project" ? (
         <>
-          <ProjectMark name={first.projectName} icon={first.projectIcon} accent={first.projectAccent} />
+          <ProjectMark name={first.projectName} icon={first.projectIcon} accent={first.projectAccent} imageUrl={first.projectIconUrl} />
           <h2 className="font-heading text-sm font-medium">{first.projectName}</h2>
         </>
       ) : (
@@ -68,6 +68,7 @@ export function CardsPage() {
   const efforts = params.get("effort")?.split(",").filter(Boolean) ?? []
   const priorities = params.get("priority")?.split(",").filter(Boolean) ?? []
   const q = params.get("q") ?? ""
+  const blocking = params.get("blocking") === "1"
   const group: Group = params.get("group") === "priority" ? "priority" : "project"
 
   const set = (key: string, value: string | string[] | null) => {
@@ -92,6 +93,7 @@ export function CardsPage() {
     kind: kinds,
     effort: efforts,
     priority: priorities,
+    blocking: blocking || undefined,
     q: q || undefined,
     deferred: true,
     order: tab === "waiting" || tab === "tasks" ? "focus" : "recent",

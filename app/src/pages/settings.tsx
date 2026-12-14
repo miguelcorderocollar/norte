@@ -34,27 +34,40 @@ const MODES: { value: Settings["notifyMode"]; label: string; hint: string }[] = 
 ]
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
 
-export function SettingsPage() {
+/** The groups the desktop layout lists on the left. The phone shows every group, one under the other. */
+export const SETTINGS_SECTIONS = [
+  { id: "notifications", label: "Notifications" },
+  { id: "cards", label: "Cards" },
+  { id: "voice", label: "Voice" },
+  { id: "agents", label: "Agents" },
+  { id: "account", label: "Appearance and account" },
+] as const
+export type SettingsSection = (typeof SETTINGS_SECTIONS)[number]["id"]
+
+/** `section`: show only that group (desktop). Without it, everything (phone). */
+export function SettingsPage({ section }: { section?: SettingsSection } = {}) {
   const { data: s, isLoading } = useSettings()
   const save = useSaveSettings()
   const set = (patch: Partial<Settings>) => save.mutate(patch, { onError: (e) => toast.add({ title: "Not saved", description: e.message, type: "error" }) })
+
+  const show = (id: SettingsSection) => !section || section === id
 
   if (isLoading || !s) return <Skeleton className="h-96 w-full rounded-3xl" />
 
   return (
     <div className="flex flex-col gap-5">
-      <PageHeader title="Settings" />
-      <NotificationsCard s={s} set={set} />
-      <PushCard />
-      <CardsCard s={s} set={set} />
-      <VoiceCard s={s} set={set} />
-      <CallsCard s={s} set={set} />
-      <StatsRow />
-      <AgentsCard />
-      <ConnectedAppsCard />
-      <AppearanceCard />
-      <UsageCard />
-      <AccountCard />
+      {!section && <PageHeader title="Settings" />}
+      {show("notifications") && <NotificationsCard s={s} set={set} />}
+      {show("notifications") && <PushCard />}
+      {show("cards") && <CardsCard s={s} set={set} />}
+      {show("voice") && <VoiceCard s={s} set={set} />}
+      {show("voice") && <CallsCard s={s} set={set} />}
+      {!section && <StatsRow />}
+      {show("agents") && <AgentsCard />}
+      {show("agents") && <ConnectedAppsCard />}
+      {show("account") && <AppearanceCard />}
+      {show("account") && <UsageCard />}
+      {show("account") && <AccountCard />}
     </div>
   )
 }
