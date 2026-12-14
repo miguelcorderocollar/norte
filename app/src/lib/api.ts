@@ -533,6 +533,7 @@ export function useFeedbackActions() {
           itemCount: 0,
           doneCount: 0,
           inProgressCount: 0,
+          addressedWeekCount: 0,
           unseenByAgent: 0,
           unseenByMe: 0,
         }
@@ -631,7 +632,7 @@ export function useFeedbackActions() {
           ...i,
           ...(v.body && { body: v.body }),
           ...(v.title?.trim() && { title: v.title.trim(), titleSource: "manual" as const }),
-          ...(v.status && { status: v.status }),
+          ...(v.status && { status: v.status, updatedAt: Date.now() }),
           ...(v.tag !== undefined && { tag: v.tag, tagSource: v.tag ? ("manual" as const) : null }),
         }))
       },

@@ -214,6 +214,17 @@ These came from Miguel's feedback on rounds 2 and 3 and are part of the brand.
 - **Icons** only where they speed up reading: the bottom bar, the mic, project tiles.
 - **No filler words.** No greetings, no page subtitles, no text that explains what is already on screen. Keep a line only if it changes what Miguel does next (what a setting does, where his audio goes, what happens if he doesn't answer).
 
+## Principles
+
+How the app should feel. The layout rules above are the specifics; these are the reasons.
+
+- **Frictionless.** The fewest taps from opening the app to done. No confirmation for what can be undone, no form where one field will do.
+- **Optimistic.** Every action shows its result at once and syncs behind the scenes. Failure rolls back and says why (see AGENTS.md, "Fast, always").
+- **Subtle animation.** Motion confirms a touch (a card leaving, a count settling) and is gone in a quarter of a second. Never decoration.
+- **Jump to the next thing.** After an answer, show the next card, not a list to pick from. After the last one, rest.
+- **Show, don't explain.** If the screen can show it, don't write it. A line of text must change what Miguel does next.
+- **Numbers and progress over sentences.** Small quiet counts (`3 open · 1 in progress`) and bars beat paragraphs. They only describe: no streaks, no targets, no count that rewards going up.
+
 ## Do / Don't
 
 **Do**
@@ -223,7 +234,7 @@ These came from Miguel's feedback on rounds 2 and 3 and are part of the brand.
 - Put extra detail and rare actions one tap away.
 - Use blue for the mark, the main button and where you are.
 - Use red only for what is holding work up, and for errors.
-- Use words for amounts ("a few waiting"), never a count that goes up.
+- Use words for amounts that pressure ("a few waiting"). Notes headers may show quiet counts (open, in progress, addressed this week), left out when zero.
 - Write in plain, short sentences.
 
 **Don't**
