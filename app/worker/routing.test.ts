@@ -47,7 +47,9 @@ describe("quick feedback routing (#32)", () => {
     expect(p).toMatchObject({ inbox: true, pending: true, threadId })
     const t = (await getThread(env, threadId))!
     expect(t.thread.isInbox).toBe(true)
-    expect(t.items[0].filing).toBe(true)
+    // Not listed anywhere while it is being routed (#164): it shows up once, where it is filed.
+    expect(t.items).toEqual([])
+    expect(t.thread.itemCount).toBe(0)
     // The Inbox is made once and reused.
     expect((await addQuickItem(env, "another")).threadId).toBe(threadId)
   })
@@ -70,6 +72,23 @@ describe("quick feedback routing (#32)", () => {
     const item = (await getThread(env, p.threadId))!.items.at(-1)!
     expect(item.filing).toBe(false)
     expect(item.title).toBe("Answer screen is slow")
+  })
+
+  it("a filed note is never listed in the Inbox on the way (#164)", async () => {
+    const { env } = setup()
+    await world(env)
+    const { itemId, threadId: inbox } = await addQuickItem(env, "The answer screen is slow")
+    const inboxCount = async () => (await listThreads(env)).find((t) => t.isInbox)!.itemCount
+    expect(await inboxCount()).toBe(0)
+    await routeQuickItem(env, itemId, model('{"project":"norte","thread":null,"confidence":0.95}', "Answer screen is slow"))
+    expect(await inboxCount()).toBe(0)
+    expect((await getThread(env, inbox))!.items).toEqual([])
+    const p = await where(env, itemId)
+    expect((await getThread(env, p.threadId))!.items.map((i) => i.id)).toContain(itemId)
+    // No place found: now it is in the Inbox.
+    const vague = await addQuickItem(env, "Something about a thing")
+    await routeQuickItem(env, vague.itemId, model("no idea"))
+    expect(await inboxCount()).toBe(1)
   })
 
   it("uses a thread the model names when it fits", async () => {
@@ -202,6 +221,8 @@ describe("quick feedback routing (#32)", () => {
       const again = await addQuickItem(env, "Retry me", "req-1")
       expect(first.created).toBe(true)
       expect(again).toEqual({ itemId: first.itemId, threadId: first.threadId, created: false })
+      // Listed once routing is done (#164); no model answer here, so it stays in the Inbox.
+      await routeQuickItem(env, first.itemId, model("no idea"))
       expect((await getThread(env, first.threadId))!.items.length).toBe(1)
       expect((await addQuickItem(env, "Retry me", "req-2")).created).toBe(true)
     })

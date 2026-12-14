@@ -115,6 +115,9 @@ export function inRange(hhmm: string, start: string, end: string) {
   return s <= e ? t >= s && t < e : t >= s || t < e
 }
 
-/** A quick note still "pending" after this long is treated as unrouted (the background work was lost). */
-export const PENDING_MS = 2 * 60_000
+/**
+ * A quick note still "pending" after this long is treated as unrouted (the background work was lost) and shows in the Inbox.
+ * Background work gets about 30 seconds after the response, so nothing is still routing by then.
+ */
+export const PENDING_MS = 45_000
 export const isPending = (routing: string | null, createdAt: number) => routing === "pending" && now() - createdAt < PENDING_MS

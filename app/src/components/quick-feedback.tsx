@@ -11,11 +11,13 @@ import { useByKey } from "@/lib/motion"
 import { useQuickFeedback, type NoteSource } from "@/lib/quick-feedback"
 import { cn } from "@/lib/utils"
 import { Icon } from "./icons"
+import { Waveform } from "./waveform"
 import { VoiceInput } from "./voice-input"
 
 /**
  * One button on every screen. Tap: it starts recording at once. Tap Send: the note is filed and an AI picks
- * the project. Next to it, a keyboard button (and "Type instead" while recording) opens a typed note, filed the same way.
+ * the project. Next to it, a keyboard button opens a typed note, filed the same way. While recording, the two buttons
+ * give way to one panel (timer, live level bars, Cancel and Send) over a lightly blurred page.
  */
 export function QuickFeedback({ aboveTabBar }: { aboveTabBar: boolean }) {
   const send = useQuickFeedback()
@@ -30,6 +32,8 @@ export function QuickFeedback({ aboveTabBar }: { aboveTabBar: boolean }) {
 
   return (
     <>
+      {/* While recording the page steps back: a light scrim and blur, so the recording is the one clear thing. */}
+      {recording && <div className="fixed inset-0 z-40 bg-background/50 backdrop-blur-xs animate-in fade-in duration-200" aria-hidden />}
       <div
         className={cn(
           "pointer-events-none fixed inset-x-0 z-40 flex justify-end px-4 md:right-6 md:bottom-6 md:left-auto md:px-0",
@@ -37,29 +41,28 @@ export function QuickFeedback({ aboveTabBar }: { aboveTabBar: boolean }) {
         )}
       >
         {recording ? (
-          <div className="pointer-events-auto flex w-full max-w-sm items-center gap-1 rounded-xl border bg-popover p-1.5 pl-4 text-popover-foreground shadow-md">
-            <span className="size-2.5 shrink-0 animate-pulse rounded-full bg-destructive" aria-hidden />
-            <span className="text-sm font-medium tabular-nums">
-              {Math.floor(voice.seconds / 60)}:{String(voice.seconds % 60).padStart(2, "0")}
-            </span>
-            <button type="button" onClick={voice.cancel} className="ml-2 rounded-md px-2 py-1.5 text-sm text-muted-foreground active:bg-muted">
-              Cancel
-            </button>
-            <Button
-              variant="ghost"
-              className="ml-auto"
-              onClick={() => {
-                voice.cancel()
-                setTyping(true)
-              }}
-            >
-              <Icon icon={Edit02Icon} data-icon="inline-start" />
-              Type instead
-            </Button>
-            <Button onClick={voice.stopAndSend} aria-label="Send note: stop recording and file it">
-              <Icon icon={SentIcon} data-icon="inline-start" />
-              Send
-            </Button>
+          <div
+            role="group"
+            aria-label="Recording a voice note"
+            className="pointer-events-auto flex w-full flex-col gap-4 rounded-2xl border bg-popover p-4 text-popover-foreground shadow-lg animate-in fade-in slide-in-from-bottom-4 duration-200 md:w-96"
+          >
+            <div className="flex items-center gap-2">
+              <span className="size-2.5 shrink-0 animate-pulse rounded-full bg-destructive" aria-hidden />
+              <span className="text-sm font-medium">Recording</span>
+              <span className="ml-auto text-2xl font-semibold tabular-nums" role="timer">
+                {Math.floor(voice.seconds / 60)}:{String(voice.seconds % 60).padStart(2, "0")}
+              </span>
+            </div>
+            <Waveform level={voice.level} />
+            <div className="flex items-center gap-2">
+              <Button variant="ghost" size="lg" onClick={voice.cancel}>
+                Cancel
+              </Button>
+              <Button size="lg" className="flex-1" onClick={voice.stopAndSend} aria-label="Send note: stop recording and file it">
+                <Icon icon={SentIcon} data-icon="inline-start" />
+                Send
+              </Button>
+            </div>
           </div>
         ) : (
           <div className="pointer-events-auto flex items-center gap-2">

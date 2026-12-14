@@ -8,7 +8,7 @@ import { normalizeSourceUrl } from "@shared/source"
 import type { Env } from "./env"
 import { createThread, deleteItem, getThread } from "./feedback"
 import { buildServer } from "./mcp"
-import { addQuickItem } from "./routing"
+import { addQuickItem, routeQuickItem } from "./routing"
 import { search } from "./search"
 import { fakeD1 } from "./test/fake-d1"
 
@@ -158,21 +158,30 @@ describe("shared links (#157)", () => {
     expect(normalizeSourceUrl("not a link")).toBeNull()
   })
 
+  // A quick note is listed once routing is done (#164). No model here, so it stays in the Inbox.
+  const noModel = (async () => new Response("", { status: 500 })) as typeof fetch
+  const routed = async (env: Env, ...ids: number[]) => {
+    for (const id of ids) await routeQuickItem(env, id, noModel)
+  }
+
   it("a shared note keeps its URL and title as fields, and the text as sent", async () => {
     const { env } = setup()
     const body = "Great read\nhttps://example.com/post?utm_source=share"
     const { itemId, threadId } = await addQuickItem(env, body, "c1", { url: "https://example.com/post?utm_source=share#x", title: " A post " })
+    await routed(env, itemId)
     const item = (await getThread(env, threadId))!.items.find((i) => i.id === itemId)!
     expect(item.body).toBe(body)
     expect([item.sourceUrl, item.sourceTitle]).toEqual(["https://example.com/post", "A post"])
     // A plain note has no source, and junk isn't kept.
     const plain = await addQuickItem(env, "no link", "c2", { url: "ftp://x", title: 5 })
+    await routed(env, plain.itemId)
     expect((await getThread(env, plain.threadId))!.items.find((i) => i.id === plain.itemId)).toMatchObject({ sourceUrl: null, sourceTitle: null })
   })
 
   it("`search url=` finds it in any form of the link; `feedback_read` shows it", async () => {
     const { env } = setup()
     const { itemId, threadId } = await addQuickItem(env, "Great read https://example.com/post", "c1", { url: "https://example.com/post", title: "A post" })
+    await routed(env, itemId)
     await addQuickItem(env, "Other page", "c2", { url: "https://example.com/other", title: "Other" })
     const hits = await search(env, { q: "", url: "https://EXAMPLE.com/post/?utm_campaign=z#frag" })
     expect(hits.feedback.map((h) => [h.id, h.sourceUrl, h.sourceTitle])).toEqual([[itemId, "https://example.com/post", "A post"]])
