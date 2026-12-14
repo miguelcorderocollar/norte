@@ -1,4 +1,5 @@
-import { useEffect, useRef } from "react"
+import { useEffect, useRef, useState } from "react"
+import { lastInputWasKey } from "@/lib/motion"
 import { cn } from "@/lib/utils"
 import { Compass } from "../icons"
 
@@ -49,6 +50,16 @@ export function useRowInView(selected: string | number | null | undefined) {
     ref.current?.querySelector("[aria-current='true']")?.scrollIntoView({ block: "nearest" })
   }, [selected])
   return ref
+}
+
+/**
+ * The detail pane's entrance when a click swaps it: a short fade (no slide: it's the same place, new content).
+ * J and K swap it many times a minute, so after a key press it just changes. Decided once, when the pane mounts
+ * (the pane is keyed by what it shows).
+ */
+export function usePaneEnter() {
+  const [enter] = useState(() => !lastInputWasKey())
+  return enter ? "animate-in fade-in duration-150" : undefined
 }
 
 /** The detail pane, with nothing chosen. */

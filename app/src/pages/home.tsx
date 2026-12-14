@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
 import { CardRow } from "@/components/card-row"
+import { FlipList } from "@/components/flip-list"
 import { ProjectMark } from "@/components/project-icon"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { useCards, useHome, useMe } from "@/lib/api"
@@ -26,8 +27,8 @@ function Door({ to, title, hint }: { to: string; title: string; hint?: string })
   )
 }
 
-function Doors({ children }: { children: React.ReactNode }) {
-  return <div className="flex flex-col divide-y overflow-hidden rounded-xl border bg-card">{children}</div>
+function Doors({ children, className }: { children: React.ReactNode; className?: string }) {
+  return <div className={cn("flex flex-col divide-y overflow-hidden rounded-xl border bg-card", className)}>{children}</div>
 }
 
 /** A project as a tile: its icon, its name, and how much waits in words. Two to a row on a phone. */
@@ -35,7 +36,7 @@ function ProjectTile({ p }: { p: HomeSummary["projects"][number] }) {
   return (
     <Link
       to={`/focus?project=${p.id}`}
-      className="flex min-h-[5.5rem] min-w-0 flex-col justify-between gap-3 rounded-xl border bg-card p-3 transition-colors outline-none hover:bg-muted/60 focus-visible:ring-[3px] focus-visible:ring-ring/50 active:bg-muted"
+      className="flex min-h-[5.5rem] min-w-0 flex-col justify-between gap-3 rounded-xl border bg-card p-3 transition-[background-color,scale] duration-150 ease-out outline-none motion-safe:active:scale-[0.98] hover:bg-muted/60 focus-visible:ring-[3px] focus-visible:ring-ring/50 active:bg-muted"
     >
       <ProjectMark name={p.name} icon={p.icon} accent={p.accent} imageUrl={p.iconUrl} size="md" className="rounded-xl" />
       <span className="flex min-w-0 flex-col">
@@ -75,12 +76,13 @@ function Latest({ blocking, projects }: { blocking: number; projects: { id: stri
           ))}
         </ToggleGroup>
       )}
+      {/* A filter swaps the list at once (the chip is the feedback); within one filter, new cards come in. */}
       {rows.length > 0 && (
-        <div className="flex flex-col gap-2">
+        <FlipList key={active} className="flex flex-col gap-2">
           {rows.map((c) => (
             <CardRow key={c.id} card={c} />
           ))}
-        </div>
+        </FlipList>
       )}
     </section>
   )
@@ -167,7 +169,7 @@ export function HomePage() {
                 <Icon icon={ArrowDown01Icon} size={16} className={cn("transition-transform duration-150", byKind && "rotate-180")} />
               </button>
               {byKind && (
-                <Doors>
+                <Doors className="animate-in fade-in slide-in-from-top-1 duration-150">
                   {KINDS.filter((k) => data.kinds.some((x) => x.kind === k.id)).map((k) => (
                     <Door key={k.id} to={`/focus?kind=${k.id}`} title={kindLabel(k.id)} hint={softCount(data.kinds.find((x) => x.kind === k.id)?.waiting ?? 0)} />
                   ))}

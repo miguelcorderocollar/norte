@@ -1,6 +1,7 @@
 import { useRef, useState, type PointerEvent, type ReactNode } from "react"
 import { cn } from "cn"
 import { reducedMotion } from "@/lib/sounds"
+import { EASE_OUT } from "@/lib/motion"
 
 type Props = {
   children: ReactNode
@@ -110,7 +111,8 @@ export function SwipeCard({ children, enabled, canSkip, onSkip, onSnooze }: Prop
         style={{
           transform: dx || phase !== "idle" ? `translateX(${dx}px) rotate(${tilt}deg)` : undefined,
           transformOrigin: "50% 100%",
-          transition: phase === "drag" ? "none" : reducedMotion() ? "none" : `transform ${phase === "out" ? FLY_MS : 220}ms ${phase === "out" ? "ease-in" : "cubic-bezier(0.22,1,0.36,1)"}`,
+          // Flung out or snapping back, it keeps the finger's speed and settles: ease-out both ways, never ease-in.
+          transition: phase === "drag" || reducedMotion() ? "none" : `transform ${phase === "out" ? FLY_MS : 200}ms ${EASE_OUT}`,
         }}
         className={cn(phase === "drag" && "select-none")}
       >

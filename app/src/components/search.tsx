@@ -167,7 +167,9 @@ function SearchDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (op
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent
         showCloseButton={false}
-        className="top-3 flex max-h-[min(34rem,calc(100svh-1.5rem))] translate-y-0 flex-col gap-0 overflow-hidden rounded-3xl p-0 sm:top-[10vh] sm:max-w-xl"
+        // On a computer search opens from a key (/ or ⌘K), many times a day: it appears at once. On a phone it's a tap, and animates.
+        overlayClassName="md:animate-none!"
+        className="md:animate-none! top-3 flex max-h-[min(34rem,calc(100svh-1.5rem))] translate-y-0 flex-col gap-0 overflow-hidden rounded-3xl p-0 sm:top-[10vh] sm:max-w-xl"
       >
         <DialogTitle className="sr-only">Search</DialogTitle>
         <div className="flex items-center gap-2 border-b px-4">
