@@ -16,6 +16,7 @@ import {
   ShoppingBag01Icon,
   StarIcon,
 } from "@hugeicons/core-free-icons"
+import { useState } from "react"
 import type { HugeiconsIconProps } from "@hugeicons/react"
 import type { ProjectAccent, ProjectIcon as ProjectIconId } from "@shared/model"
 import { cn } from "@/lib/utils"
@@ -54,27 +55,44 @@ export function ProjectMark({
   name,
   icon,
   accent,
+  imageUrl,
   size = "sm",
   className,
 }: {
   name: string
   icon: ProjectIconId | null
   accent: ProjectAccent | null
+  /** The project's image (from `iconUrl`). The tile shows until it loads, and stays if it fails. */
+  imageUrl?: string | null
   size?: "sm" | "md"
   className?: string
 }) {
   const glyph = icon ? PROJECT_ICON[icon] : null
+  // Remember which URL loaded (or failed) so a new `v` starts over, and a cached image shows at once.
+  const [state, setState] = useState<{ url: string; ok: boolean } | null>(null)
+  const status = imageUrl && state?.url === imageUrl ? state.ok : null
   return (
     <span
       aria-hidden
       className={cn(
-        "inline-flex shrink-0 items-center justify-center rounded-lg font-heading font-semibold uppercase",
+        "relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-lg font-heading font-semibold uppercase",
         size === "md" ? "size-10 text-base" : "size-6 text-xs",
         ACCENT_CLASS[accent ?? "foreground"],
         className
       )}
     >
-      {glyph ? <Icon icon={glyph} size={size === "md" ? 20 : 14} /> : (name.trim()[0] ?? "?")}
+      {status !== true && (glyph ? <Icon icon={glyph} size={size === "md" ? 20 : 14} /> : (name.trim()[0] ?? "?"))}
+      {imageUrl && status !== false && (
+        <img
+          key={imageUrl}
+          src={imageUrl}
+          alt=""
+          draggable={false}
+          onLoad={() => setState({ url: imageUrl, ok: true })}
+          onError={() => setState({ url: imageUrl, ok: false })}
+          className={cn("absolute inset-0 size-full object-cover", status === true ? "opacity-100" : "opacity-0")}
+        />
+      )}
     </span>
   )
 }

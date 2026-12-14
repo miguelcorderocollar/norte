@@ -50,6 +50,7 @@ import {
   saveSubscription,
   sendTest,
 } from "./notify"
+import { ICON_MAX_BYTES, checkIcon, getProjectIcon, removeIconFromApp, setIconFromApp } from "./project-icon"
 import { search } from "./search"
 import { seed, seedCalls } from "./seed"
 import { createToken, getSettings, listTokens, revokeToken, saveSettings, verifyToken } from "./settings"
@@ -257,6 +258,32 @@ api.get("/projects", async (c) => c.json(await listProjects(c.env, { includeArch
 api.get("/projects/:pid", async (c) => {
   const p = await getProject(c.env, c.req.param("pid"))
   return p ? c.json(p) : c.json({ error: "Not found" }, 404)
+})
+api.get("/projects/:pid/icon", async (c) => {
+  const img = await getProjectIcon(c.env, c.req.param("pid"))
+  if (!img) return c.json({ error: "Not found" }, 404)
+  const headers: Record<string, string> = {
+    "Content-Type": img.contentType,
+    "Cache-Control": "private, max-age=31536000, immutable",
+    "X-Content-Type-Options": "nosniff",
+  }
+  if (img.contentType === "image/svg+xml") headers["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+  return new Response(img.data, { headers })
+})
+// Raw image bytes in the body, the type in Content-Type.
+api.put("/projects/:pid/icon", async (c) => {
+  const len = Number(c.req.header("content-length") ?? 0)
+  if (len > ICON_MAX_BYTES) return c.json({ error: `The image is too big; the limit is ${ICON_MAX_BYTES / 1024} KB.` }, 413)
+  const bytes = new Uint8Array(await c.req.arrayBuffer())
+  const checked = checkIcon(bytes, c.req.header("content-type"))
+  if (!checked.ok) return c.json({ error: checked.error }, bytes.length > ICON_MAX_BYTES ? 413 : 400)
+  const v = await setIconFromApp(c.env, c.req.param("pid"), bytes, checked.type)
+  if (v == null) return c.json({ error: "Not found" }, 404)
+  return c.json(await getProject(c.env, c.req.param("pid")))
+})
+api.delete("/projects/:pid/icon", async (c) => {
+  if (!(await removeIconFromApp(c.env, c.req.param("pid")))) return c.json({ error: "Not found" }, 404)
+  return c.json(await getProject(c.env, c.req.param("pid")))
 })
 api.patch("/projects/:pid", async (c) => {
   const parsed = parseProjectPatch(await c.req.json().catch(() => null))

@@ -113,7 +113,7 @@ export function DesktopShell() {
               <Tip key={p.id} label={p.name}>
                 {/* A project is a filter on Cards. Click it again to see every project. */}
                 <Link to={on ? "/cards" : `/cards?project=${p.id}`} aria-current={on ? "true" : undefined} className={cn(ROW, on && ROW_ON)}>
-                  <ProjectMark name={p.name} icon={p.icon} accent={p.accent} className="size-5 rounded-md text-[10px]" />
+                  <ProjectMark name={p.name} icon={p.icon} accent={p.accent} imageUrl={p.iconUrl} className="size-5 rounded-md text-[10px]" />
                   <span className="truncate max-xl:hidden">{p.name}</span>
                   {p.waiting > 0 && <span aria-label="Cards waiting" className="ml-auto size-1.5 shrink-0 rounded-full bg-muted-foreground/60 max-xl:hidden" />}
                 </Link>

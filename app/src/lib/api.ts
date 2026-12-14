@@ -703,6 +703,26 @@ export function useSaveSettings() {
   })
 }
 
+/** Upload (`blob`) or remove (`blob: null`) a project's image. The local preview shows at once. */
+export function useSaveProjectIcon() {
+  return useOptimistic<{ id: string; blob: Blob | null; preview: string | null }, Project>({
+    failTitle: "Image not saved",
+    touches: [["project"], ["projects"], ["cards"], ["home"]],
+    mutationFn: (v) =>
+      v.blob
+        ? api<Project>(`/projects/${v.id}/icon`, { method: "PUT", body: v.blob, headers: { "Content-Type": v.blob.type } })
+        : api<Project>(`/projects/${v.id}/icon`, { method: "DELETE" }),
+    apply: (qc, v) => {
+      const patch = { iconUrl: v.preview, iconOwnerAt: Date.now() }
+      const merge = (p: Project) => ({ ...p, ...patch })
+      qc.setQueryData<Project>(["project", v.id], (p) => p && merge(p))
+      qc.setQueryData<Project[]>(["projects"], (l) => l?.map((p) => (p.id === v.id ? merge(p) : p)))
+      qc.setQueryData<Project[]>(["projects", "all"], (l) => l?.map((p) => (p.id === v.id ? merge(p) : p)))
+    },
+    refresh: [["project"], ["projects"], ["cards"], ["home"]],
+  })
+}
+
 export function useSaveProject() {
   return useOptimistic<
     {

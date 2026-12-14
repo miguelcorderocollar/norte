@@ -46,7 +46,7 @@ function GroupHeader({ by, group }: { by: Group; group: { key: string; cards: Ca
     <div className="flex items-center gap-2 px-1 pt-2">
       {by === "project" ? (
         <>
-          <ProjectMark name={first.projectName} icon={first.projectIcon} accent={first.projectAccent} />
+          <ProjectMark name={first.projectName} icon={first.projectIcon} accent={first.projectAccent} imageUrl={first.projectIconUrl} />
           <h2 className="font-heading text-sm font-medium">{first.projectName}</h2>
         </>
       ) : (

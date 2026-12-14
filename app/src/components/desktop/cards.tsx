@@ -206,7 +206,7 @@ export function DesktopCards() {
                     <GroupLabel>
                       {group === "project" ? (
                         <>
-                          <ProjectMark name={g.cards[0].projectName} icon={g.cards[0].projectIcon} accent={g.cards[0].projectAccent} className="size-4 rounded text-[9px]" />
+                          <ProjectMark name={g.cards[0].projectName} icon={g.cards[0].projectIcon} accent={g.cards[0].projectAccent} imageUrl={g.cards[0].projectIconUrl} className="size-4 rounded text-[9px]" />
                           {g.cards[0].projectName}
                         </>
                       ) : (
@@ -251,7 +251,7 @@ function Row({ card, selected, to, hideProject, hidePriority, onSnooze }: { card
   return (
     <div className="group/wrap relative">
       <Link to={to} replace aria-current={selected ? "true" : undefined} className={rowClass(selected)}>
-        {!hideProject && <ProjectMark name={card.projectName} icon={card.projectIcon} accent={card.projectAccent} />}
+        {!hideProject && <ProjectMark name={card.projectName} icon={card.projectIcon} accent={card.projectAccent} imageUrl={card.projectIconUrl} />}
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className={cn("line-clamp-2 text-sm leading-snug", waiting ? "font-semibold" : "font-medium")}>{card.ask}</span>
           <span className={cn("flex items-center gap-x-1.5 truncate text-xs", selected ? "text-accent-foreground/80" : "text-muted-foreground")}>

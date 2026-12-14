@@ -4,6 +4,7 @@ import { STAGE_TEXT, autonomyText, stageWarning } from "./stage"
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js"
 import { CfWorkerJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/cfworker"
 import { z } from "zod"
+import { ICON_OWNER_REFUSAL, ICON_TYPES, checkIcon, decodeBase64, setIconFromAgent, type IconType } from "./project-icon"
 import {
   CARD_STATUSES,
   CARD_TYPES,
@@ -661,7 +662,7 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
     {
       title: "Create or describe a project",
       description:
-        "Create a project or set its name, description and repo URL. For a project Miguel hasn't set up in the app yet, you may also propose its stage (building or live) and guidelines (Markdown: how autonomous agents are here, what needs a card). Once Miguel saves stage or guidelines in the app they are his: this tool then refuses those two fields, and you ask with a card instead. What agents may do alone (merge, deploy, production data, money) is set only in the app.",
+        "Create a project or set its name, description and repo URL. For a project Miguel hasn't set up in the app yet, you may also propose its stage (building or live) and guidelines (Markdown: how autonomous agents are here, what needs a card). Once Miguel saves stage or guidelines in the app they are his: this tool then refuses those two fields, and you ask with a card instead. You may also set its image (`icon`: base64 plus content type, at most 64 KB; the repo's favicon or app icon) until Miguel uploads or removes one in the app. What agents may do alone (merge, deploy, production data, money) is set only in the app.",
       inputSchema: {
         project: z.string(),
         name: z.string().optional(),
@@ -669,20 +670,39 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
         repo_url: z.string().optional(),
         stage: z.enum(PROJECT_STAGES).optional().describe("building: agents decide anything easy to change later. live: real users, ask before risky changes. Only while Miguel hasn't set it."),
         guidelines: z.string().optional().describe(`Markdown, at most ${GUIDELINES_MAX} characters; empty clears them. Only while Miguel hasn't set them.`),
+        icon: z
+          .object({ data: z.string().describe("The image file, base64."), content_type: z.enum(ICON_TYPES) })
+          .optional()
+          .describe("The project's logo: the repo's favicon or app icon, the smallest square PNG or SVG, at most 64 KB (also WebP, JPEG). Only until Miguel uploads or removes one in the app."),
       },
     },
-    async ({ project, name, description, repo_url, stage, guidelines }) => {
+    async ({ project, name, description, repo_url, stage, guidelines, icon }) => {
       if (guidelines !== undefined && guidelines.trim().length > GUIDELINES_MAX)
         return text(`Nothing changed. Guidelines can be at most ${GUIDELINES_MAX} characters (this is ${guidelines.trim().length}). Link a doc for the rest.`)
+      let iconBytes: Uint8Array | null = null
+      let iconType: IconType | null = null
+      if (icon) {
+        iconBytes = decodeBase64(icon.data)
+        const checked = iconBytes ? checkIcon(iconBytes, icon.content_type) : ({ ok: false, error: "The icon data is not valid base64." } as const)
+        if (!checked.ok) return text(`Nothing changed. ${checked.error}`)
+        iconType = checked.type
+      }
       let p = await upsertProject(env, { project, name, description, repoUrl: repo_url })
       let note = ""
+      if (icon && iconBytes && iconType) {
+        const r = await setIconFromAgent(env, p.id, iconBytes, iconType)
+        if (r === "set") {
+          p = (await getProject(env, p.id)) ?? p
+          note += "\nSet the project image. Miguel can replace or remove it in the app."
+        } else if (r === "refused") note += `\nDid not change the image: ${ICON_OWNER_REFUSAL}${name || description || repo_url ? " Other fields were saved." : ""}`
+      }
       if (stage !== undefined || guidelines !== undefined) {
         const r = await proposeProjectSettings(env, p.id, { stage, guidelines })
         const what = [stage !== undefined && "stage", guidelines !== undefined && "guidelines"].filter(Boolean).join(" and ")
         if (r === "set") {
           p = (await getProject(env, p.id)) ?? p
-          note = `\nSet ${what}. Miguel can change them in the app.`
-        } else if (r === "refused") note = `\nDid not change ${what}: ${OWNER_SETTINGS_REFUSAL}${name || description || repo_url ? " Name, description and repo URL were saved." : ""}`
+          note += `\nSet ${what}. Miguel can change them in the app.`
+        } else if (r === "refused") note += `\nDid not change ${what}: ${OWNER_SETTINGS_REFUSAL}${name || description || repo_url ? " Name, description and repo URL were saved." : ""}`
       }
       return text(`Project ${p.id} — ${p.name} [${p.stage}]${p.repoUrl ? ` · ${p.repoUrl}` : ""}${note}`)
     },

@@ -18,6 +18,7 @@ import type {
 import { DEFAULT_PRIORITY, PRIORITIES, PRIORITY_IDS, PROJECT_ACCENTS, PROJECT_ICONS, PROJECT_STAGES } from "@shared/model"
 import { linkLabel, mergeLinks, normalizeLinks, readLinks, type Link, type LinkInput } from "@shared/links"
 import { PERSON, type Env } from "./env"
+import { iconUrl } from "./project-icon"
 import { addRelation, loadRelations, type RelateResult } from "./relations"
 import { getSettings } from "./settings"
 import { guidelinesNotice } from "./stage"
@@ -39,6 +40,7 @@ export function rowToCard(r: Row): Card {
     projectName: (r.project_name as string) ?? (r.project_id as string),
     projectIcon: asIcon(r.project_icon),
     projectAccent: asAccent(r.project_accent),
+    projectIconUrl: iconUrl(r.project_id as string, (r.project_icon_image_at as number) ?? null),
     type: r.type as CardType,
     ask: r.ask as string,
     why: r.why as string,
@@ -72,7 +74,7 @@ export function rowToCard(r: Row): Card {
 /** Sort key from PRIORITIES (first = most important); anything unknown sorts with Normal. */
 const PRIORITY_ORDER = `CASE c.priority ${PRIORITIES.map((p, i) => `WHEN '${p.id}' THEN ${i}`).join(" ")} ELSE ${PRIORITIES.findIndex((p) => p.id === DEFAULT_PRIORITY)} END`
 
-const CARD_SELECT = `SELECT c.*, p.name AS project_name, p.icon AS project_icon, p.accent AS project_accent FROM cards c JOIN projects p ON p.id = c.project_id`
+const CARD_SELECT = `SELECT c.*, p.name AS project_name, p.icon AS project_icon, p.accent AS project_accent, p.icon_image_at AS project_icon_image_at FROM cards c JOIN projects p ON p.id = c.project_id`
 
 export async function getCard(env: Env, id: number) {
   const r = await env.DB.prepare(`${CARD_SELECT} WHERE c.id = ? AND c.person = ?`).bind(id, PERSON).first()
@@ -121,6 +123,8 @@ function rowToProject(r: Row): Project {
     stage: r.stage === "live" ? "live" : "building",
     icon: asIcon(r.icon),
     accent: asAccent(r.accent),
+    iconUrl: iconUrl(r.id as string, (r.icon_image_at as number) ?? null),
+    iconOwnerAt: (r.icon_owner_at as number) ?? null,
     guidelines: (r.guidelines as string) ?? null,
     settingsOwnerAt: (r.settings_owner_at as number) ?? null,
     allowMerge: !!r.allow_merge,

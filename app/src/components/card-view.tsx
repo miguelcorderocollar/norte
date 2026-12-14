@@ -29,7 +29,7 @@ export function CardMeta({ card, className }: { card: Card; className?: string }
     <div className={cn("flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted-foreground", className)}>
       {/* The tile stands for the project; its name is one tap away and read out to screen readers. */}
       <Link to={`/projects/${card.projectId}`} aria-label={card.projectName} title={card.projectName} className="inline-flex rounded-md">
-        <ProjectMark name={card.projectName} icon={card.projectIcon} accent={card.projectAccent} className="size-6 rounded-md text-[11px]" />
+        <ProjectMark name={card.projectName} icon={card.projectIcon} accent={card.projectAccent} imageUrl={card.projectIconUrl} className="size-6 rounded-md text-[11px]" />
       </Link>
       {card.type !== "question" && <span>{TYPE_LABEL[card.type]}</span>}
       {card.type !== "question" && card.blocking && card.status === "waiting" && <span aria-hidden>·</span>}
