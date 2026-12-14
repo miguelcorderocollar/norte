@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react"
+import { RouteBoundary } from "../route-boundary"
 import { Link, NavLink, Outlet, useLocation, useNavigate, useSearchParams } from "react-router"
 import { BubbleChatIcon, Folder01Icon, Home01Icon, InboxIcon, KeyboardIcon, PencilEdit02Icon, Search01Icon, Settings01Icon, Target02Icon } from "@hugeicons/core-free-icons"
 import type { HugeiconsIconProps } from "@hugeicons/react"
@@ -158,13 +159,15 @@ export function DesktopShell() {
       </aside>
 
       <main className={cn("min-w-0 flex-1", twoPane ? "overflow-hidden" : "overflow-y-auto")}>
-        {twoPane ? (
-          <Outlet />
-        ) : (
-          <div className={cn("mx-auto w-full px-8 pt-6 pb-12", pathname === "/" ? "max-w-5xl" : "max-w-2xl")}>
+        <RouteBoundary>
+          {twoPane ? (
             <Outlet />
-          </div>
-        )}
+          ) : (
+            <div className={cn("mx-auto w-full px-8 pt-6 pb-12", pathname === "/" ? "max-w-5xl" : "max-w-2xl")}>
+              <Outlet />
+            </div>
+          )}
+        </RouteBoundary>
       </main>
 
       <Feel />

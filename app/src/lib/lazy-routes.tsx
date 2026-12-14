@@ -1,4 +1,4 @@
-import { lazy, Suspense, type ComponentType } from "react"
+import { lazy, type ComponentType } from "react"
 
 // Heavier routes load on demand. Home, focus and cards stay in the main chunk
 // because they are what opens first and what you move between most.
@@ -19,14 +19,8 @@ function route<T extends Record<string, unknown>>(load: () => Promise<T>, name: 
   const Page = lazy(async () => ({
     default: (await load())[name] as ComponentType,
   }))
-  // No fallback: the shell stays put and the page appears as soon as it lands.
-  return function LazyRoute() {
-    return (
-      <Suspense fallback={null}>
-        <Page />
-      </Suspense>
-    )
-  }
+  // No boundary here: a fresh one per page showed nothing while its code loaded. The shell's RouteBoundary covers them all.
+  return Page
 }
 
 export const CallRoute = route(loaders.call, "CallPage")
@@ -38,7 +32,7 @@ export const NotesRoute = route(loaders.notes, "NotesPage")
 export const ThreadRoute = route(loaders.notes, "ThreadPage")
 export const SettingsRoute = route(loaders.settings, "PhoneSettings")
 
-/** Warm the other routes once the first screen is idle, so taps feel instant. */
+/** Warm the other routes once the first screen is idle, so taps feel instant. Also called on the first touch of the nav. */
 export function prefetchRoutes() {
   const run = () => Object.values(loaders).forEach((load) => void load())
   if ("requestIdleCallback" in window) window.requestIdleCallback(run)

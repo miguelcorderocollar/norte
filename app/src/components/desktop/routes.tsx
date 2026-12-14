@@ -1,4 +1,4 @@
-import { lazy, Suspense } from "react"
+import { lazy } from "react"
 import { useParams } from "react-router"
 import { CardsRoute, NotesRoute, ProjectRoute, ProjectsRoute, SettingsRoute, ThreadRoute } from "@/lib/lazy-routes"
 import { useIsDesktop } from "@/lib/use-desktop"
@@ -29,9 +29,7 @@ export function CardsScreen() {
   const { id } = useParams()
   if (!desktop) return id ? <CardPage /> : <CardsRoute />
   return (
-    <Suspense fallback={null}>
-      <DesktopCards />
-    </Suspense>
+    <DesktopCards />
   )
 }
 
@@ -41,9 +39,7 @@ export function NotesScreen() {
   const { id } = useParams()
   if (!desktop) return id ? <ThreadRoute /> : <NotesRoute />
   return (
-    <Suspense fallback={null}>
-      <DesktopNotes />
-    </Suspense>
+    <DesktopNotes />
   )
 }
 
@@ -53,9 +49,7 @@ export function ProjectsScreen() {
   const { id } = useParams()
   if (!desktop) return id ? <ProjectRoute /> : <ProjectsRoute />
   return (
-    <Suspense fallback={null}>
-      <DesktopProjects />
-    </Suspense>
+    <DesktopProjects />
   )
 }
 
@@ -64,8 +58,6 @@ export function SettingsScreen() {
   const desktop = useIsDesktop()
   if (!desktop) return <SettingsRoute />
   return (
-    <Suspense fallback={null}>
-      <DesktopSettings />
-    </Suspense>
+    <DesktopSettings />
   )
 }

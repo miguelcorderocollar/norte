@@ -15,6 +15,8 @@ import { OfflineChip } from "./offline-chip"
 import { DesktopShell } from "./desktop/shell"
 import { useIsDesktop } from "@/lib/use-desktop"
 import { ScrollMemory } from "@/lib/scroll"
+import { RouteBoundary } from "./route-boundary"
+import { prefetchRoutes } from "@/lib/lazy-routes"
 
 const NAV = [
   { to: "/", label: "Home", icon: Home01Icon, end: true },
@@ -81,7 +83,9 @@ export function AppShell() {
           </button>
         </div>
         <main className={cn("mx-auto w-full max-w-2xl flex-1 px-5 pt-1 md:px-8 md:pt-6", focus ? "pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-12" : "pb-[calc(9rem+env(safe-area-inset-bottom))] md:pb-12")}>
-          <Outlet />
+          <RouteBoundary>
+            <Outlet />
+          </RouteBoundary>
         </main>
       </div>
 
@@ -93,7 +97,7 @@ export function AppShell() {
 
       {/* Phone tab bar: icons only; the place you are sits in a wider pill (docs/brand.md). */}
       {!focus && (
-        <nav className="pb-safe fixed inset-x-0 bottom-0 z-40 border-t bg-background md:hidden" aria-label="Main">
+        <nav onPointerDown={prefetchRoutes} className="pb-safe fixed inset-x-0 bottom-0 z-40 border-t bg-background md:hidden" aria-label="Main">
           <div className="mx-auto flex max-w-md items-center justify-between px-4 pt-2">
             {NAV.map((n) => (
               <NavLink
