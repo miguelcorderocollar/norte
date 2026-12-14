@@ -32,6 +32,8 @@ Miguel answered by voice note. What was decided:
 
 Approved on Norte card #25. The admin (the `ADMINS` secret, or else the oldest user) invites people by email or GitHub login. Projects belong to their owner, who can share them; members see and answer cards and notes only in shared projects. Agent keys and connected apps act as the person who made them. Settings are per person. Access is checked on the server in the API, MCP, search, the changes feed, push and voice. Choices made to keep it simple: project ids stay global (a taken id gets a clear error), project settings are owner-only, a removed person's projects stay but are hidden, and seen flags are shared.
 
+**Profile and the Admin area (#192, Miguel's note 82).** Settings starts with your profile for everyone: name (editable), email, picture, sign-in methods, role, member since, your projects and the ones shared with you, and Sign out (it replaced Account). The admin's sections sit last under an "Admin" heading: People (everyone with last active and visible projects, invites with Resend and Cancel, Remove on tap) and Usage (today's call minutes and model uses per person against their limits). The admin's own model uses are now counted too, with no limit, so Usage shows everyone.
+
 ## Voice calls with the screen locked (2026-12-14, #194)
 
 Miguel's test (note 80): a call stops hearing him once the Android screen is locked. This is Chrome, not Norte, and a PWA can't fix it.

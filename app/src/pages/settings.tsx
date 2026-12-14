@@ -2,10 +2,11 @@ import { useState } from "react"
 import type { HugeiconsIconProps } from "@hugeicons/react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link, Navigate, useParams, useSearchParams } from "react-router"
-import { Add01Icon, Analytics01Icon, ArrowRight01Icon, ChartHistogramIcon, Copy01Icon, Delete02Icon, InboxIcon, Key01Icon, Mic01Icon, Notification03Icon, PaintBrush01Icon, PlugSocketIcon, Robot01Icon, UserCircleIcon, UserMultiple02Icon } from "@hugeicons/core-free-icons"
+import { Add01Icon, Analytics01Icon, ArrowRight01Icon, ChartHistogramIcon, DashboardSpeed02Icon, Copy01Icon, Delete02Icon, InboxIcon, Key01Icon, Mic01Icon, Notification03Icon, PaintBrush01Icon, PlugSocketIcon, Robot01Icon, UserCircleIcon, UserMultiple02Icon } from "@hugeicons/core-free-icons"
 import { DEFAULT_SETTINGS, formatPerHour, MCP_SCOPES, shortAppName, TRANSCRIPTION_MODELS, type Connection, type Settings, type TimeWindow } from "@shared/model"
 import { PageHeader } from "@/components/app-shell"
-import { PeopleCard } from "@/components/people"
+import { PeopleCard, UsageCard as AdminUsageCard } from "@/components/people"
+import { ProfileCard, ProfileRow } from "@/components/profile"
 import { Icon } from "@/components/icons"
 import { useTheme } from "@/components/theme-provider"
 import { VoicePicker } from "@/components/voice-picker"
@@ -21,12 +22,9 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
 import { toast } from "@/components/ui/toast"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
-import { persister } from "@/lib/offline"
-import { clearNoteOutbox } from "@/lib/note-outbox"
 import { api, useMe, useSaveSettings, useSettings, useVoiceUsage } from "@/lib/api"
 import { DEFAULT_VOICE_MODEL, VOICE_MODELS, voiceModelOf } from "@shared/voice"
 import { analyticsConfigured, analyticsOn, setAnalyticsOn } from "@/lib/analytics"
-import { authClient } from "@/lib/auth"
 import { currentSubscription, disablePush, enablePush, pushSupported } from "@/lib/push"
 import { HAPTICS, hapticsSupported } from "@/lib/haptics"
 import { ago } from "@/lib/time"
@@ -42,35 +40,40 @@ const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
 
 /** The sections of Settings. Phone: a list that opens one section per page. Desktop: the same list on the left. */
 export const SETTINGS_SECTIONS = [
+  { id: "profile", label: "Profile", icon: UserCircleIcon },
   { id: "notifications", label: "Notifications", icon: Notification03Icon },
   { id: "voice", label: "Voice", icon: Mic01Icon },
   { id: "cards", label: "Cards", icon: InboxIcon },
   { id: "agents", label: "Agents and keys", icon: Robot01Icon },
   { id: "stats", label: "Stats", icon: ChartHistogramIcon },
   { id: "analytics", label: "Usage analytics", icon: Analytics01Icon },
-  { id: "people", label: "People", icon: UserMultiple02Icon },
   { id: "appearance", label: "Appearance", icon: PaintBrush01Icon },
-  { id: "account", label: "Account", icon: UserCircleIcon },
+  { id: "people", label: "People", icon: UserMultiple02Icon },
+  { id: "usage", label: "Usage", icon: DashboardSpeed02Icon },
 ] as const satisfies readonly { id: string; label: string; icon: HugeiconsIconProps["icon"] }[]
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number]["id"]
 
-/** Sections only the admin sees (#88). */
-const ADMIN_SECTIONS: readonly SettingsSection[] = ["people"]
+/** Sections only the admin sees (#88, #192). They sit together, last, under "Admin". */
+export const ADMIN_SECTIONS: readonly SettingsSection[] = ["people", "usage"]
 
-/** The sections this person sees: People is the admin's. */
+/** The sections this person sees: the Admin group is the admin's. */
 export function useSettingsSections() {
   const admin = !!useMe().data?.isAdmin
   return SETTINGS_SECTIONS.filter((s) => admin || !ADMIN_SECTIONS.includes(s.id))
 }
 
-/** How the phone list groups the sections, like the Settings app on a phone. */
-const GROUPS: SettingsSection[][] = [
-  ["notifications", "voice", "cards"],
-  ["agents", "stats", "analytics"],
-  ["people", "appearance", "account"],
+/** How the phone list groups the sections, like the Settings app on a phone. Your profile sits above them all. */
+const GROUPS: { label?: string; ids: SettingsSection[] }[] = [
+  { ids: ["notifications", "voice", "cards"] },
+  { ids: ["agents", "stats", "analytics"] },
+  { ids: ["appearance"] },
+  { label: "Admin", ids: ADMIN_SECTIONS.slice() },
 ]
 
-export const settingsSection = (id: string | undefined) => SETTINGS_SECTIONS.find((s) => s.id === id)
+/** Old section ids that moved: Account became Profile (#192). */
+const MOVED: Record<string, SettingsSection> = { account: "profile" }
+
+export const settingsSection = (id: string | undefined) => SETTINGS_SECTIONS.find((s) => s.id === (id && MOVED[id] ? MOVED[id] : id))
 
 /** The settings of one section. Every control saves as you change it. */
 export function SettingsPage({ section }: { section: SettingsSection }) {
@@ -81,8 +84,9 @@ export function SettingsPage({ section }: { section: SettingsSection }) {
   if (section === "stats") return <StatsPage embedded />
   if (section === "analytics") return <UsageCard />
   if (section === "appearance") return <AppearanceCard />
-  if (section === "account") return <AccountCard />
+  if (section === "profile") return <ProfileCard />
   if (section === "people") return <PeopleCard />
+  if (section === "usage") return <AdminUsageCard />
   if (section === "agents")
     return (
       <>
@@ -118,6 +122,7 @@ export function PhoneSettings() {
   if (id === undefined) return <SettingsList />
   const section = settingsSection(id)
   if (!section) return <Navigate to="/settings" replace />
+  if (section.id !== id) return <Navigate to={`/settings/${section.id}`} replace />
   return (
     <div className="flex flex-col gap-4">
       <PageHeader back={{ to: "/settings", label: "Settings" }} title={section.label} />
@@ -137,8 +142,11 @@ function SettingsList() {
   return (
     <div className="flex flex-col gap-4">
       <PageHeader title="Settings" />
-      {GROUPS.map((group) => group.filter((id) => shown.has(id))).filter((ids) => ids.length > 0).map((ids) => (
-        <div key={ids[0]} className="flex flex-col divide-y overflow-hidden rounded-xl border bg-card">
+      <ProfileRow />
+      {GROUPS.map((g) => ({ ...g, ids: g.ids.filter((id) => shown.has(id)) })).filter((g) => g.ids.length > 0).map(({ label, ids }) => (
+        <section key={ids[0]} aria-label={label} className="flex flex-col gap-2">
+          {label && <h2 className="px-1 text-sm font-semibold text-muted-foreground">{label}</h2>}
+          <div className="flex flex-col divide-y overflow-hidden rounded-xl border bg-card">
           {ids.map((id) => {
             const row = settingsSection(id)!
             return (
@@ -152,7 +160,8 @@ function SettingsList() {
               </Link>
             )
           })}
-        </div>
+          </div>
+        </section>
       ))}
     </div>
   )
@@ -800,39 +809,6 @@ function UsageCard() {
           />
         </Field>
       </CardContent>
-    </Card>
-  )
-}
-
-function AccountCard() {
-  const me = useMe()
-  const qc = useQueryClient()
-  const user = me.data?.user
-  return (
-    <Card>
-      <CardHeader>
-        <CardDescription>{user ? `Signed in as ${user.name || user.email} (${user.email}).` : "Not signed in (local dev is open without signing in)."}</CardDescription>
-      </CardHeader>
-      {user && (
-        <CardContent>
-          <Button
-            variant="outline"
-            onClick={async () => {
-              try {
-                await authClient.signOut()
-              } finally {
-                // Even if sign-out fails, nothing personal stays on the phone.
-                qc.clear()
-                persister.removeClient()
-                clearNoteOutbox()
-              }
-              location.href = "/"
-            }}
-          >
-            Sign out
-          </Button>
-        </CardContent>
-      )}
     </Card>
   )
 }

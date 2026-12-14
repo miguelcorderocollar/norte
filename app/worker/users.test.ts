@@ -384,6 +384,55 @@ describe("two people, one Norte (#88)", () => {
     expect(db.prepare(`SELECT COUNT(*) AS n FROM github_logins`).get()).toEqual({ n: 0 })
   })
 
+  it("profile and the admin's overview (#192): everyone sees their own profile; only the admin sees people, usage and resends", async () => {
+    const { db, signIn, api, mcp } = setup()
+    const owner = api((await signIn(OWNER))!)
+    await mcp(((await owner("POST", "/tokens", { name: "laptop" })).json as { token: string }).token)("ask", ASK)
+    await owner("POST", "/admin/invites", { email: GUEST })
+    const guest = api((await signIn(GUEST))!)
+    await guest("PATCH", "/settings", { voiceDailyMinutes: 10 })
+    expect((await owner("POST", "/projects/alpha/members", { email: GUEST })).status).toBe(200)
+
+    // Profiles: your own role, how you sign in, and when you joined.
+    const mine = (await owner("GET", "/profile")).json as Record<string, unknown>
+    expect(mine).toMatchObject({ email: OWNER, admin: true, owner: true, signIn: ["email"], githubLogin: null })
+    expect(typeof mine.joinedAt).toBe("number")
+    expect((await guest("GET", "/profile")).json).toMatchObject({ email: GUEST, admin: false, owner: false, signIn: ["email"] })
+
+    // Renaming: trimmed, checked, and shown everywhere the name is read.
+    expect((await guest("PATCH", "/profile", { name: "  " })).status).toBe(400)
+    expect((await guest("PATCH", "/profile", { name: "x".repeat(61) })).status).toBe(400)
+    expect((await guest("PATCH", "/profile", { name: "  Guest \n  Person " })).json).toMatchObject({ name: "Guest Person" })
+    expect(((await guest("GET", "/me")).json as { user: { name: string } }).user.name).toBe("Guest Person")
+
+    // A member gets 403 on every admin endpoint.
+    const pending = ((await owner("POST", "/admin/invites", { email: "later@example.com" })).json as { id: number }).id
+    expect((await guest("GET", "/admin/people")).status).toBe(403)
+    expect((await guest("POST", `/admin/invites/${pending}/resend`)).status).toBe(403)
+    expect((await guest("DELETE", `/admin/invites/${pending}`)).status).toBe(403)
+
+    // The admin's overview: roles, the projects each person can see, last active, and today's use against limits.
+    const guestPerson = (db.prepare(`SELECT person FROM persons WHERE email = ?`).get(GUEST) as { person: string }).person
+    const t = Date.now()
+    db.prepare(`INSERT INTO voice_calls (person, started_at, ended_at, seconds) VALUES (?, ?, ?, 120)`).run(guestPerson, t - 1000, t)
+    db.prepare(`INSERT INTO ai_usage (person, day, calls) VALUES (?, ?, 7)`).run(guestPerson, new Date().toISOString().slice(0, 10))
+    type P = { email: string; name: string; lastActiveAt: number | null; usage: Record<string, unknown> }
+    const people = ((await owner("GET", "/admin/people")).json as { people: P[] }).people
+    expect(people.find((p) => p.email === OWNER)).toMatchObject({ admin: true, owner: true, projects: [{ id: "alpha", role: "owner" }], usage: { modelCap: null } })
+    const g = people.find((p) => p.email === GUEST)!
+    expect(g).toMatchObject({ name: "Guest Person", admin: false, owner: false, projects: [{ id: "alpha", role: "member" }] })
+    expect(g.usage).toEqual({ callSeconds: 120, callCapMinutes: 10, callsOn: true, modelCalls: 7, modelCap: MEMBER_AI_DAILY })
+    expect(g.lastActiveAt).toBeGreaterThan(t - 60_000)
+
+    // Resending: only a pending email invite.
+    expect((await owner("POST", `/admin/invites/${pending}/resend`)).json).toEqual({ emailed: true })
+    const gh = ((await owner("POST", "/admin/invites", { github: "octo" })).json as { id: number }).id
+    expect((await owner("POST", `/admin/invites/${gh}/resend`)).status).toBe(400)
+    const accepted = (db.prepare(`SELECT id FROM invites WHERE email = ?`).get(GUEST) as { id: number }).id
+    expect((await owner("POST", `/admin/invites/${accepted}/resend`)).status).toBe(400)
+    expect((await owner("POST", `/admin/invites/999999/resend`)).status).toBe(404)
+  })
+
   it("a GitHub invite is tied to the first account that uses it", async () => {
     const { env } = setup()
     await env.DB.prepare(`INSERT INTO invites (github, invited_by, created_at) VALUES ('octo', 'me', 1)`).run()
