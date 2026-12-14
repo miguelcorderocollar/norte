@@ -54,4 +54,5 @@ Parallel work with subagents follows Miguel's agent-coordination skill (`~/dev/p
 - Never put Miguel's email or personal details in the repo, issues or external requests. Never name his employer.
 - Ask before installing software on Miguel's machine (npm packages inside `app/` for the feature you're building are fine).
 - Kill only processes you started, by PID. Never `pkill` by a broad name.
+- Keep memory low: several agents share one 32 GB machine, and on 2026-12-14 it ran out of RAM and crashed. Use one browser at a time (preview tools or Playwright) and close it as soon as you have what you need. Run one dev server and reuse it. Run typecheck, lint, tests and build one after another, never at the same time. Before you finish, check with `ps` that no browser, vite, workerd or node process you started is still running, and kill any by PID.
 - Write docs, issues and UI copy in plain, short sentences.
