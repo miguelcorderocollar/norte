@@ -75,7 +75,7 @@ import { hasFilter, search } from "./search"
 import { slugify } from "./util"
 import { addRelation, parseTarget, withRelations } from "./relations"
 import { ATTACHMENT_TYPES, RELATION_KINDS, relationLabel, type Attachment, type AttachmentTarget, type Relation } from "@shared/model"
-import { UPLOADS_OFF, attachPending, checkImage, decodeImageBase64, uploadAttachment, visibleAttachment, withAttachments } from "./attachments"
+import { UPLOADS_OFF, attachPending, checkImage, checkPending, decodeImageBase64, uploadAttachment, visibleAttachment, withAttachments } from "./attachments"
 import { MAX_FILE_BYTES, MAX_PER_TARGET, fmtBytes, quotaRefusalFor, readQuota, uploadsEnabled } from "./attachments-quota"
 import { isAdminPerson } from "./admin"
 import { LINK_KINDS, LINK_PROVIDERS, LINK_STATES, linkIdentity, linkLabel, normalizeLink, type Link } from "@shared/links"
@@ -191,14 +191,21 @@ const linkInput = z
   ])
   .refine((v) => normalizeLink(v) !== null, "Links must be http(s) URLs")
 
-const IMAGES_HELP = `Up to ${MAX_PER_TARGET}, each at most ${MAX_FILE_BYTES / 1024 / 1024} MB: resize to about 1600 px on the long edge, WebP or JPEG. PNG, JPEG, WebP or GIF; the bytes are checked. Uploads have daily and monthly limits, so send only what helps.`
+const IMAGES_HELP = `Up to ${MAX_PER_TARGET} in all (with attachment_ids), each at most ${MAX_FILE_BYTES / 1024 / 1024} MB. PNG, JPEG, WebP or GIF; the bytes are checked. Uploads have daily and monthly limits, so send only what helps.`
+/** How an agent should send an image: upload the file over HTTP, then pass its id. Base64 in the call is a fallback. */
+const UPLOAD_HOW = `Preferred: upload the file first with the norte skill's helper (\`~/.agents/skills/norte/scripts/norte-upload.sh shot.png\` prints an id; it resizes to about 1600 px WebP and uses your Norte key), or POST the raw bytes to /api/attachments with your bearer token and the image's Content-Type, then pass the ids in \`attachment_ids\`. Uploads not attached within a day are removed.`
 // Cap the base64 text before it is decoded: 3 MB of bytes is about 4 MB of base64, plus room for a data: prefix and line breaks.
 const MAX_BASE64_CHARS = Math.ceil(((MAX_FILE_BYTES * 4) / 3) * 1.05) + 256
 const imagesInput = z
   .array(z.object({ data: z.string().max(MAX_BASE64_CHARS, `Each image must be at most ${MAX_FILE_BYTES / 1024 / 1024} MB.`).describe("The image's bytes in base64 (a data: URL works too)."), content_type: z.enum(ATTACHMENT_TYPES) }))
   .max(MAX_PER_TARGET)
   .optional()
-  .describe(`Images. ${IMAGES_HELP}`)
+  .describe(`Images as base64 in the call: for tiny images only (writing out base64 is slow and costly). Prefer attachment_ids. ${IMAGES_HELP}`)
+const attachmentIdsInput = z
+  .array(z.string().regex(/^[0-9a-f-]{36}$/, "An attachment id is the id POST /api/attachments (or norte-upload.sh) returned."))
+  .max(MAX_PER_TARGET)
+  .optional()
+  .describe(`Ids of images you uploaded (POST /api/attachments or norte-upload.sh) and haven't attached yet. The preferred way to add images. ${UPLOAD_HOW}`)
 
 /** Quick notes land in the Inbox until they are filed to a project. Agents see them, marked, since the feedback is for them. */
 const INBOX_NOTE = " (Inbox: not filed to a project yet)"
@@ -327,8 +334,19 @@ export function buildServer(env: Env, client: McpClient, ctx: ExecutionContext, 
   }) as typeof server.registerTool
   const who = (agent?: string) => [agent, machine].filter(Boolean).join(" @ ")
 
-  /** Decode and check images, and check every cap for all of them, before anything is written. */
-  async function prepareImages(list: { data: string; content_type: string }[] | undefined): Promise<{ images: { bytes: Uint8Array; type: string }[]; admin: boolean } | { error: string }> {
+  type Prepared = { images: { bytes: Uint8Array; type: string }[]; ids: string[]; admin: boolean }
+  /**
+   * Check images before anything is written: uploaded ids must be this person's, still pending, and fit on the
+   * target (with what it has); base64 images are decoded, checked, and every cap is checked for all of them.
+   */
+  async function prepareImages(list: { data: string; content_type: string }[] | undefined, ids: string[] = [], target?: { type: AttachmentTarget; id: number }): Promise<Prepared | { error: string }> {
+    if ((list?.length ?? 0) + ids.length > MAX_PER_TARGET) return { error: `At most ${MAX_PER_TARGET} images on one note, comment, card or answer (attachments and attachment_ids together).` }
+    const pending = await checkPending(env, ids, target)
+    if (pending) return { error: `attachment_ids: ${pending} Each id must be your own upload that isn't attached yet: an upload attaches once, so upload the file again for another card or reply.` }
+    const pre = await prepareBase64(list)
+    return "error" in pre ? pre : { ...pre, ids }
+  }
+  async function prepareBase64(list: { data: string; content_type: string }[] | undefined): Promise<{ images: { bytes: Uint8Array; type: string }[]; admin: boolean } | { error: string }> {
     const images: { bytes: Uint8Array; type: string }[] = []
     for (const [i, f] of (list ?? []).entries()) {
       const bytes = decodeImageBase64(f.data)
@@ -345,9 +363,10 @@ export function buildServer(env: Env, client: McpClient, ctx: ExecutionContext, 
     return { images, admin }
   }
 
-  /** Upload checked images and attach them. Returns a line for the reply ("" when there were none). */
-  async function storeImages(pre: { images: { bytes: Uint8Array; type: string }[]; admin: boolean }, target: { type: AttachmentTarget; id: number }, name: string) {
-    if (!pre.images.length) return ""
+  /** Upload checked base64 images, then attach them and the uploaded ids. Returns a line for the reply ("" when there were none). */
+  async function storeImages(pre: Prepared, target: { type: AttachmentTarget; id: number }, name: string) {
+    const total = pre.images.length + pre.ids.length
+    if (!total) return ""
     const failed: string[] = []
     const ids: string[] = []
     for (const [i, img] of pre.images.entries()) {
@@ -355,8 +374,9 @@ export function buildServer(env: Env, client: McpClient, ctx: ExecutionContext, 
       if (up.ok) ids.push(up.attachment.id)
       else failed.push(`image ${i + 1}: ${up.error}`)
     }
-    if (ids.length) await attachPending(env, ids, target)
-    return failed.length ? `\n${ids.length} of ${pre.images.length} images attached. Not attached: ${failed.join("; ")}` : `\n${ids.length} image${ids.length === 1 ? "" : "s"} attached.`
+    const attached = await attachPending(env, [...ids, ...pre.ids], target)
+    if (attached < ids.length + pre.ids.length) failed.push(`${ids.length + pre.ids.length - attached} couldn't be attached (expired, or the item is full)`)
+    return failed.length ? `\n${attached} of ${total} images attached. Not attached: ${failed.join("; ")}` : `\n${attached} image${attached === 1 ? "" : "s"} attached.`
   }
   /** Registers a tool whose config (description and schema) is built once per isolate: see `toolConfig`. */
   const tool = <S extends ZodRawShapeCompat>(name: string, config: () => ToolConfig<S>, cb: ToolCallback<S>) => {
@@ -410,14 +430,15 @@ If Miguel already declined or answered something similar, you get that back inst
         priority: z.enum(PRIORITY_IDS).default(DEFAULT_PRIORITY).describe(PRIORITY_HELP),
         asked_by: askedBy,
         force: z.boolean().default(false),
-        attachments: imagesInput.describe(`Images for Miguel to see on the card: screenshots, mockups. ${IMAGES_HELP}`),
+        attachment_ids: attachmentIdsInput.describe(`Images for Miguel to see on the card (screenshots, mockups), by the ids your uploads returned. ${UPLOAD_HOW} ${IMAGES_HELP}`),
+        attachments: imagesInput.describe(`Images as base64 in the call, for tiny images only; prefer attachment_ids. ${IMAGES_HELP}`),
       },
       annotations: { readOnlyHint: false, idempotentHint: false },
     }),
     async (a) => {
       if (!canFeedback && a.from_feedback?.length) return { isError: true, content: [{ type: "text" as const, text: needsFeedback("tie a card to feedback items") }] }
       // Images are checked before the card exists, so a bad one (or a cap that is reached) creates nothing.
-      const pre = await prepareImages(a.attachments)
+      const pre = await prepareImages(a.attachments, a.attachment_ids)
       if ("error" in pre) return { ...text(`${pre.error} Nothing was created.`), isError: true }
       const choices = a.type === "task" ? [TASK_DONE, TASK_CANT] : a.choices?.length ? a.choices : a.type === "offer" ? ["Yes", "Not now", "No"] : a.type === "approval" ? ["Approve", "Needs changes"] : []
       const r = await askCard(env, {
@@ -468,7 +489,8 @@ If Miguel already declined or answered something similar, you get that back inst
           msg = `${r.card.answeredBy ? `${r.card.answeredBy} (a member of this shared project, not Miguel)` : "Miguel"} already answered something similar:\n${canRead ? show(r.card, true) : `#${r.card.id} (reading it needs the "read" scope)`}\nUse that answer. If it's genuinely different, ask again with force=true.`
           break
       }
-      if (pre.images.length && r.outcome !== "created") imageNote = "\nThe images weren't attached: no new card was made."
+      if ((pre.images.length || pre.ids.length) && r.outcome !== "created")
+        imageNote = `\nThe images weren't attached: no new card was made.${pre.ids.length ? " Your uploads stay pending for a day; pass the same attachment_ids to update_card to add them to a card." : ""}`
       return text(msg + imageNote + (r.outcome === "created" ? (r.relationErrors?.length ? `\nNot related: ${r.relationErrors.join(" ")}` : "") + actorWarning(choices) + taskChoicesWarning(a.type, a.choices) + stageWarning(stage, a.kind, a.effort) : "") + (await foot(a.project)))
     },
   )
@@ -740,21 +762,24 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
         priority: z.enum(PRIORITY_IDS).optional().describe(PRIORITY_HELP),
         note: z.string().optional().describe("A short update Miguel sees in the card's history"),
         snooze_until: z.string().optional().describe('Hide the waiting card from Miguel until then: an ISO date-time, "tomorrow" (24 hours from now) or "none" to take the snooze off.'),
-        attachments: imagesInput.describe(`Images added to the card (kept alongside any it has): screenshots, mockups. Only while the card is waiting. ${IMAGES_HELP}`),
+        attachment_ids: attachmentIdsInput.describe(`Images added to the card (kept alongside any it has), by the ids your uploads returned. Only while the card is waiting. ${UPLOAD_HOW} ${IMAGES_HELP}`),
+        attachments: imagesInput.describe(`Images as base64 in the call, for tiny images only; prefer attachment_ids. Only while the card is waiting. ${IMAGES_HELP}`),
         agent: z.string().optional(),
       },
     }),
-    async ({ card_id, agent, attachments, ...patch }) => {
+    async ({ card_id, agent, attachments, attachment_ids, ...patch }) => {
       // Images are checked, and the card's room for them counted, before anything changes or is uploaded.
-      let pre: Awaited<ReturnType<typeof prepareImages>> = { images: [], admin: false }
-      if (attachments?.length) {
+      let pre: Prepared = { images: [], ids: [], admin: false }
+      if (attachments?.length || attachment_ids?.length) {
         const cur = await getCard(env, card_id)
         if (!cur) return text(`Card #${card_id} not found.`)
         if (cur.status !== "waiting" && cur.status !== "needs_info") return { ...text(`Nothing changed. Card #${card_id} is ${cur.status.replace("_", " ")}, so images can't be added.`), isError: true }
-        pre = await prepareImages(attachments)
-        if ("error" in pre) return { ...text(`${pre.error} Nothing changed.`), isError: true }
         const had = Number((await env.DB.prepare(`SELECT COUNT(*) AS n FROM attachments WHERE target_type = 'card' AND target_id = ?`).bind(card_id).first<{ n: number }>())?.n ?? 0)
-        if (had + pre.images.length > MAX_PER_TARGET) return { ...text(`Nothing changed. Card #${card_id} has ${had} images; at most ${MAX_PER_TARGET} fit on one card.`), isError: true }
+        const adding = (attachments?.length ?? 0) + (attachment_ids?.length ?? 0)
+        if (had + adding > MAX_PER_TARGET) return { ...text(`Nothing changed. Card #${card_id} has ${had} images; at most ${MAX_PER_TARGET} fit on one card.`), isError: true }
+        const p = await prepareImages(attachments, attachment_ids, { type: "card", id: card_id })
+        if ("error" in p) return { ...text(`${p.error} Nothing changed.`), isError: true }
+        pre = p
       }
       let snooze: number | null | undefined
       if (patch.snooze_until !== undefined) {
@@ -785,7 +810,7 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
       const closed = c && c.status !== "waiting" && c.status !== "needs_info"
       const locked = [patch.ask && "Ask", patch.why && "Why", patch.details && "Details", patch.priority && "Priority"].filter(Boolean)
       const ignored = closed && locked.length ? `\n(${locked.join(", ")} not changed: the card is no longer waiting.)` : ""
-      const imageNote = c && !("error" in pre) ? await storeImages(pre, { type: "card", id: c.id }, who(agent)) : ""
+      const imageNote = c ? await storeImages(pre, { type: "card", id: c.id }, who(agent)) : ""
       return text(c ? (canRead ? `Updated.${ignored}${imageNote}\n${show(c)}` : `Updated #${c.id}.${ignored}${imageNote}`) : `Card #${card_id} not found.`)
     },
   )
@@ -998,11 +1023,17 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
     "feedback_reply",
     () => ({
       title: "Reply on a feedback item",
-      description: "Comment on an item (a question back, or what you did). Miguel sees agent comments highlighted. `attachments` adds images, e.g. a screenshot of the fix.",
-      inputSchema: { item_id: z.number().int(), body: z.string().min(1), agent: z.string().optional(), attachments: imagesInput },
+      description: `Comment on an item (a question back, or what you did). Miguel sees agent comments highlighted. \`attachment_ids\` adds images you uploaded, e.g. a screenshot of the fix. ${UPLOAD_HOW}`,
+      inputSchema: {
+        item_id: z.number().int(),
+        body: z.string().min(1),
+        agent: z.string().optional(),
+        attachment_ids: attachmentIdsInput,
+        attachments: imagesInput,
+      },
     }),
-    async ({ item_id, body, agent, attachments }) => {
-      const pre = await prepareImages(attachments)
+    async ({ item_id, body, agent, attachments, attachment_ids }) => {
+      const pre = await prepareImages(attachments, attachment_ids)
       if ("error" in pre) return { ...text(`${pre.error} Nothing was posted.`), isError: true }
       const commentId = await addComment(env, item_id, body, "agent", who(agent))
       if (!commentId) return text(`Note ${item_id} not found (it may have been deleted).`)

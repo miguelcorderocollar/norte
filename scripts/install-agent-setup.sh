@@ -4,6 +4,9 @@
 #   scripts/install-agent-setup.sh <norte-url> <token> [--apply] [--with-hook]
 #
 # Without --apply it only prints what it would do.
+# The skill is copied to ~/.agents/skills/norte (Claude Code links to it), with
+# its image upload helper: ~/.agents/skills/norte/scripts/norte-upload.sh.
+# Re-run with --apply after the skill changes, to update the copy.
 # --with-hook also adds a Claude Code SessionStart hook that checks Norte when a
 # session starts (copies skills/norte/hooks/session-start.sh to ~/.claude/hooks
 # and merges one entry into ~/.claude/settings.json; other hooks are kept).
@@ -23,7 +26,7 @@ for arg in "$@"; do
   esac
 done
 if [[ -z "$URL" || -z "$TOKEN" ]]; then
-  sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
   exit 1
 fi
 URL="${URL%/}"
@@ -40,6 +43,10 @@ run() {
 }
 
 echo "Norte at $URL/mcp"
+echo
+
+# The skill (and its scripts), for every agent: Codex reads ~/.agents/skills, Claude Code links to it below.
+run "mkdir -p ~/.agents/skills && rm -rf ~/.agents/skills/norte && cp -r '$SKILL' ~/.agents/skills/norte && chmod +x ~/.agents/skills/norte/scripts/*.sh"
 echo
 
 # Claude Code: user-scoped MCP server + skill.
@@ -63,7 +70,6 @@ if command -v codex >/dev/null || [[ -d ~/.codex ]]; then
   else
     run "printf '\n[mcp_servers.norte]\nurl = \"%s/mcp\"\nhttp_headers = { Authorization = \"Bearer %s\" }\n' '$URL' '$TOKEN' >> $CONFIG"
   fi
-  run "mkdir -p ~/.agents/skills && rm -rf ~/.agents/skills/norte && cp -r '$SKILL' ~/.agents/skills/norte"
 else
   echo "Codex not found; skipping."
 fi
