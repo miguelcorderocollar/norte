@@ -246,6 +246,27 @@ describe("images: who can see them (#91)", () => {
     expect((await s.view(photo.id, { cookie: s.ownerCookie })).status).toBe(404)
   })
 
+  it("update_card adds images to a waiting card, keeps the old ones, and refuses other people's or answered cards", async () => {
+    const s = await twoPeople()
+    const agent = s.mcp(s.ownerKey)
+    const cardId = Number((await agent("ask", { ...ASK, attachments: [{ data: b64(SAMPLE.png()), content_type: "image/png" }] })).text.match(/#(\d+)/)![1])
+    const added = await agent("update_card", { card_id: cardId, attachments: [{ data: b64(SAMPLE.webp(800, 600)), content_type: "image/webp" }] })
+    expect(added.text).toMatch(/1 image attached/)
+    const card = (await s.owner("GET", `/cards/${cardId}`)).json as { card: { attachments: { target: string }[] } }
+    expect(card.card.attachments).toHaveLength(2)
+
+    // Another person's agent can't reach the card, and uploads nothing.
+    const stored = s.r2.store.size
+    expect((await s.mcp(s.guestKey)("update_card", { card_id: cardId, attachments: [{ data: b64(SAMPLE.png()), content_type: "image/png" }] })).text).toMatch(/not found/)
+    expect(s.r2.store.size).toBe(stored)
+
+    // Once answered, no more images.
+    expect((await s.owner("POST", `/cards/${cardId}/answer`, { choice: "Yes" })).status).toBe(200)
+    const late = await agent("update_card", { card_id: cardId, attachments: [{ data: b64(SAMPLE.png()), content_type: "image/png" }] })
+    expect(late.isError).toBe(true)
+    expect(s.r2.store.size).toBe(stored)
+  })
+
   it("an agent's reply on a note can carry a screenshot", async () => {
     const s = await twoPeople()
     const item = ((await s.owner("POST", `/feedback/${s.thread.id}/items`, { body: "Header looks off" })).json as { itemId: number }).itemId

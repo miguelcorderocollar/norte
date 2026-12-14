@@ -727,7 +727,7 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
     "update_card",
     () => ({
       title: "Add to a waiting card",
-      description: "Fix or add to a card that's still waiting: correct its `ask` (title), `why` or `details`, add links or a note, or change your default, blocking flag or priority, or snooze it (`snooze_until`: an ISO time, \"tomorrow\" for 24 hours from now, or \"none\" to take the snooze off; it only hides the card from his queue, the default still applies). A changed ask is logged in the card's history. Once Miguel has answered, the ask, why, details, priority and snooze can't change: to put an answered card back with him, use `reopen`.",
+      description: "Fix or add to a card that's still waiting: correct its `ask` (title), `why` or `details`, add links, images or a note, or change your default, blocking flag or priority, or snooze it (`snooze_until`: an ISO time, \"tomorrow\" for 24 hours from now, or \"none\" to take the snooze off; it only hides the card from his queue, the default still applies). A changed ask is logged in the card's history. Once Miguel has answered, the ask, why, details, priority and snooze can't change: to put an answered card back with him, use `reopen`.",
       inputSchema: {
         card_id: z.number().int(),
         ask: z.string().min(3).max(240).optional().describe("Replaces the card's title. Only while the card is waiting."),
@@ -740,10 +740,22 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
         priority: z.enum(PRIORITY_IDS).optional().describe(PRIORITY_HELP),
         note: z.string().optional().describe("A short update Miguel sees in the card's history"),
         snooze_until: z.string().optional().describe('Hide the waiting card from Miguel until then: an ISO date-time, "tomorrow" (24 hours from now) or "none" to take the snooze off.'),
+        attachments: imagesInput.describe(`Images added to the card (kept alongside any it has): screenshots, mockups. Only while the card is waiting. ${IMAGES_HELP}`),
         agent: z.string().optional(),
       },
     }),
-    async ({ card_id, agent, ...patch }) => {
+    async ({ card_id, agent, attachments, ...patch }) => {
+      // Images are checked, and the card's room for them counted, before anything changes or is uploaded.
+      let pre: Awaited<ReturnType<typeof prepareImages>> = { images: [], admin: false }
+      if (attachments?.length) {
+        const cur = await getCard(env, card_id)
+        if (!cur) return text(`Card #${card_id} not found.`)
+        if (cur.status !== "waiting" && cur.status !== "needs_info") return { ...text(`Nothing changed. Card #${card_id} is ${cur.status.replace("_", " ")}, so images can't be added.`), isError: true }
+        pre = await prepareImages(attachments)
+        if ("error" in pre) return { ...text(`${pre.error} Nothing changed.`), isError: true }
+        const had = Number((await env.DB.prepare(`SELECT COUNT(*) AS n FROM attachments WHERE target_type = 'card' AND target_id = ?`).bind(card_id).first<{ n: number }>())?.n ?? 0)
+        if (had + pre.images.length > MAX_PER_TARGET) return { ...text(`Nothing changed. Card #${card_id} has ${had} images; at most ${MAX_PER_TARGET} fit on one card.`), isError: true }
+      }
       let snooze: number | null | undefined
       if (patch.snooze_until !== undefined) {
         const v = patch.snooze_until.trim().toLowerCase()
@@ -773,7 +785,8 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
       const closed = c && c.status !== "waiting" && c.status !== "needs_info"
       const locked = [patch.ask && "Ask", patch.why && "Why", patch.details && "Details", patch.priority && "Priority"].filter(Boolean)
       const ignored = closed && locked.length ? `\n(${locked.join(", ")} not changed: the card is no longer waiting.)` : ""
-      return text(c ? (canRead ? `Updated.${ignored}\n${show(c)}` : `Updated #${c.id}.${ignored}`) : `Card #${card_id} not found.`)
+      const imageNote = c && !("error" in pre) ? await storeImages(pre, { type: "card", id: c.id }, who(agent)) : ""
+      return text(c ? (canRead ? `Updated.${ignored}${imageNote}\n${show(c)}` : `Updated #${c.id}.${ignored}${imageNote}`) : `Card #${card_id} not found.`)
     },
   )
 

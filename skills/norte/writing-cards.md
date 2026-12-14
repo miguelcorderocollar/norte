@@ -121,7 +121,7 @@ After:
 
 - **Use a table** to compare options: one row per choice, columns for cost, time, risk.
 - **Use a diagram** when the decision is about flow or structure. Put it in a fenced block: ` ```mermaid ` then `flowchart LR` and the nodes. Keep it small, about 10 nodes.
-- **Use a screenshot** for UI or design asks. Attach it to the card: `ask` takes `attachments: [{ data: <base64>, content_type: "image/webp" }]` (PNG, JPEG, WebP or GIF; up to 10, 3 MB each; resize to about 1600 px on the long edge first). A short GIF works for showing an interaction. It shows on the card, and he taps it to zoom. Uploads have daily and monthly limits, so attach what helps him decide, not every frame. A public `https` URL in Markdown still works for images already online.
+- **Use a screenshot** for UI or design asks. Attach it to the card: `ask` (and `update_card`, for a card already waiting) takes `attachments: [{ data: <base64>, content_type: "image/webp" }]` (PNG, JPEG, WebP or GIF; up to 10, 3 MB each; resize to about 1600 px on the long edge first). A short GIF works for showing an interaction. It shows on the card, and he taps it to zoom. Uploads have daily and monthly limits, so attach what helps him decide, not every frame. A public `https` URL in Markdown still works for images already online.
 - **Images load from their host when Miguel opens the card**, so use trusted hosts (GitHub, the repo), not unknown sites.
 - **The text still has to answer on its own.** The `why` and the choices must work if the image never loads. Visuals help him decide faster; they never carry the question.
 
