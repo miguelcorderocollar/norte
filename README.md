@@ -1,33 +1,181 @@
-# Norte
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="design/brand/logo-dark.svg">
+    <img src="design/brand/logo-light.svg" alt="Norte" height="64">
+  </picture>
+</h1>
 
-**Agents get lost. This is the direction.**
+<p align="center"><strong>Agents get lost. This is the direction.</strong></p>
 
-A place, always with you, that holds everything waiting on you — questions from agents and
-work being offered to you — where answering takes seconds, and where the answer gets back to
-whatever asked.
+<p align="center">
+  A phone-first inbox where your AI agents' questions wait for you.<br>
+  You answer in seconds, and the answer goes back to the agent through MCP.
+</p>
 
-Casual, not a chore. Something you open because you feel like it.
+<p align="center">
+  <a href="https://github.com/miguelcorderocollar/norte/actions/workflows/ci.yml"><img src="https://github.com/miguelcorderocollar/norte/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-0B6A8C" alt="MIT license"></a>
+</p>
 
-> *perder el norte* — to lose your bearings.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/readme/hero-dark.webp">
+    <img src="docs/readme/hero-light.webp" alt="Three Norte screens: the list of cards, one question with the agent's pick ready to tap, and Home showing what is blocking" width="800">
+  </picture>
+</p>
 
-## Run it
+Coding agents stop to ask things. The question sits in a terminal, a thread or a board until you find it, and the work waits. Norte gives those questions one place, with enough context to answer from your phone, and gets the answer back to whatever asked.
 
-```bash
-cd app && npm install && cp .dev.vars.example .dev.vars && npm run dev   # http://localhost:5173
-npm run seed                                                            # in another terminal
+Nothing has to stay running. The agent asks and carries on with other work. Every card says what the agent will do if you don't answer, so an unanswered question never stops anything for good.
+
+## What it does
+
+<p align="center">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/focus-dark.webp"><img src="docs/readme/focus-light.webp" alt="One card: a question, three choices and the agent's pick" width="24%"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/cards-dark.webp"><img src="docs/readme/cards-light.webp" alt="The list of cards, grouped by project" width="24%"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/home-dark.webp"><img src="docs/readme/home-light.webp" alt="Home, starting with what is blocking" width="24%"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/notes-dark.webp"><img src="docs/readme/notes-light.webp" alt="A thread of notes with their statuses" width="24%"></picture>
+</p>
+
+- **Answer with one tap.** A card has the question, why it matters, the choices and the agent's pick. Tap to agree, choose another, type, or talk.
+- **Everything that waits, in one list.** Cards are grouped by project, with what's blocking first. Snooze what can wait. Decline what isn't worth your time.
+- **See what is holding work up.** Home starts with what's blocking, then each project and how many decisions wait.
+- **Notes go the other way.** Noticed something? Leave a note. Agents read it, reply, and mark it done.
+- **Quiet by default.** A push for what blocks work. The rest arrives as a digest, at the times you choose.
+
+Also: voice notes that Norte writes down, voice calls to go through your cards out loud, shared projects and search. Audio is never kept.
+
+## How it works
+
+```mermaid
+sequenceDiagram
+    participant A as Agent
+    participant N as Norte
+    participant Y as You
+    A->>N: ask (over MCP): question, choices, pick, default
+    Note over A: carries on with other work
+    N->>Y: a card, and a push if it blocks work
+    Y->>N: tap, type or talk
+    A->>N: check (over MCP)
+    N->>A: your answer
+    Note over A: acts on it, then ack
 ```
 
-Details, phone testing and deploying: [docs/RUNNING.md](docs/RUNNING.md). Agents follow [skills/norte](skills/norte/SKILL.md).
+1. **An agent asks.** It sends a card through the MCP server: the question, why it matters, what it would choose, and what it will do if you don't answer.
+2. **You answer.** On your phone or at your desk, when it suits you.
+3. **The work carries on.** The agent picks up your answer at its next check. If you never answer, the card's default applies.
 
-## Read this
+The MCP server has a few tools: `ask`, `check`, `ack`, `get_card`, `list_cards`, `search`, `decisions`, and a set for notes. The [norte skill](skills/norte/SKILL.md) teaches agents when to ask, how to write a card you can answer in seconds, and when to check for answers.
 
-1. [docs/DECISIONS.md](docs/DECISIONS.md) — what's decided, what's built, and round 2 (now in the app). Start here.
-2. [docs/VISION.md](docs/VISION.md) — what Norte is for, and how it should feel.
+## Connect your agent
 
-Supporting material: [research](docs/RESEARCH.md) · [options](docs/OPTIONS.md) ·
-[architecture](docs/ARCHITECTURE.md) · [plan](docs/PLAN.md) · [assumptions and calls](docs/ASSUMPTIONS.md) ·
-diagrams in [docs/diagrams/](docs/diagrams/).
+Use the address of your own Norte (see [Self-host](#self-host-on-cloudflare)). Agents connect by sign-in (OAuth), and you choose what each one may do: read, write, notes.
 
-## Where it lives
+**Claude Code**
 
-`~/dev/projects/norte`
+```bash
+claude mcp add --scope user --transport http norte https://<your-norte>/mcp
+# then, in Claude Code: /mcp → norte → Authenticate
+```
+
+**Codex**
+
+```bash
+codex mcp add norte --url https://<your-norte>/mcp
+codex mcp login norte
+```
+
+**Claude, ChatGPT and any other MCP client:** add a custom connector with the URL `https://<your-norte>/mcp`. The client finds the rest and opens Norte's sign-in.
+
+**Agents that can't sign in** use a key: create one in Settings → Agents and send it as an `Authorization: Bearer <key>` header.
+
+To install the skill as well, run this from a clone. It adds the MCP server (with a key) and the skill for Claude Code and Codex. Without `--apply` it only prints what it would do.
+
+```bash
+scripts/install-agent-setup.sh https://<your-norte> <key> --apply
+```
+
+More detail: [Connecting MCP clients](docs/RUNNING.md#connecting-claudeai-chatgpt-and-other-remote-mcp-clients-oauth-85).
+
+## Self-host on Cloudflare
+
+Norte is one Cloudflare Worker with a D1 database. It runs on the free plan, with no card on file. Each person or team runs their own.
+
+1. **Set who may sign in.** In [`app/cloudflare.config.ts`](app/cloudflare.config.ts), put your GitHub login in `ALLOWED_GITHUB`.
+2. **Create a GitHub OAuth app** (GitHub → Settings → Developer settings → OAuth Apps). Its callback is `https://<your-norte>/api/auth/callback/github`.
+3. **Collect the secrets** in a JSON file that you keep out of git:
+
+   | Secret | What it is |
+   | --- | --- |
+   | `BETTER_AUTH_SECRET` | `openssl rand -base64 32` |
+   | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | From the OAuth app |
+   | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_JWK` | Push keys: `npm run vapid` |
+   | `DEV_MODE` | `false`. Never `true` in production: it turns sign-in off |
+   | `DEV_MCP_TOKEN` | Any random string. It does nothing unless `DEV_MODE` is `true` |
+   | `ALLOWED_EMAILS`, `RESEND_API_KEY` | Sign-in by email link, with [Resend](https://resend.com) |
+   | `OPENROUTER_API_KEY` | Voice notes, and titles and tags for notes |
+   | `OPENAI_API_KEY` | Voice calls |
+
+   The last three rows are for optional features, and the model keys are the only part that can cost money. The Worker declares every secret, so keep them all in the file and leave the ones you don't use empty.
+
+4. **Deploy.**
+
+   ```bash
+   cd app
+   npm install
+   npm run build
+   npx cf deploy --provision --secrets-file <your-secrets.json>
+   ```
+
+   The first deploy asks a question or two, so run it in a terminal. It creates the database, and migrations apply themselves.
+
+5. **Sign in** at your Worker's address, add it to your phone's home screen, and [connect your agent](#connect-your-agent).
+
+Every step in full, with sign-in, people and shared projects, backups and the health check: [docs/RUNNING.md](docs/RUNNING.md#deploying-to-cloudflare).
+
+## Run locally
+
+No accounts or keys needed, only a recent Node (CI runs on 26).
+
+```bash
+git clone https://github.com/miguelcorderocollar/norte.git
+cd norte/app
+npm install
+npm run dev     # http://localhost:5173, with a local database and no sign-in
+npm run seed    # in another terminal: demo data for every screen
+```
+
+`npm run dev` creates `app/.dev.vars` from [`.dev.vars.example`](app/.dev.vars.example) the first time. To try the MCP server against it:
+
+```bash
+claude mcp add --transport http norte-dev http://localhost:5173/mcp --header "Authorization: Bearer norte-dev-token"
+```
+
+`npm run check` runs types, lint and tests. `npm run gate` adds the build.
+
+## Tech stack
+
+React 19, Vite, Tailwind 4 and shadcn/ui on Base UI for the app, which installs as a PWA. Hono on a Cloudflare Worker with D1, Better Auth and the MCP TypeScript SDK behind it.
+
+## Project status
+
+Norte is in its building stage: it works and is used every day, and it changes fast. Expect rough edges and breaking changes. There are no releases yet, so `main` is the version.
+
+It is built in the open, mostly by agents, and with Norte itself. The agents working on this repo ask their questions through Norte cards, pick up the answers, and work through the notes left for them. [AGENTS.md](AGENTS.md) is the guide they follow.
+
+Ideas and bug reports are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). To report a security problem, see [SECURITY.md](SECURITY.md).
+
+## How it was built
+
+- [docs/VISION.md](docs/VISION.md): what Norte is for, and how it should feel.
+- [docs/DECISIONS.md](docs/DECISIONS.md): what's decided and what's built.
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how the parts fit, with diagrams in [docs/diagrams/](docs/diagrams/).
+- [docs/RUNNING.md](docs/RUNNING.md): running, deploying, and the toolkit agents use for checks and screenshots.
+- [docs/brand.md](docs/brand.md): the logo, colours, type and layout rules.
+- Background: [research](docs/RESEARCH.md), [options](docs/OPTIONS.md), [plan](docs/PLAN.md), [assumptions](docs/ASSUMPTIONS.md).
+
+The name comes from the Spanish *perder el norte*: to lose your bearings.
+
+## License
+
+[MIT](LICENSE)
