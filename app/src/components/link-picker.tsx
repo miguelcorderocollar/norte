@@ -87,8 +87,10 @@ export function LinkToDialog({ open, onOpenChange, self, relations }: { open: bo
                   <button
                     type="button"
                     aria-label={`Remove link to ${r.other.label}`}
+                    // A link still being saved has no real id yet; removing it now would come back on the next refetch.
+                    disabled={r.id < 0}
                     onClick={() => unlink.mutate({ relation: r, self })}
-                    className="grid size-9 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-background hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+                    className="grid size-9 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-background hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none disabled:opacity-40"
                   >
                     <Icon icon={Cancel01Icon} size={15} />
                   </button>
