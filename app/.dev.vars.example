@@ -4,6 +4,8 @@ DEV_MODE=true
 DEV_MCP_TOKEN=norte-dev-token
 # OpenRouter key for voice-note transcription.
 OPENROUTER_API_KEY=
+# OpenAI key for voice calls (mints short-lived client secrets). Optional locally.
+OPENAI_API_KEY=
 # Web push keys: run `npm run vapid` and paste the output here.
 VAPID_PUBLIC_KEY=
 VAPID_PRIVATE_JWK=

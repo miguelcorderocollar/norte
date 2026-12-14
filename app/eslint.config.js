@@ -6,7 +6,8 @@ import tseslint from 'typescript-eslint'
 import { defineConfig, globalIgnores } from 'eslint/config'
 
 export default defineConfig([
-  globalIgnores(['dist']),
+  // Build output and Cloudflare's generated local state and types (git-ignored).
+  globalIgnores(['dist', '.cloudflare', '.wrangler']),
   {
     files: ['**/*.{ts,tsx}'],
     extends: [

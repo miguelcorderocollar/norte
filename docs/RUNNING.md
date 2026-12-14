@@ -5,16 +5,52 @@
 ```bash
 cd app
 npm install
-cp .dev.vars.example .dev.vars
-npm run vapid            # paste the two lines into .dev.vars (for push)
-npm run dev              # http://localhost:5173
-npm run seed             # in another terminal: round-2 questions, examples, a feedback thread
+npm run vapid            # optional: paste the two lines into .dev.vars (for push)
+npm run dev              # http://localhost:5173; creates .dev.vars from the example if it's missing
+npm run seed             # in another terminal: demo data for every screen
 ```
 
 - The database is local SQLite under `app/.cloudflare/` or `app/.wrangler/`. Migrations run by themselves on the first request.
-- `curl -X POST "localhost:5173/api/dev/seed?reset=1"` wipes cards, projects and feedback and seeds again. Keys and settings stay.
+- `npm run seed -- --reset` wipes cards, projects and notes and seeds again. Keys and settings stay.
 - `npm run tick` runs the scheduler once: defaults that expired, then any digest due. In production it runs every 15 minutes.
-- `npm run typecheck`, `npm run build`.
+- `npm run check` (types, lint, tests) and `npm run gate` (the same plus the build). See the Agent toolkit below.
+
+## Agent toolkit
+
+Use these instead of writing your own scripts. They run one thing at a time and clean up after themselves.
+
+**Checks** (from `app/`):
+
+| Command | What | Time (warm / first run) |
+|---|---|---|
+| `npm run check` | `tsc -b` (app, configs and Worker), lint (cached), all tests | about 4s / 16s |
+| `npm run check -- --quick` | same, but only tests touched by changes since `origin/main` | under 4s |
+| `npm run test:quick` | only the tests touched by changes since `origin/main` | 1–3s |
+| `npm run gate` | `check` plus the production build. Run before a PR. | about 7s |
+
+Every step runs even when one fails, and failures print their output. Type checks are incremental (`node_modules/.tmp`) and lint is cached (`node_modules/.cache/eslint`).
+
+**Dev server:** `npm run dev:up` starts this checkout's dev server on a free port in the background (or reuses it) and prints its URL; `--seed` or `--reset` seeds it too. `npm run dev:down` stops it, with workerd. One per checkout, so worktrees don't collide. Stop it when you're done.
+
+**Demo data:** `npm run seed` (or `-- --reset` to start over) fills every state the screens show: six projects (image and built-in icons, one live, one archived), cards of every type, kind, priority and status (waiting, answered, picked up, declined, defaulted, withdrawn, asked for more, snoozed, tasks done and not done, blocking, a very long title, a follow-up, Markdown with a table, image and Mermaid diagram, links), note threads with tags, every status, comments and unread replies, a closed thread, an Inbox note, and call history. After a reset the ids are the same every time, and it prints the paths worth opening (for example `cardLongTitle /cards/34`).
+
+**Screenshots:** `npm run shot -- <paths…> [options]` takes PNGs with the system Chromium (headless, nothing to download). It uses the `dev:up` server if there is one, otherwise starts its own and stops it at the end, and it always closes the browser, also on Ctrl-C, errors and timeouts. It prints each file, and flags pages wider than the screen and console errors.
+
+```bash
+npm run shot -- /cards /notes/3                               # 390px, light and dark, into $TMPDIR/norte-shots
+npm run shot -- /cards/9 --width 390,1280 --dark --out /some/dir
+npm run shot -- /notes/3 --keyboard 336 --do "focus:textarea" --do "type:Hello" --do shot:typing
+npm run shot -- /notes/3 --mic --do 'click:role=button[name="Record a voice note"]' --do wait:1500 --do shot:recording
+npm run shot -- /cards/9 --net offline --do "fill:textarea::Answer offline" --do "click:text=Send"
+```
+
+- `--keyboard <px>`: a fake phone keyboard. `visualViewport` shrinks by that much while a text field has focus, and a grey block covers the bottom.
+- `--mic`: a fake microphone (Chromium's test tone) with permission granted; `--mic-file <wav>` plays your own audio.
+- `--net slow|3g|offline`: applied after the page loads.
+- `--do <step>`, repeatable: `click:<sel>`, `fill:<sel>::<text>`, `type:<text>`, `press:<key>`, `focus:<sel>`, `hover:<sel>`, `wait:<ms|sel>`, `goto:<path>`, `scroll:<px|sel>`, `eval:<js>` (prints the result), `shot:<name>`. Selectors are Playwright's (`text=Answer`, `role=button[name="Filters"]`, CSS) and use the first visible match. Without a `shot:` step it takes one shot at the end.
+- Also: `--light`/`--dark`, `--height`, `--scale 2`, `--full`, `--seed`/`--reset`, `--url <base>`, `--keep` (leave the server it started running), `--wait <ms|sel>`, `--timeout <s>` (default 120), `--step-timeout <s>` (default 5).
+
+Widths under 768 are phones (touch, mobile viewport). The script lives in `app/scripts/shot.mjs`; `app/scripts/dev.mjs` has the server helpers.
 
 **Voice notes:** put an OpenRouter key in `.dev.vars` as `OPENROUTER_API_KEY=…` and restart. Until then the mic button explains that it's missing, and typing works. Language is Auto (English or Spanish) by default: Norte sends a hint and retries when the text looks like another language. Pin one in Settings → Voice if you like. Titles and routing use `anthropic/claude-haiku-5.5` with thinking off; with it on, a small `max_tokens` came back empty (#139). Watch failures with `wrangler tail` (no note text is logged).
 
@@ -144,7 +180,7 @@ What keeps it low (#83): the API checks sessions without Better Auth, Better Aut
 
 ## CI
 
-`.github/workflows/ci.yml` runs on every pull request and on pushes to `main`. In `app/` it runs `npm ci`, `npm run typecheck`, the Worker `tsc`, `npm run lint`, `npm test` and `npm run build`. It needs no secrets. To get the same result locally, run those commands in that order.
+`.github/workflows/ci.yml` runs on every pull request and on pushes to `main`. In `app/` it runs `npm ci`, `npm run typecheck`, the Worker `tsc`, `npm run lint`, `npm test` and `npm run build`. It needs no secrets. `npm run gate` checks the same things locally.
 
 ## What's where
 
