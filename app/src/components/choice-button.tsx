@@ -1,9 +1,10 @@
 import { Tick02Icon } from "@hugeicons/core-free-icons"
 import { cn } from "@/lib/utils"
+import { AgentPick } from "./agent-pick"
 import { Icon } from "./icons"
 import { Kbd } from "./ui/kbd"
 
-/** One choice on a card: the label, "Agent's pick" on the one the agent would go with, and a tick once picked. */
+/** One choice on a card: the label, the robot on the one the agent would go with, and a tick once picked. */
 export function ChoiceButton({
   label,
   pick,
@@ -35,7 +36,7 @@ export function ChoiceButton({
         <span className="font-semibold">{label}</span>
       </span>
       <span className="flex shrink-0 items-center gap-2">
-        {pick && <span className="text-xs font-semibold text-brand">Agent's pick</span>}
+        {pick && <AgentPick />}
         {selected && <Icon icon={Tick02Icon} size={18} />}
       </span>
     </button>

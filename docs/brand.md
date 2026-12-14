@@ -248,6 +248,7 @@ How the app should feel. The layout rules above are the specifics; these are the
 - Use blue for the mark, the main button and where you are.
 - Use red only for what is holding work up, and for errors.
 - Show counts and states as icon chips: an icon and a number, no words, left out when zero (`CountChip`, `app/src/components/count-chip.tsx`). Open is an empty circle on `secondary`, in progress a half circle on `accent`, done a check with no fill, new replies a bubble on `brand`. The words go in the chip's label, for screen readers and hover. Where there is no chip yet, small quiet numbers (`3 cards · 1 task`). Words like "a few waiting" are gone from lists and tiles (Miguel's notes 58 and 70, #165); only the call screen's spoken-style line still uses them.
+- Show the agent's pick with the robot icon in `brand`, never the words "Agent's pick" (Miguel, #210): on the choice, on the card's main button and on the swipe in lists (`AgentPick`, `app/src/components/agent-pick.tsx`). The words stay as the label for screen readers and the hover title. The robot also stands for an agent elsewhere (a pickup note, a reply).
 - Show the latest update in lists as a compact figure: `now`, `12m`, `2h`, `1d`, `3w` (`agoShort`). In note thread rows it sits after a history clock (`Updated`).
 - Write in plain, short sentences.
 

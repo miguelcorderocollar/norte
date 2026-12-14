@@ -16,7 +16,7 @@ Status: **draft for Miguel to review** (Norte card linked on #201).
 - **Text:** Norte is where your coding agents' questions wait for you. Tap an answer and it goes back to the work.
 - **Button:** Sign in (signed out) · Open app (signed in)
 - **Under the button, signed out only:** Access is by invite.
-- **Picture:** one card on the phone, with the agent's pick and what happens if nobody answers.
+- **Picture:** one card on the phone, with the robot on the agent's pick and what happens if nobody answers.
 
 ### Works with
 
@@ -24,8 +24,8 @@ Status: **draft for Miguel to review** (Norte card linked on #201).
 
 ### How it works
 
-1. **An agent asks.** It sends a card: the question, why it matters, its pick, and what it will do if you don't answer.
-2. **You answer.** One tap for the agent's pick. Or choose another, type, or talk.
+1. **An agent asks.** It sends a card: the question, why it matters, what it would choose, and what it will do if you don't answer.
+2. **You answer.** One tap to agree. Or choose another, type, or talk.
 3. **The work carries on.** The agent picks up your answer at its next check. Nothing sits in a terminal waiting for you.
 
 ### Cards

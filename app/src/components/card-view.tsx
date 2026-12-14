@@ -17,6 +17,7 @@ import { clearDraft, useDraft, type StoredDraft } from "@/lib/drafts"
 import { ago, snoozeQuick, toLocalInput, when } from "@/lib/time"
 import { cn } from "@/lib/utils"
 import { sent } from "@/lib/sounds"
+import { AGENT_PICK_ICON } from "./agent-pick"
 import { Icon } from "./icons"
 import { PriorityMark, PriorityPicker } from "./priority"
 import { ProjectMark } from "./project-icon"
@@ -282,15 +283,17 @@ function CardForm({ card, onDone, draft, hideContext }: Props & { draft?: Stored
                 <KeyHint>↵</KeyHint>
               </Button>
             ) : hasPick ? (
-              // The main button says what it sends: the agent's pick, in full, over two lines if it needs them.
+              // The main button says what it sends: the robot (the agent's pick) and the pick in full, over two lines if it needs them.
               <Button
                 size="lg"
                 data-kbd="yours"
+                aria-label={`Go with the agent's pick: ${card.recommended}`}
+                title="Go with the agent's pick"
                 className="h-auto min-h-14 min-w-0 flex-1 justify-between gap-3 px-4 py-2.5 text-left whitespace-normal"
                 onClick={() => answer(pickIsChoice ? card.recommended! : undefined, pickIsChoice ? undefined : `Go with your pick: ${card.recommended}`)}
               >
-                <span className="flex min-w-0 flex-col gap-0.5">
-                  <span className="text-xs leading-tight font-semibold">Go with the agent's pick</span>
+                <span className="flex min-w-0 items-center gap-3">
+                  <Icon icon={AGENT_PICK_ICON} size={24} aria-hidden className="shrink-0" />
                   <span className="line-clamp-2 text-[17px] leading-snug font-extrabold">{card.recommended}</span>
                 </span>
                 <span className="flex shrink-0 items-center gap-2">
