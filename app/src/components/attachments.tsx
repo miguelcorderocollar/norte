@@ -15,12 +15,11 @@ export function AttachmentGrid({ items, className, label = "Image" }: { items: A
   const one = items.length === 1
   return (
     <>
-      <div className={cn("flex flex-wrap gap-1.5", className)} role="list" aria-label={one ? label : `${items.length} images`}>
+      <div className={cn("flex flex-wrap gap-1.5", className)}>
         {items.map((a, i) => (
           <button
             key={a.id}
             type="button"
-            role="listitem"
             className="size-14 shrink-0 cursor-zoom-in overflow-hidden rounded-lg border bg-muted transition-opacity hover:opacity-90"
             aria-label={one ? `View ${label.toLowerCase()} full screen` : `View ${label.toLowerCase()} ${i + 1} of ${items.length} full screen`}
             onClick={(e) => {

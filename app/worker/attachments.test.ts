@@ -249,10 +249,20 @@ describe("images: who can see them (#91)", () => {
   it("an agent's reply on a note can carry a screenshot", async () => {
     const s = await twoPeople()
     const item = ((await s.owner("POST", `/feedback/${s.thread.id}/items`, { body: "Header looks off" })).json as { itemId: number }).itemId
-    const r = await s.mcp(s.ownerKey)("feedback_reply", { item_id: item, body: "Fixed, see the screenshot.", attachments: [{ data: b64(SAMPLE.png()), content_type: "image/png" }] })
-    expect(r.text).toMatch(/Comment added\.\n1 image attached/)
+    const r = await s.mcp(s.ownerKey)("feedback_reply", {
+      item_id: item,
+      body: "Fixed, see the screenshot and the animation.",
+      attachments: [
+        { data: b64(SAMPLE.png()), content_type: "image/png" },
+        { data: b64(SAMPLE.gif(320, 200)), content_type: "image/gif" },
+      ],
+    })
+    expect(r.text).toMatch(/Comment added\.\n2 images attached/)
     const t = (await s.owner("GET", `/feedback/${s.thread.id}`)).json as { items: { comments: { attachments: { createdBy: string }[] }[] }[] }
-    expect(t.items[0].comments[0].attachments).toEqual([expect.objectContaining({ createdBy: "agent" })])
+    expect(t.items[0].comments[0].attachments).toEqual([
+      expect.objectContaining({ createdBy: "agent", contentType: "image/png" }),
+      expect.objectContaining({ createdBy: "agent", contentType: "image/gif", width: 320, height: 200 }),
+    ])
   })
 })
 

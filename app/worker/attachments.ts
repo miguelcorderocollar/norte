@@ -238,7 +238,7 @@ export async function loadAttachments(env: Env, targets: { type: AttachmentTarge
   const wanted = targets.filter((t) => t.ids.length)
   if (!wanted.length) return map
   const where = wanted.map(() => `(target_type = ? AND target_id IN (SELECT value FROM json_each(?)))`).join(" OR ")
-  const { results } = await env.DB.prepare(`SELECT * FROM attachments WHERE ${where} ORDER BY created_at, id`)
+  const { results } = await env.DB.prepare(`SELECT * FROM attachments WHERE ${where} ORDER BY created_at, rowid`)
     .bind(...wanted.flatMap((t) => [t.type, JSON.stringify(t.ids)]))
     .all<Row>()
   for (const r of results) {
