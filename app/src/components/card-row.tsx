@@ -5,7 +5,6 @@ import { STATUS_LABEL, TYPE_LABEL, type Card } from "@shared/model"
 import { Button } from "@/components/ui/button"
 import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@/components/ui/item"
 import { usePrefetchCard } from "@/lib/api"
-import { agoShort } from "@/lib/time"
 import { PriorityMark } from "./priority"
 import { Icon } from "./icons"
 import { ProjectMark } from "./project-icon"
@@ -64,9 +63,12 @@ export function cardRowBits(card: Card) {
   return [card.type !== "question" && TYPE_LABEL[card.type], state].filter(Boolean) as string[]
 }
 
-/** The same line, never empty: it ends with the card's age, so every row has it and rows are one height (#186). */
+/**
+ * The same line, always rendered so rows are one height (#186). No age: Miguel finds "16 hours ago" adds nothing (note 59),
+ * so an empty line holds its height with a non-breaking space.
+ */
 export function cardRowMeta(card: Card) {
-  return [...cardRowBits(card), agoShort(card.createdAt)].join(" · ")
+  return cardRowBits(card).join(" · ") || "\u00a0"
 }
 
 /**
@@ -128,7 +130,7 @@ export function CardRow({
             {/* Two lines at most, and the quiet line always: every row is the same height (#186). */}
             <ItemTitle className="line-clamp-2 leading-5">{card.ask}</ItemTitle>
             <ItemDescription className="flex items-center gap-x-1.5 truncate text-xs">
-              {blocking && <span className="font-semibold text-destructive">Blocking ·</span>}
+              {blocking && <span className="font-semibold text-destructive">Blocking{cardRowBits(card).length > 0 && " ·"}</span>}
               <span className="truncate">{meta}</span>
             </ItemDescription>
           </ItemContent>

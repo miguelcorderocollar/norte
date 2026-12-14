@@ -15,7 +15,7 @@ import { useCollapsed } from "@/lib/collapsed"
 import { groupCards, STATUS_TABS, type Tab } from "@/pages/browse"
 import { CardFilterFields, FilterCount, filterCount, readCardFilters } from "../card-filters"
 import { CardHistory } from "@/pages/card"
-import { cardRowMeta } from "../card-row"
+import { cardRowBits, cardRowMeta } from "../card-row"
 import { CardContext, CardView } from "../card-view"
 import { Icon } from "../icons"
 import { PriorityMark } from "../priority"
@@ -267,7 +267,7 @@ function Row({ card, selected, to, hideProject, hidePriority, onSnooze }: { card
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className={cn("line-clamp-2 text-sm leading-5", waiting ? "font-semibold" : "font-medium")}>{card.ask}</span>
           <span className={cn("flex items-center gap-x-1.5 truncate text-xs", selected ? "text-accent-foreground/80" : "text-muted-foreground")}>
-            {blocking && <span className="font-semibold text-destructive">Blocking ·</span>}
+            {blocking && <span className="font-semibold text-destructive">Blocking{cardRowBits(card).length > 0 && " ·"}</span>}
             <span className="truncate">{meta}</span>
           </span>
         </span>
