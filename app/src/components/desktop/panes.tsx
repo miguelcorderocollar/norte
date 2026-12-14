@@ -43,12 +43,39 @@ export const rowClass = (selected: boolean) =>
     selected && "bg-accent text-accent-foreground hover:bg-accent before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:bg-primary",
   )
 
-/** Keeps the selected row in view as J and K move through the list. */
+/** A node's layout top on the page: ignores transforms, so a row mid-slide still counts as where it ends up. */
+function layoutTop(el: HTMLElement) {
+  let top = 0
+  for (let n: HTMLElement | null = el; n; n = n.offsetParent as HTMLElement | null) top += n.offsetTop
+  return top
+}
+
+/**
+ * Keeps the selected row in view: as J and K move through the list, and when a click answer reorders the list and
+ * moves the selected row somewhere else. It measures layout (not the animated position) and jumps, never smooth
+ * scrolls, so keys stay instant. A row already in view doesn't scroll.
+ */
 export function useRowInView(selected: string | number | null | undefined) {
   const ref = useRef<HTMLDivElement>(null)
+  const last = useRef<{ selected: unknown; top: number } | null>(null)
   useEffect(() => {
-    ref.current?.querySelector("[aria-current='true']")?.scrollIntoView({ block: "nearest" })
-  }, [selected])
+    // The ref sits on the rows; the scrolling element is the pane around them.
+    const box = ref.current?.closest<HTMLElement>(".overflow-y-auto") ?? null
+    const row = ref.current?.querySelector<HTMLElement>("[aria-current='true']")
+    if (!box || !row) {
+      last.current = null
+      return
+    }
+    const top = layoutTop(row) - layoutTop(box)
+    const prev = last.current
+    last.current = { selected, top }
+    // Same row, same place: leave the reader's own scrolling alone.
+    if (prev && prev.selected === selected && prev.top === top) return
+    const from = top - box.clientTop - box.scrollTop
+    const to = from + row.offsetHeight
+    if (from >= 0 && to <= box.clientHeight) return
+    row.scrollIntoView({ block: "nearest", behavior: "instant" })
+  })
   return ref
 }
 
