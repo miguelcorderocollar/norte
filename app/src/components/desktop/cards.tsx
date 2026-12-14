@@ -95,7 +95,8 @@ export function DesktopCards() {
     actions.defer.mutate({ id: card.id, until: d.until, from: "list" })
     toast.add({ title: `Snoozed until ${d.label}`, description: "Out of sight until then." })
     sent("snooze", "Snoozed")
-    moveOn(card.id)
+    // Snoozing another row from the list keeps you on the card you're reading.
+    if (card.id === selectedId) moveOn(card.id)
   }
 
   useKeys({
