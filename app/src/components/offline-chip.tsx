@@ -1,6 +1,7 @@
 import { useMutationState, useIsRestoring } from "@tanstack/react-query"
 import { onlineManager } from "@tanstack/react-query"
 import { useSyncExternalStore } from "react"
+import { subscribeNotes, waitingNotes } from "@/lib/note-outbox"
 
 const subscribe = (cb: () => void) => onlineManager.subscribe(cb)
 
@@ -8,7 +9,8 @@ const subscribe = (cb: () => void) => onlineManager.subscribe(cb)
 export function OfflineChip() {
   const online = useSyncExternalStore(subscribe, () => onlineManager.isOnline(), () => true)
   const restoring = useIsRestoring()
-  const waiting = useMutationState({ filters: { status: "pending" }, select: (m) => m.state.isPaused }).filter(Boolean).length
+  const notes = useSyncExternalStore(subscribeNotes, waitingNotes, () => 0)
+  const waiting = useMutationState({ filters: { status: "pending" }, select: (m) => m.state.isPaused }).filter(Boolean).length + notes
   if (restoring || (online && waiting === 0)) return null
   const text = online ? `Sending ${waiting}…` : waiting ? `Offline · ${waiting} to send` : "Offline"
   return (

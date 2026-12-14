@@ -1,9 +1,10 @@
 import { useCallback, useSyncExternalStore } from "react"
-import { useQueryClient, type QueryClient } from "@tanstack/react-query"
+import { onlineManager, useQueryClient, type QueryClient } from "@tanstack/react-query"
 import type { FeedbackItem, FeedbackThread } from "@shared/model"
 import { toast } from "@/components/ui/toast"
 import { track } from "./analytics"
 import { api } from "./api"
+import { isNetworkError, queueNote } from "./note-outbox"
 import { sent } from "./sounds"
 import { transcribeNote, type VoiceNote } from "./voice-note"
 
@@ -91,9 +92,16 @@ function quickSend(qc: QueryClient, input: { text: string } | { voice: VoiceNote
     showFiling(qc, body)
     sent("feedback", "Noted")
     let itemId: number
+    // No connection: keep the note on the phone; it goes out (once, by clientId) when we're back.
+    const keep = () => {
+      queueNote({ clientId, body })
+      toast.update(id, { title: "Saved on this phone", description: "It goes out when you're back online.", type: "success", timeout: 6000 })
+    }
+    if (!onlineManager.isOnline()) return keep()
     try {
       ;({ itemId } = await api<{ itemId: number; threadId: number }>("/feedback/quick", { method: "POST", json: { body, clientId } }))
     } catch (e) {
+      if (isNetworkError(e)) return keep()
       refresh(qc)
       toast.update(id, {
         title: "Your note didn't go through",
