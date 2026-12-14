@@ -87,6 +87,26 @@ describe("priority follow-ups", () => {
   })
 })
 
+describe("ask's duplicate check (#83: titles first, then the one card)", () => {
+  it("returns the whole declined or answered card, and the closest match", async () => {
+    const { env } = setup()
+    const no = await ask(env, "Should we add dark mode to the settings page?", { details: "Long details", choices: ["Yes", "No"] })
+    await env.DB.prepare(`UPDATE cards SET status = 'declined', decline_reason = 'Not now' WHERE id = ?`).bind(no.id).run()
+    await ask(env, "Something else entirely about billing")
+    const r = await askCard(env, { ...base, force: false, ask: "Should we add dark mode to the settings page?" })
+    expect(r.outcome).toBe("declined_before")
+    if (r.outcome !== "declined_before") return
+    expect(r.card).toMatchObject({ id: no.id, details: "Long details", choices: ["Yes", "No"], declineReason: "Not now", projectName: "p" })
+
+    const yes = await ask(env, "Use Postgres for the analytics store?")
+    await ask(env, "Use Postgres for the analytics store or something?")
+    await env.DB.prepare(`UPDATE cards SET status = 'answered' WHERE id = ?`).bind(yes.id).run()
+    const again = await askCard(env, { ...base, force: false, ask: "Use Postgres for the analytics store?" })
+    expect(again.outcome).toBe("answered_before")
+    if (again.outcome === "answered_before") expect(again.card.id).toBe(yes.id)
+  })
+})
+
 describe("project PATCH body", () => {
   it("accepts good fields", () => {
     expect(parseProjectPatch({ guidelines: "Be brief", stage: "live", interrupt: false })).toMatchObject({ ok: true })

@@ -1,4 +1,6 @@
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
+import { McpServer, type ToolCallback } from "@modelcontextprotocol/sdk/server/mcp.js"
+import { objectFromShape, type AnyObjectSchema, type ZodRawShapeCompat } from "@modelcontextprotocol/sdk/server/zod-compat.js"
+import { ListToolsRequestSchema, type ListToolsResult, type ToolAnnotations } from "@modelcontextprotocol/sdk/types.js"
 import { actorWarning, taskChoicesWarning } from "./choices"
 import { STAGE_TEXT, autonomyText, stageWarning } from "./stage"
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js"
@@ -194,6 +196,49 @@ export const BATCH_MAX = 15
 
 const text = (t: string) => ({ content: [{ type: "text" as const, text: t }] })
 
+const askedBy = z
+  .object({
+    host: z.string().optional().describe("Harness, e.g. 'claude-code', 'codex', 't3', 'opencode'"),
+    agent: z.string().optional().describe("Agent or session name, if any"),
+  })
+  .optional()
+
+type ToolConfig<S extends ZodRawShapeCompat> = { title?: string; description?: string; inputSchema?: S; annotations?: ToolAnnotations }
+
+/**
+ * Tool configs, built once per isolate (#83). Each MCP request needs a new server (the stateless transport
+ * binds one server per request, and the handlers close over that request's env and caller), but the
+ * titles, descriptions and zod schemas are the same for everyone, and building them was about half of a
+ * warm tool call. Only static data lives here: nothing about the caller or the request.
+ * The schema is turned into a zod object here the same way the SDK would (`objectFromShape`), so it
+ * isn't rebuilt per request either.
+ */
+const toolConfigs = new Map<string, Omit<ToolConfig<ZodRawShapeCompat>, "inputSchema"> & { inputSchema?: AnyObjectSchema }>()
+
+function toolConfig(name: string, make: () => ToolConfig<ZodRawShapeCompat>) {
+  let c = toolConfigs.get(name)
+  if (!c) {
+    const { inputSchema, ...rest } = make()
+    c = { ...rest, inputSchema: inputSchema ? objectFromShape(inputSchema) : undefined }
+    toolConfigs.set(name, c)
+  }
+  return c
+}
+
+/**
+ * The `tools/list` answer, once per isolate. It depends only on the static tool configs (every tool is
+ * listed for every caller; scopes are checked when a tool is called), and converting the zod schemas to
+ * JSON Schema was most of a warm `tools/list`. The SDK's own handler computes it the first time.
+ */
+let toolList: ListToolsResult | null = null
+
+function cacheToolList(server: McpServer) {
+  const handlers = (server.server as unknown as { _requestHandlers?: Map<string, (req: unknown, extra: unknown) => Promise<ListToolsResult>> })._requestHandlers
+  const sdkList = handlers?.get("tools/list")
+  if (!sdkList) return // a newer SDK changed its internals: no cache, same answers
+  server.server.setRequestHandler(ListToolsRequestSchema, async (req, extra) => (toolList ??= await sdkList(req, extra)))
+}
+
 /** Who is calling: a machine with a bearer key (every scope) or an app signed in with OAuth (the scopes Miguel approved). */
 export type McpClient = { name: string; scopes: ReadonlySet<string> }
 
@@ -201,7 +246,11 @@ export type McpClient = { name: string; scopes: ReadonlySet<string> }
 export const missingScopeText = (tool: string, scope: McpScope) =>
   `This connection can't use ${tool}: it needs the "${scope}" scope, and Miguel didn't grant it. Disconnect Norte in your app and connect it again, and tick "${scope}" when asked. Nothing was changed.`
 
-export function buildServer(env: Env, client: McpClient, ctx: ExecutionContext) {
+/**
+ * One MCP server for one request. `only` names the one tool a `tools/call` request needs: the others
+ * aren't registered, so a cold isolate doesn't build every tool's schema to run one (#83).
+ */
+export function buildServer(env: Env, client: McpClient, ctx: ExecutionContext, only?: string) {
   const machine = client.name
   // Feedback is its own scope. Without it, a connection sees no feedback anywhere: not in `check`, the
   // 📬 footer, search, or the relation lines on a card, and can't point a card or a link at a feedback item.
@@ -226,17 +275,15 @@ export function buildServer(env: Env, client: McpClient, ctx: ExecutionContext) 
     )
   }) as typeof server.registerTool
   const who = (agent?: string) => [agent, machine].filter(Boolean).join(" @ ")
+  /** Registers a tool whose config (description and schema) is built once per isolate: see `toolConfig`. */
+  const tool = <S extends ZodRawShapeCompat>(name: string, config: () => ToolConfig<S>, cb: ToolCallback<S>) => {
+    if (only && name !== only) return
+    server.registerTool(name, toolConfig(name, config) as ToolConfig<S>, cb)
+  }
 
-  const askedBy = z
-    .object({
-      host: z.string().optional().describe("Harness, e.g. 'claude-code', 'codex', 't3', 'opencode'"),
-      agent: z.string().optional().describe("Agent or session name, if any"),
-    })
-    .optional()
-
-  server.registerTool(
+  tool(
     "ask",
-    {
+    () => ({
       title: "Ask Miguel something",
       description: `Put a card in front of Miguel: a question, an offer of work, an approval, or a task (a to-do for Miguel). Returns immediately; never wait for the answer. He answers from his phone later, and any agent working on this project picks the answer up via \`check\`.
 Write it so it can be answered in seconds without opening links: one-sentence ask, ≤2 lines of why, 2–4 choices with your pick, and a default you'll apply if nobody answers.
@@ -282,7 +329,7 @@ If Miguel already declined or answered something similar, you get that back inst
         force: z.boolean().default(false),
       },
       annotations: { readOnlyHint: false, idempotentHint: false },
-    },
+    }),
     async (a) => {
       if (!canFeedback && a.from_feedback?.length) return { isError: true, content: [{ type: "text" as const, text: needsFeedback("tie a card to feedback items") }] }
       const choices = a.type === "task" ? [TASK_DONE, TASK_CANT] : a.choices?.length ? a.choices : a.type === "offer" ? ["Yes", "Not now", "No"] : a.type === "approval" ? ["Approve", "Needs changes"] : []
@@ -335,9 +382,9 @@ If Miguel already declined or answered something similar, you get that back inst
     },
   )
 
-  server.registerTool(
+  tool(
     "check",
-    {
+    () => ({
       title: "Check for Miguel's answers",
       description:
         "Get answers to act on, plus declined/defaulted outcomes and new notes (feedback). Call at the start of a session, before planning, before spawning agents, every so often in long work, and when Miguel says 'check the answers'. Answered cards stay listed until you `ack` them.",
@@ -347,7 +394,7 @@ If Miguel already declined or answered something similar, you get that back inst
         compact: z.boolean().default(false).describe("One line per card (id, title, what Miguel said) instead of the full text. Use `get_card` for the details of one."),
       },
       annotations: { readOnlyHint: false, idempotentHint: true },
-    },
+    }),
     async ({ project, agent, compact }) => {
       const r = await checkForAgent(env, project, who(agent))
       const fb = canFeedback ? await feedbackPendingForAgent(env, project ? slugify(project) : undefined) : []
@@ -371,9 +418,9 @@ If Miguel already declined or answered something similar, you get that back inst
     },
   )
 
-  server.registerTool(
+  tool(
     "ack",
-    {
+    () => ({
       title: "Say you acted on an answer",
       description:
         "Mark an answered or defaulted card as picked up, with one line on what you did. Miguel sees it on the card. One card: `card_id` + `what_i_did`. Several: `cards: [{ card_id, what_i_did? }]`, where an item without its own `what_i_did` uses the top-level one. Each card gets its own result line; a card that isn't found doesn't stop the others. At most 15 per call.",
@@ -383,7 +430,7 @@ If Miguel already declined or answered something similar, you get that back inst
         cards: z.array(z.object({ card_id: z.number().int(), what_i_did: z.string().min(3).max(500).optional() })).min(1).max(BATCH_MAX).optional(),
         agent: z.string().optional(),
       },
-    },
+    }),
     async ({ card_id, what_i_did, cards, agent }) => {
       const items = [...(card_id !== undefined ? [{ card_id, what_i_did }] : []), ...(cards ?? [])]
       if (!items.length) return { ...text("Pass `card_id` and `what_i_did`, or `cards: [{ card_id, what_i_did }]`."), isError: true }
@@ -402,14 +449,14 @@ If Miguel already declined or answered something similar, you get that back inst
     },
   )
 
-  server.registerTool(
+  tool(
     "get_card",
-    {
+    () => ({
       title: "Read one card",
       description: "Full card with its history.",
       inputSchema: { card_id: z.number().int() },
       annotations: { readOnlyHint: true },
-    },
+    }),
     async ({ card_id }) => {
       const c = await getCard(env, card_id)
       if (!c) return text(`Card #${card_id} not found.`)
@@ -420,9 +467,9 @@ If Miguel already declined or answered something similar, you get that back inst
     },
   )
 
-  server.registerTool(
+  tool(
     "list_cards",
-    {
+    () => ({
       title: "List cards",
       description: "List cards for a project, e.g. to see what's already waiting before asking, or to recall past decisions. Most pressing first: blocking, then priority.",
       inputSchema: {
@@ -438,7 +485,7 @@ If Miguel already declined or answered something similar, you get that back inst
         compact: z.boolean().default(false).describe("One line per card instead of the full text. Use `get_card` for one card's details."),
       },
       annotations: { readOnlyHint: true },
-    },
+    }),
     async ({ project, status, kind, priority, query, limit, compact }) => {
       const cards = await listCards(env, {
         projectId: project ? slugify(project) : undefined,
@@ -454,9 +501,9 @@ If Miguel already declined or answered something similar, you get that back inst
     },
   )
 
-  server.registerTool(
+  tool(
     "search",
-    {
+    () => ({
       title: "Search everything",
       description:
         "Full-text search over cards (ask, why, details, answers, follow-ups), notes, called feedback here (threads, items, comments) and projects. Best matches first, grouped by type, with a snippet around the match. Use it to find an earlier decision or a feedback note; then `get_card` or `feedback_read` with the id. Words match as whole words (stemmed), the last one as a prefix.",
@@ -471,7 +518,7 @@ If Miguel already declined or answered something similar, you get that back inst
         limit: z.number().int().min(1).max(50).default(8).describe("Per type"),
       },
       annotations: { readOnlyHint: true },
-    },
+    }),
     async ({ query, type, project, status, limit }) => {
       // No feedback scope, no feedback hits: ask the search for projects and cards only.
       const types = canFeedback ? type : (type ?? [...SEARCH_TYPES]).filter((t) => t !== "feedback")
@@ -494,15 +541,15 @@ If Miguel already declined or answered something similar, you get that back inst
     },
   )
 
-  server.registerTool(
+  tool(
     "decisions",
-    {
+    () => ({
       title: "What Miguel already decided",
       description:
         "Past answers and declines for a project: Norte's memory. Read before asking, and when starting work on a project.",
       inputSchema: { project: z.string(), query: z.string().optional(), limit: z.number().int().min(1).max(100).default(20) },
       annotations: { readOnlyHint: true },
-    },
+    }),
     async ({ project, query, limit }) => {
       const cards = await listCards(env, {
         projectId: slugify(project),
@@ -516,9 +563,9 @@ If Miguel already declined or answered something similar, you get that back inst
     },
   )
 
-  server.registerTool(
+  tool(
     "link",
-    {
+    () => ({
       title: "Link a card or feedback item to an issue, PR, card or feedback item",
       description: `Attach one link to a card or a feedback item, in any status, without rewriting it. Use it when work leads to an issue or PR (\`link card_id=12 url=<PR url> state=open\`), and again to update the state (same target, even by a different URL form: it updates, nothing is duplicated). Re-linking keeps what you don't send: the key, title and state stay, and the reply shows the result. State can't be cleared, only changed. Miguel sees a small chip with the key and state; agents later see it in \`check\`, \`get_card\` and \`feedback_read\`. Pass exactly one of card_id or feedback_item_id.
 Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another card or feedback item, with \`relation\` = ${RELATION_KINDS.join(" | ")} (default related). follows: this card is a second round of card:N. from_feedback: this card came from feedback:N (or pass the feedback item and card:N). Both sides show it. ${LINKS_HELP}`,
@@ -531,7 +578,7 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
         state: z.enum(LINK_STATES).optional(),
         agent: z.string().optional(),
       },
-    },
+    }),
     async ({ card_id, feedback_item_id, url, relation, title, state, agent }) => {
       if ((card_id === undefined) === (feedback_item_id === undefined)) return text("Pass exactly one of card_id or feedback_item_id.")
       const target = parseTarget(url)
@@ -556,9 +603,9 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
     },
   )
 
-  server.registerTool(
+  tool(
     "update_card",
-    {
+    () => ({
       title: "Add to a waiting card",
       description: "Fix or add to a card that's still waiting: correct its `ask` (title), `why` or `details`, add links or a note, or change your default, blocking flag or priority. A changed ask is logged in the card's history. Once Miguel has answered, the ask, why, details and priority can't change.",
       inputSchema: {
@@ -574,7 +621,7 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
         note: z.string().optional().describe("A short update Miguel sees in the card's history"),
         agent: z.string().optional(),
       },
-    },
+    }),
     async ({ card_id, agent, ...patch }) => {
       const c = await updateCardByAgent(
         env,
@@ -599,9 +646,9 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
     },
   )
 
-  server.registerTool(
+  tool(
     "add_context",
-    {
+    () => ({
       title: "Answer Miguel's request for more context",
       description:
         "When Miguel taps 'Ask for more' on a card, it shows in `check` with his question. Answer it here: plain words, what he needs to decide. Optionally replace the card's details, and update your pick (`recommended`, `choices`) if your answer changed it. The card goes back to him as waiting.",
@@ -613,7 +660,7 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
         choices: z.array(z.string().max(80)).max(6).optional().describe("Replace the choices, if they changed. Send the full list."),
         agent: z.string().optional(),
       },
-    },
+    }),
     async ({ card_id, answer, details, recommended, choices, agent }) => {
       const c = await addContext(env, card_id, { answer, details, recommended, choices }, who(agent))
       if (!c) return text(`Card #${card_id} not found.`)
@@ -621,27 +668,27 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
     },
   )
 
-  server.registerTool(
+  tool(
     "withdraw",
-    {
+    () => ({
       title: "Withdraw a card",
       description: "Take back a waiting card you no longer need (decided yourself, no longer relevant).",
       inputSchema: { card_id: z.number().int(), reason: z.string().min(3), agent: z.string().optional() },
-    },
+    }),
     async ({ card_id, reason, agent }) => {
       const c = await withdrawCard(env, card_id, reason, who(agent))
       return text(c ? `#${c.id}: ${AGENT_STATUS[c.status]}.` : `Card #${card_id} not found.`)
     },
   )
 
-  server.registerTool(
+  tool(
     "projects",
-    {
+    () => ({
       title: "List projects",
       description: "Projects in Norte with how much is waiting, their stage (building or live), what agents may do without asking (merge, deploy, production data, spending) and guidelines. Follow them. Archived projects are not listed.",
       inputSchema: {},
       annotations: { readOnlyHint: true },
-    },
+    }),
     async () => {
       const ps = await listProjects(env)
       return text(
@@ -657,9 +704,9 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
     },
   )
 
-  server.registerTool(
+  tool(
     "set_project",
-    {
+    () => ({
       title: "Create or describe a project",
       description:
         "Create a project or set its name, description and repo URL. For a project Miguel hasn't set up in the app yet, you may also propose its stage (building or live) and guidelines (Markdown: how autonomous agents are here, what needs a card). Once Miguel saves stage or guidelines in the app they are his: this tool then refuses those two fields, and you ask with a card instead. You may also set its image (`icon`: base64 plus content type, at most 64 KB; the repo's favicon or app icon) until Miguel uploads or removes one in the app. What agents may do alone (merge, deploy, production data, money) is set only in the app.",
@@ -675,7 +722,7 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
           .optional()
           .describe("The project's logo: the repo's favicon or app icon, the smallest square PNG or SVG, at most 64 KB (also WebP, JPEG). Only until Miguel uploads or removes one in the app."),
       },
-    },
+    }),
     async ({ project, name, description, repo_url, stage, guidelines, icon }) => {
       if (guidelines !== undefined && guidelines.trim().length > GUIDELINES_MAX)
         return text(`Nothing changed. Guidelines can be at most ${GUIDELINES_MAX} characters (this is ${guidelines.trim().length}). Link a doc for the rest.`)
@@ -710,14 +757,14 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
 
   // ---------- feedback threads ----------
 
-  server.registerTool(
+  tool(
     "feedback_threads",
-    {
+    () => ({
       title: "List notes threads (feedback)",
       description: "Miguel's long-running notes threads (feedback; the Notes tab in the app), with how many items/comments you haven't seen.",
       inputSchema: { project: z.string().optional(), include_closed: z.boolean().default(false) },
       annotations: { readOnlyHint: true },
-    },
+    }),
     async ({ project, include_closed }) => {
       const ts = await listThreads(env, { projectId: project ? slugify(project) : undefined, status: include_closed ? undefined : "open" })
       return text(
@@ -728,14 +775,14 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
     },
   )
 
-  server.registerTool(
+  tool(
     "feedback_read",
-    {
+    () => ({
       title: "Read a notes thread (feedback)",
       description:
         "Read a notes (feedback) thread. Items and comments you haven't seen are marked [NEW]. Items carry a tag in brackets (bug, idea, ui, task, question) when there is one: auto means a model chose it, otherwise Miguel did. Set mark_seen=true once you've taken them in (new items move to 'seen').",
       inputSchema: { thread_id: z.number().int(), mark_seen: z.boolean().default(true), only_open: z.boolean().default(false).describe("Hide addressed/won't-do items") },
-    },
+    }),
     async ({ thread_id, mark_seen, only_open }) => {
       const t = await getThread(env, thread_id)
       if (!t) return text(`Thread #${thread_id} not found.`)
@@ -757,22 +804,22 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
     },
   )
 
-  server.registerTool(
+  tool(
     "feedback_reply",
-    {
+    () => ({
       title: "Reply on a feedback item",
       description: "Comment on an item (a question back, or what you did). Miguel sees agent comments highlighted.",
       inputSchema: { item_id: z.number().int(), body: z.string().min(1), agent: z.string().optional() },
-    },
+    }),
     async ({ item_id, body, agent }) => {
       await addComment(env, item_id, body, "agent", who(agent))
       return text("Comment added.")
     },
   )
 
-  server.registerTool(
+  tool(
     "feedback_status",
-    {
+    () => ({
       title: "Set feedback item statuses",
       description: "Move an item to seen / in_progress / addressed / wont_do. The optional note shows as one muted line under the status; it does not post a comment (use `feedback_reply` for a real reply), and a change without a note clears the old note. When you make a card from an item, pass `from_feedback` to `ask` so Miguel sees the card on the item. Pass `link` (the issue or PR URL) in the same call when the item leads to one: set it with in_progress, and again with addressed and `link_state` merged/closed. Miguel sees status and linked issues/PRs at a glance. Several items in one call: `items: [{ item_id, status, note?, link?, link_title?, link_state? }]`; each gets its own result and a bad id doesn't stop the rest. At most 15 per call. " + LINKS_HELP,
       inputSchema: {
@@ -799,7 +846,7 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
           .describe("Several items at once. Same fields as the single call."),
         agent: z.string().optional(),
       },
-    },
+    }),
     async ({ item_id, status, note, link, link_title, link_state, items }) => {
       if ((item_id === undefined) !== (status === undefined)) return { ...text("Pass `item_id` and `status` together, or use `items`. Nothing was changed."), isError: true }
       const all = [...(item_id !== undefined && status ? [{ item_id, status, note, link, link_title, link_state }] : []), ...(items ?? [])]
@@ -824,20 +871,32 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
     },
   )
 
+  if (!only) cacheToolList(server)
   return server
+}
+
+/** For tests: forget the per-isolate caches. */
+export function resetMcpCaches() {
+  toolConfigs.clear()
+  toolList = null
 }
 
 export async function handleMcp(request: Request, env: Env, client: McpClient, ctx: ExecutionContext) {
   // Building the server registers every tool and schema, which is the costly part. A POST that holds
   // only notifications (like `notifications/initialized`) needs no reply, so answer 202 without it.
+  let only: string | undefined
   if (request.method === "POST") {
     const body = await request.clone().json().catch(() => undefined)
     const msgs = Array.isArray(body) ? body : body === undefined ? [] : [body]
     if (msgs.length > 0 && msgs.every((m) => m && typeof m === "object" && typeof m.method === "string" && !("id" in m))) {
       return new Response(null, { status: 202 })
     }
+    // One call to a known tool: register just that tool. Anything else (a batch, tools/list, an
+    // unknown name) gets the full server, so errors and listings stay the SDK's own.
+    const name = msgs.length === 1 && msgs[0]?.method === "tools/call" ? msgs[0].params?.name : undefined
+    if (typeof name === "string" && Object.hasOwn(TOOL_SCOPE, name)) only = name
   }
-  const server = buildServer(env, client, ctx)
+  const server = buildServer(env, client, ctx, only)
   const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })
   await server.connect(transport)
   return transport.handleRequest(request)

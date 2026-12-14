@@ -151,10 +151,11 @@ const PROJECT_SELECT = `SELECT p.*,
   FROM projects p`
 
 /** Archived projects are hidden unless asked for (the project list in the app shows them to restore). */
+const projectsQuery = (env: Env, opts: { includeArchived?: boolean } = {}) =>
+  env.DB.prepare(`${PROJECT_SELECT} WHERE p.person = ? ${opts.includeArchived ? "" : "AND p.archived_at IS NULL"} ORDER BY p.last_activity_at DESC`).bind(PERSON)
+
 export async function listProjects(env: Env, opts: { includeArchived?: boolean } = {}) {
-  const { results } = await env.DB.prepare(`${PROJECT_SELECT} WHERE p.person = ? ${opts.includeArchived ? "" : "AND p.archived_at IS NULL"} ORDER BY p.last_activity_at DESC`)
-    .bind(PERSON)
-    .all()
+  const { results } = await projectsQuery(env, opts).all()
   return results.map(rowToProject)
 }
 
@@ -388,17 +389,18 @@ export async function askCard(env: Env, input: AskInput): Promise<AskOutcome> {
 
   // A second round is meant to look like the first one: don't fold it into the old card.
   if (!input.force && !input.follows) {
+    // Only the titles to compare, then the one card that matched: not 300 whole cards (#83).
     const { results } = await env.DB.prepare(
-      `${CARD_SELECT} WHERE c.project_id = ? AND c.status IN ('waiting','needs_info','declined','answered','picked_up') AND c.created_at > ? ORDER BY c.created_at DESC LIMIT 300`,
+      `SELECT c.id, c.ask FROM cards c WHERE c.project_id = ? AND c.status IN ('waiting','needs_info','declined','answered','picked_up') AND c.created_at > ? ORDER BY c.created_at DESC LIMIT 300`,
     )
       .bind(project.id, now() - 180 * DAY)
-      .all()
-    const similar = results
-      .map(rowToCard)
-      .map((c) => ({ c, s: similarity(c.ask, input.ask) }))
+      .all<{ id: number; ask: string }>()
+    const best = results
+      .map((c) => ({ id: c.id, s: similarity(c.ask, input.ask) }))
       .filter((x) => x.s >= SIMILAR)
-      .sort((a, b) => b.s - a.s)
-    const hit = similar[0]?.c
+      .sort((a, b) => b.s - a.s)[0]
+    const row = best ? await env.DB.prepare(`${CARD_SELECT} WHERE c.id = ?`).bind(best.id).first() : null
+    const hit = row ? rowToCard(row) : undefined
     if (hit?.status === "declined") return { outcome: "declined_before", card: hit }
     if (hit && (hit.status === "answered" || hit.status === "picked_up")) return { outcome: "answered_before", card: hit }
     if (hit && (hit.status === "waiting" || hit.status === "needs_info")) {
@@ -876,39 +878,42 @@ export async function listCards(env: Env, f: CardFilter) {
 
 export async function homeSummary(env: Env): Promise<HomeSummary> {
   const t = now()
-  // Independent reads run together: one round trip of waiting instead of five.
-  const [waitingRows, answeredRow, projects, fb, recent, projectRows, taskRow] = await Promise.all([
+  // Independent reads in one batch: one round trip, and one D1 call's worth of CPU instead of seven (#83).
+  const res = await env.DB.batch([
     // Counts only: no need to load and map up to 500 whole cards.
     env.DB.prepare(
       `SELECT c.kind AS kind, COUNT(*) AS n, SUM(c.effort = 'tap') AS quick, SUM(c.blocking = 1) AS blocking
        FROM cards c WHERE c.person = ? AND c.status = 'waiting' AND c.type != 'task' AND (c.deferred_until IS NULL OR c.deferred_until <= ?)
        GROUP BY c.kind`,
     )
-      .bind(PERSON, t)
-      .all<{ kind: string; n: number; quick: number; blocking: number }>(),
-    env.DB.prepare(`SELECT COUNT(*) AS n FROM cards WHERE person = ? AND status = 'answered'`).bind(PERSON).first<{ n: number }>(),
-    listProjects(env),
+      .bind(PERSON, t),
+    env.DB.prepare(`SELECT COUNT(*) AS n FROM cards WHERE person = ? AND status = 'answered'`).bind(PERSON),
+    projectsQuery(env),
     env.DB.prepare(
       `SELECT
       (SELECT COUNT(*) FROM feedback_items i JOIN feedback_threads t ON t.id = i.thread_id WHERE t.person = ? AND i.author = 'agent' AND i.seen_by_me_at IS NULL) +
       (SELECT COUNT(*) FROM feedback_comments m JOIN feedback_items i ON i.id = m.item_id JOIN feedback_threads t ON t.id = i.thread_id WHERE t.person = ? AND m.author = 'agent' AND m.seen_by_me_at IS NULL) AS n`,
     )
-      .bind(PERSON, PERSON)
-      .first<{ n: number }>(),
+      .bind(PERSON, PERSON),
     env.DB.prepare(`${CARD_SELECT} WHERE c.person = ? AND c.status = 'picked_up' AND c.picked_up_at > ? ORDER BY c.picked_up_at DESC LIMIT 5`)
-      .bind(PERSON, t - 3 * DAY)
-      .all(),
+      .bind(PERSON, t - 3 * DAY),
     // Tasks wait on their own list, so the project doors count decisions only.
     env.DB.prepare(`SELECT c.project_id AS id, COUNT(*) AS n FROM cards c WHERE c.person = ? AND c.status = 'waiting' AND c.type != 'task' GROUP BY c.project_id`)
-      .bind(PERSON)
-      .all<{ id: string; n: number }>(),
+      .bind(PERSON),
     env.DB.prepare(
       `SELECT COUNT(*) AS n, COALESCE(SUM(c.blocking = 1), 0) AS blocking FROM cards c JOIN projects p ON p.id = c.project_id
        WHERE c.person = ? AND c.status = 'waiting' AND c.type = 'task' AND p.archived_at IS NULL AND (c.deferred_until IS NULL OR c.deferred_until <= ?)`,
     )
-      .bind(PERSON, t)
-      .first<{ n: number; blocking: number }>(),
+      .bind(PERSON, t),
   ])
+  const rows = <T>(i: number) => (res[i]?.results ?? []) as T[]
+  const waitingRows = { results: rows<{ kind: string; n: number; quick: number; blocking: number }>(0) }
+  const answeredRow = rows<{ n: number }>(1)[0]
+  const projects = rows<Record<string, unknown>>(2).map(rowToProject)
+  const fb = rows<{ n: number }>(3)[0]
+  const recent = { results: rows<Record<string, unknown>>(4) }
+  const projectRows = { results: rows<{ id: string; n: number }>(5) }
+  const taskRow = rows<{ n: number; blocking: number }>(6)[0]
   const decisionsByProject = new Map(projectRows.results.map((r) => [r.id, r.n]))
   const kinds = new Map<Kind, number>()
   let waiting = 0

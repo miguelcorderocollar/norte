@@ -5,6 +5,8 @@ import { mcp } from "@better-auth/mcp"
 import { MCP_SCOPE_IDS } from "@shared/model"
 import { MAX_UNAPPROVED_CLIENTS, registrationOpen } from "./connections"
 import type { Env } from "./env"
+import { mcpResource } from "./mcp-resource"
+import { SESSION_EXPIRES_IN, SESSION_UPDATE_AGE } from "./session"
 
 const list = (v?: string) =>
   (v ?? "")
@@ -32,8 +34,8 @@ async function sendLink(env: Env, email: string, url: string) {
   if (!res.ok) throw new APIError("INTERNAL_SERVER_ERROR", { message: `Couldn't send the email (${res.status}).` })
 }
 
-/** The MCP server's address: the protected resource that OAuth tokens are bound to. */
-export const mcpResource = (env: Env, origin: string) => `${new URL(env.BETTER_AUTH_URL || origin).origin}/mcp`
+export { mcpResource }
+export { requireMcpAuth } from "@better-auth/mcp"
 
 /** How long an access token lives. A revoked connection stops working at once anyway: every call checks it. */
 const ACCESS_TOKEN_SECONDS = 60 * 60
@@ -118,10 +120,13 @@ function buildAuth(env: Env, origin: string) {
     database: env.DB,
     trustedOrigins: [origin],
     session: {
-      expiresIn: 60 * 60 * 24 * 90, // 90 days: it's your phone
-      updateAge: 60 * 60 * 24,
+      expiresIn: SESSION_EXPIRES_IN,
+      updateAge: SESSION_UPDATE_AGE,
       cookieCache: { enabled: true, maxAge: 5 * 60 },
     },
+    // Our migrations own the schema. Better Auth's runtime check reads every table's layout from D1
+    // (PRAGMA per table) in each new isolate, which is CPU and D1 reads on every cold request (#83).
+    advanced: { database: { validateSchema: false } },
     account: { accountLinking: { enabled: true, trustedProviders: ["github", "magic-link"] } },
     socialProviders:
       env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET
@@ -141,7 +146,8 @@ function buildAuth(env: Env, origin: string) {
     plugins: [
       // MCP sign-in (#85): Norte is an OAuth 2.1 server for its own /mcp, so Claude.ai, ChatGPT and other
       // remote MCP clients can connect. Sign-in during the flow is the sign-in above, so the allow-list applies.
-      jwt({ jwks: { keyPairConfig: { alg: "ES256" } } }),
+      // The app reads its session from the cookie, so get-session doesn't sign a `set-auth-jwt` header too (#83).
+      jwt({ jwks: { keyPairConfig: { alg: "ES256" } }, disableSettingJwtHeader: true }),
       mcp({
         resource: mcpResource(env, origin),
         resources: [{ identifier: mcpResource(env, origin), signingAlgorithm: "ES256" }],
