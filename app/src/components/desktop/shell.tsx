@@ -143,9 +143,14 @@ export function DesktopShell() {
                     <span
                       aria-label={`${p.waiting} waiting`}
                       className={cn(
-                        "ml-auto flex h-4.5 min-w-4.5 shrink-0 items-center justify-center rounded-full px-1.5 text-[11px] leading-none font-medium tabular-nums",
-                        "max-xl:absolute max-xl:top-0.5 max-xl:right-0.5 max-xl:ml-0 max-xl:h-3.5 max-xl:min-w-3.5 max-xl:px-1 max-xl:text-[9px]",
-                        on ? "bg-background/70 text-foreground" : "bg-muted text-muted-foreground group-hover/row:bg-background",
+                        // The same small square as a key hint (Kbd) or an option number.
+                        // Overpass digits sit a little high, so pt-px (and pt-0.5 on the small one) centres them.
+                        "ml-auto inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-md px-1 pt-px text-xs font-medium tabular-nums",
+                        // Icon-only sidebar: a corner badge cut out of the icon by a ring in the row's colour.
+                        "max-xl:absolute max-xl:top-0.5 max-xl:right-0.5 max-xl:ml-0 max-xl:h-4 max-xl:min-w-4 max-xl:rounded-[5px] max-xl:px-0.5 max-xl:pt-0.5 max-xl:text-[10px] max-xl:ring-2",
+                        on
+                          ? "bg-background text-foreground max-xl:ring-accent"
+                          : "bg-muted text-muted-foreground max-xl:ring-background group-hover/row:bg-background group-hover/row:max-xl:ring-muted",
                       )}
                     >
                       {p.waiting > 99 ? "99+" : p.waiting}
