@@ -662,16 +662,43 @@ export async function undoAnswer(env: Env, id: number, restore: { deferredUntil?
 }
 
 /** Snooze until a time, or `null` to take the snooze back. */
-export async function deferCard(env: Env, id: number, until: number | null) {
+export async function deferCard(env: Env, id: number, until: number | null, by?: string) {
   const card = await getCard(env, id)
   if (!card) return null
   const t = now()
+  const actor = by === undefined ? "me" : "agent"
   await env.DB.batch([
     env.DB.prepare(`UPDATE cards SET deferred_until = ?, updated_at = ? WHERE id = ?`).bind(until, t, id),
-    cardEventStmt(env, id, "me", until === null ? "undeferred" : "deferred", until === null ? null : new Date(until).toISOString(), { at: t }),
-    eventStmt(env, until === null ? "card.undeferred" : "card.deferred", id, { actor: "me", project: card.projectId, at: t }),
+    cardEventStmt(env, id, actor, until === null ? "undeferred" : "deferred", until === null ? null : new Date(until).toISOString(), { at: t, ...(by ? { actorName: by } : {}) }),
+    eventStmt(env, until === null ? "card.undeferred" : "card.deferred", id, { actor, project: card.projectId, at: t }),
   ])
   return reread(env, card)
+}
+
+/**
+ * An agent puts a card back with Miguel after he answered, declined or it defaulted (or after it was picked up),
+ * because the work needs a second look. His earlier answer stays in the card's history. The state check is in
+ * the SQL, so a card that changed in between is left alone. Returns null if not found, or the error.
+ */
+export async function reopenCardByAgent(env: Env, id: number, reason: string, defaultInDays: number, by: string) {
+  const card = await getCard(env, id)
+  if (!card) return null
+  if (!["answered", "declined", "defaulted", "picked_up"].includes(card.status)) {
+    return { ok: false as const, error: card.status === "waiting" || card.status === "needs_info" ? "It is already open with Miguel." : `A ${card.status.replace("_", " ")} card can't be reopened. Ask a new card instead.` }
+  }
+  const was =
+    card.status === "declined" ? `declined${card.declineReason ? `: ${card.declineReason}` : ""}` : card.status === "defaulted" ? "defaulted" : `answered${card.answer ? `: ${[card.answer.choice, card.answer.text].filter(Boolean).join(" / ")}` : ""}`
+  const t = now()
+  const [res] = await env.DB.batch([
+    env.DB.prepare(
+      `UPDATE cards SET status = 'waiting', answer = NULL, answered_at = NULL, decline_reason = NULL, deferred_until = NULL, delivered_at = NULL, picked_up_at = NULL, picked_up_by = NULL, pickup_note = NULL, default_at = ?, notified_at = NULL, updated_at = ? WHERE id = ? AND status IN ('answered', 'declined', 'defaulted', 'picked_up')`,
+    ).bind(t + defaultInDays * DAY, t, id),
+    eventStmt(env, "card.reopened", id, { actor: "agent", project: card.projectId, at: t, ifChanged: true }),
+    cardEventStmt(env, id, "agent", "reopened", `${reason} (it was ${was})`, { actorName: by, at: t, ifChanged: true }),
+    env.DB.prepare(`UPDATE projects SET last_activity_at = ? WHERE id = ? AND changes() > 0`).bind(t, card.projectId),
+  ])
+  if (!res.meta.changes) return { ok: false as const, error: "The card changed while you reopened it. Check it with get_card." }
+  return { ok: true as const, card: (await reread(env, card))! }
 }
 
 /** Miguel changes a card's priority. Logged in the card's history so agents see it in get_card. */

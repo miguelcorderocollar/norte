@@ -38,6 +38,7 @@ import {
   addCardLink,
   addContext,
   askCard,
+  deferCard,
   checkForAgent,
   guidelinesForCheck,
   getCard,
@@ -49,6 +50,7 @@ import {
   OWNER_SETTINGS_REFUSAL,
   pendingCounts,
   proposeProjectSettings,
+  reopenCardByAgent,
   updateCardByAgent,
   upsertProject,
   withdrawCard,
@@ -62,8 +64,10 @@ import {
   listThreads,
   markSeenByAgent,
   setItemStatuses,
+  setItemTag,
 } from "./feedback"
 import { notifyOnAsk } from "./notify"
+import { moveItem } from "./routing"
 import { changesForAgent, type AgentChange } from "./events"
 import { hasFilter, search } from "./search"
 import { slugify } from "./util"
@@ -78,7 +82,7 @@ const INSTRUCTIONS = `Norte is where things that need Miguel wait for him. He an
 - If Miguel asks for more context on a card, \`check\` shows his question. Answer it with \`add_context\`; the card goes back to him.
 - Call \`check\` at coordination points: at the start of a session, before planning the next chunk, before spawning agents, every so often in long work, and whenever Miguel says "check the answers".
 - After acting on an answer, call \`ack\` with one line on what you did. To ack several cards, or set several note statuses, send them in one call (\`cards\` on \`ack\`, \`items\` on \`feedback_status\`, up to 15): each one gets its own result and a bad id doesn't stop the rest. \`check\` and \`list_cards\` take \`compact: true\` for one line per card; \`get_card\` has the full text.
-- Notes (called feedback in the tools, \`feedback_*\`) are Miguel's notes to agents, in threads. In the app they're the Notes tab, and the Cards tab lists cards. Every project has a General thread; quick notes land there. Read them with \`feedback_read\`, mark what you've seen, reply, and set statuses as you address items. When an item leads to an issue or PR, pass \`link\` to \`feedback_status\` (in_progress when you start, addressed when it ships) so Miguel sees where it went. Threads are Miguel's space: agents don't add items there; to ask him something, use \`ask\`.
+- Notes (called feedback in the tools, \`feedback_*\`) are Miguel's notes to agents, in threads. In the app they're the Notes tab, and the Cards tab lists cards. Every project has a General thread; quick notes land there. Read them with \`feedback_read\`, mark what you've seen, reply, and set statuses as you address items. When an item leads to an issue or PR, pass \`link\` to \`feedback_status\` (in_progress when you start, addressed when it ships) so Miguel sees where it went. Threads are Miguel's space: agents don't add items there; to ask him something, use \`ask\`. \`feedback_update\` fixes a note's tag or moves it; it never edits his text.
 - Cards are questions, offers, approvals or tasks. A task is a to-do only Miguel can do ("Test push on your phone"): he taps Done or Can't do (with an optional note) or snoozes it. Read the outcome with \`check\` like any answer.
 - In choices, name who acts ("Miguel merges" / "Agent merges"), never "I" or "you": he reads them out of context.
 - Follow the project's stage, guidelines and "agents may" toggles. \`check\` shows them once, and \`projects\` lists them. A toggle that is off means ask with a card first. Building: decide anything easy to change later yourself. Live: ask before user-facing changes, data migrations and anything risky. Cards are for money, secrets, data, taste and hard-to-undo choices.
@@ -646,7 +650,7 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
     "update_card",
     () => ({
       title: "Add to a waiting card",
-      description: "Fix or add to a card that's still waiting: correct its `ask` (title), `why` or `details`, add links or a note, or change your default, blocking flag or priority. A changed ask is logged in the card's history. Once Miguel has answered, the ask, why, details and priority can't change.",
+      description: "Fix or add to a card that's still waiting: correct its `ask` (title), `why` or `details`, add links or a note, or change your default, blocking flag or priority, or snooze it (`snooze_until`: an ISO time, \"tomorrow\" for 24 hours from now, or \"none\" to take the snooze off; it only hides the card from his queue, the default still applies). A changed ask is logged in the card's history. Once Miguel has answered, the ask, why, details, priority and snooze can't change: to put an answered card back with him, use `reopen`.",
       inputSchema: {
         card_id: z.number().int(),
         ask: z.string().min(3).max(240).optional().describe("Replaces the card's title. Only while the card is waiting."),
@@ -658,11 +662,21 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
         blocking: z.boolean().optional(),
         priority: z.enum(PRIORITY_IDS).optional().describe(PRIORITY_HELP),
         note: z.string().optional().describe("A short update Miguel sees in the card's history"),
+        snooze_until: z.string().optional().describe('Hide the waiting card from Miguel until then: an ISO date-time, "tomorrow" (24 hours from now) or "none" to take the snooze off.'),
         agent: z.string().optional(),
       },
     }),
     async ({ card_id, agent, ...patch }) => {
-      const c = await updateCardByAgent(
+      let snooze: number | null | undefined
+      if (patch.snooze_until !== undefined) {
+        const v = patch.snooze_until.trim().toLowerCase()
+        snooze = v === "none" ? null : v === "tomorrow" ? Date.now() + 86_400_000 : Date.parse(patch.snooze_until)
+        if (snooze !== null && (!Number.isFinite(snooze) || snooze <= Date.now() || snooze > Date.now() + 90 * 86_400_000))
+          return { ...text('Nothing changed. `snooze_until` must be an ISO date-time up to 90 days ahead, "tomorrow" or "none".'), isError: true }
+        const cur = await getCard(env, card_id)
+        if (cur && cur.status !== "waiting" && cur.status !== "needs_info") return { ...text(`Nothing changed. Card #${card_id} is ${cur.status.replace("_", " ")}, so it can't be snoozed. Use \`reopen\` to put it back with Miguel.`), isError: true }
+      }
+      let c = await updateCardByAgent(
         env,
         card_id,
         {
@@ -678,10 +692,32 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
         },
         who(agent),
       )
+      if (c && snooze !== undefined && (snooze ?? null) !== c.deferredUntil) c = (await deferCard(env, card_id, snooze, who(agent) || "agent")) ?? c
       const closed = c && c.status !== "waiting" && c.status !== "needs_info"
       const locked = [patch.ask && "Ask", patch.why && "Why", patch.details && "Details", patch.priority && "Priority"].filter(Boolean)
       const ignored = closed && locked.length ? `\n(${locked.join(", ")} not changed: the card is no longer waiting.)` : ""
       return text(c ? (canRead ? `Updated.${ignored}\n${show(c)}` : `Updated #${c.id}.${ignored}`) : `Card #${card_id} not found.`)
+    },
+  )
+
+  tool(
+    "reopen",
+    () => ({
+      title: "Put an answered card back with Miguel",
+      description:
+        "Reopen a card you asked that he answered, declined, or that defaulted (or that you already acked) because the work needs a second look: the card goes back to waiting with your `reason` in its history, and his earlier answer stays there too. Use it when the same question needs a new answer (his answer didn't work out, new facts). If it's a different question or a follow-up round, ask a new card with `follows` instead: it keeps his first answer as the record. Reopening is for the same question, and the card gets a new default date (`default_in_days`, default 3).",
+      inputSchema: {
+        card_id: z.number().int(),
+        reason: z.string().min(3).max(500).describe("Why it's back with him: what changed or what didn't work. He reads this first."),
+        default_in_days: z.number().min(0.01).max(60).default(3).describe("When your default applies if he doesn't answer"),
+        agent: z.string().optional(),
+      },
+    }),
+    async ({ card_id, reason, default_in_days, agent }) => {
+      const r = await reopenCardByAgent(env, card_id, reason, default_in_days, who(agent) || "agent")
+      if (!r) return text(`Card #${card_id} not found.`)
+      if (!r.ok) return { ...text(`Not reopened: ${r.error}`), isError: true }
+      return text(`#${card_id} is back with Miguel (waiting). Carry on; don't wait.${await foot(r.card.projectId)}`)
     },
   )
 
@@ -906,6 +942,66 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
             ? { ok: true, line: `Item ${r.id} → ${byId.get(r.id)}.${r.link ? ` Linked ${linkText(r.link)}.` : ""}` }
             : { ok: false, line: r.error === "not found" ? `Item ${r.id}: not found.` : `Item ${r.id}: failed (${r.error}), not applied.` },
         )
+      }
+      return batchReply(lines)
+    },
+  )
+
+  tool(
+    "feedback_update",
+    () => ({
+      title: "Retag or move notes (feedback)",
+      description:
+        "Fix where a note lives or what it's tagged. `tag`: bug | idea | ui | task | question, or \"none\" to clear it. `thread_id` moves it to another thread; `project` moves it to that project's General thread (e.g. a shared link that landed in the wrong General thread). Miguel's text is never edited, and a tag you set sticks (the auto-tagger won't change it). Several notes in one call: `items: [{ item_id, tag?, thread_id?, project? }]`; each gets its own result and a bad id doesn't stop the rest. At most 15 per call. Agents don't create notes: this only changes existing ones.",
+      inputSchema: {
+        item_id: z.number().int().optional(),
+        tag: z.enum([...NOTE_TAGS, "none"]).optional(),
+        thread_id: z.number().int().optional().describe("Move to this thread"),
+        project: z.string().optional().describe("Move to this project's General thread. Not with thread_id."),
+        items: z
+          .array(z.object({ item_id: z.number().int(), tag: z.enum([...NOTE_TAGS, "none"]).optional(), thread_id: z.number().int().optional(), project: z.string().optional() }))
+          .min(1)
+          .max(BATCH_MAX)
+          .optional()
+          .describe("Several notes at once. Same fields as the single call."),
+        agent: z.string().optional(),
+      },
+    }),
+    async ({ item_id, tag, thread_id, project, items }) => {
+      const all = [...(item_id !== undefined ? [{ item_id, tag, thread_id, project }] : []), ...(items ?? [])]
+      if (!all.length) return { ...text("Pass `item_id` with `tag`, `thread_id` or `project`, or `items: [...]`."), isError: true }
+      if (all.length > BATCH_MAX) return { ...text(`Too many items: ${all.length}. Send at most ${BATCH_MAX} per call; nothing was changed.`), isError: true }
+      const lines: { ok: boolean; line: string }[] = []
+      for (const it of all) {
+        const what = `Note ${it.item_id}`
+        if (it.tag === undefined && it.thread_id === undefined && !it.project) lines.push({ ok: false, line: `${what}: nothing to change. Pass tag, thread_id or project.` })
+        else if (it.thread_id !== undefined && it.project) lines.push({ ok: false, line: `${what}: pass thread_id or project, not both.` })
+        else {
+          try {
+            const exists = await env.DB.prepare(`SELECT 1 AS x FROM feedback_items WHERE id = ? AND deleted_at IS NULL`).bind(it.item_id).first()
+            if (!exists) {
+              lines.push({ ok: false, line: `${what}: not found (it may have been deleted).` })
+              continue
+            }
+            const done: string[] = []
+            if (it.tag !== undefined) {
+              await setItemTag(env, it.item_id, it.tag === "none" ? null : it.tag, "agent")
+              done.push(it.tag === "none" ? "tag cleared" : `tagged ${it.tag}`)
+            }
+            if (it.thread_id !== undefined || it.project) {
+              const to = it.thread_id !== undefined ? { threadId: it.thread_id } : { projectId: slugify(it.project!) }
+              const dest = await moveItem(env, it.item_id, to, fetch, { byAgent: true })
+              if (dest === null) {
+                lines.push({ ok: false, line: `${what}: ${done.length ? `${done[0]}, but ` : ""}not moved (no such ${"threadId" in to ? "thread" : "project"}).` })
+                continue
+              }
+              done.push(`moved to thread #${dest}`)
+            }
+            lines.push({ ok: true, line: `${what}: ${done.join(", ")}.` })
+          } catch (e) {
+            lines.push({ ok: false, line: `${what}: failed (${e instanceof Error ? e.message : String(e)}), not applied.` })
+          }
+        }
       }
       return batchReply(lines)
     },
