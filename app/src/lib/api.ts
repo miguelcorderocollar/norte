@@ -112,7 +112,7 @@ export const useCard = (id: number) => {
   })
 }
 
-/** Warm a card's page (hover, touch start) so opening it needs no wait. */
+/** Warm a card's page on mouse hover (not on touch: a flick would fetch every row; the list already holds the card) so opening it needs no wait. */
 export function usePrefetchCard() {
   const qc = useQueryClient()
   return (id: number) => void qc.prefetchQuery({ queryKey: ["card", id], queryFn: () => fetchCard(id), staleTime: 30_000 })

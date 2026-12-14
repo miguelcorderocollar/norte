@@ -92,7 +92,7 @@ export function CardRow({
   return (
     <div className="flex flex-col rounded-xl border bg-card">
       <div className="flex items-center">
-        <Item render={(props) => <Link {...props} to={`/cards/${card.id}`} state={queue} onPointerEnter={() => prefetch(card.id)} onTouchStart={() => prefetch(card.id)} />} className="min-w-0 flex-1 flex-nowrap gap-3 rounded-xl px-3.5 py-3 select-none [-webkit-touch-callout:none]" {...(canSnooze ? press : {})}>
+        <Item render={(props) => <Link {...props} to={`/cards/${card.id}`} state={queue} onPointerEnter={(e) => e.pointerType === "mouse" && prefetch(card.id)} />} className="min-w-0 flex-1 flex-nowrap gap-3 rounded-xl px-3.5 py-3 select-none [-webkit-touch-callout:none]" {...(canSnooze ? press : {})}>
           {!hideProject && (
             <ItemMedia variant="icon" title={card.projectName}>
               <span className="sr-only">{card.projectName}</span>

@@ -29,7 +29,7 @@ export function TaskRow({ card, hideProject = false, queue }: { card: Card; hide
 
   return (
     <div className="flex flex-col gap-2 rounded-xl border bg-card px-3.5 py-3">
-      <Link to={`/cards/${card.id}`} state={queue} onPointerEnter={() => prefetch(card.id)} onTouchStart={() => prefetch(card.id)} className="flex min-w-0 items-center gap-3">
+      <Link to={`/cards/${card.id}`} state={queue} onPointerEnter={(e) => e.pointerType === "mouse" && prefetch(card.id)} className="flex min-w-0 items-center gap-3">
         {!hideProject && (
           <span title={card.projectName}>
             <span className="sr-only">{card.projectName}</span>
