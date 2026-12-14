@@ -71,6 +71,11 @@ export function primeSounds() {
   }
 }
 
+/** Back from the background: the phone may have suspended the chimes' audio context. Never creates one. */
+export function resumeSounds() {
+  if (ctx?.state === "suspended") void ctx.resume().catch(() => {})
+}
+
 export function playSound(kind: SoundKind) {
   if (!soundsOn) return
   try {

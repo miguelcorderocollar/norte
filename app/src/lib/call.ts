@@ -4,8 +4,9 @@ import { countActions, emptyUsage, type VoiceAction, type VoiceCall, type VoiceS
 import { toast } from "@/components/ui/toast"
 import { track } from "./analytics"
 import { api } from "./api"
+import { connectionVerdict, cutInstructions, DISCONNECT_GRACE_MS, micEnergy, micWasCut, rememberMicCut, type MicEnergy } from "./call-background"
 import { CallTools } from "./call-tools"
-import { playSound, primeSounds } from "./sounds"
+import { playSound, primeSounds, resumeSounds } from "./sounds"
 
 export type CallState = "idle" | "connecting" | "listening" | "thinking" | "speaking" | "doing" | "ended"
 /** One thing the call did, as the screen shows it. `undo` is there while it can still be taken back. */
@@ -35,6 +36,8 @@ export function useVoiceCall() {
   const [result, setResult] = useState<VoiceCall | null>(null)
   const [actions, setActions] = useState<CallAction[]>([])
   const [connectMs, setConnectMs] = useState<number | null>(null)
+  /** The phone cut the mic while the screen was off (Android does this to hidden pages). */
+  const [micCut, setMicCut] = useState(false)
 
   const run = useRef<{
     pc?: RTCPeerConnection
@@ -45,6 +48,11 @@ export function useVoiceCall() {
     startedAt?: number
     timer?: number
     wake?: WakeLockSentinel | null
+    /** When the page went hidden, the mic energy then, and whether the mic was muted. */
+    hiddenAt?: number
+    hiddenEnergy?: MicEnergy | null
+    hiddenMuted?: boolean
+    dropTimer?: number
     usage: VoiceUsage
     actions: VoiceAction[]
     logging: Promise<unknown>[]
@@ -203,18 +211,24 @@ export function useVoiceCall() {
     const next = !(tracks[0]?.enabled === false)
     tracks.forEach((t) => (t.enabled = !next))
     setMuted(next)
+    try {
+      navigator.mediaSession?.setMicrophoneActive?.(!next)
+    } catch {
+      /* not supported */
+    }
   }, [])
 
   const start = useCallback(async () => {
     const r = run.current
     if (state !== "idle" && state !== "ended") return
-    Object.assign(r, { usage: emptyUsage(), actions: [], logging: [], speaking: false, busyTools: 0, responses: 0, handled: new Set(), endSummary: undefined, ending: false, warned: false })
+    Object.assign(r, { usage: emptyUsage(), actions: [], logging: [], speaking: false, busyTools: 0, responses: 0, handled: new Set(), endSummary: undefined, ending: false, warned: false, hiddenAt: undefined, hiddenEnergy: undefined, hiddenMuted: false })
     setLines([])
     setActions([])
     setResult(null)
     setError(null)
     setMuted(false)
     setSeconds(0)
+    setMicCut(false)
     setState("connecting")
     track("call_start")
     const t0 = performance.now()
@@ -276,13 +290,19 @@ export function useVoiceCall() {
           if (s >= r.remaining) void finish("Call ended at the daily limit.")
         }, 1000)
       }
+      // "disconnected" often heals by itself (a network blip, the phone dozing), so it gets a grace period.
       pc.onconnectionstatechange = () => {
-        if (pc.connectionState === "failed" || pc.connectionState === "disconnected") {
-          if (!r.ending && r.startedAt) {
-            setError("The connection dropped.")
-            void finish(null)
-          }
+        const verdict = connectionVerdict(pc.connectionState)
+        window.clearTimeout(r.dropTimer)
+        r.dropTimer = undefined
+        if (verdict === "ok" || r.ending || !r.startedAt) return
+        const drop = () => {
+          if (r.ending) return
+          setError("The connection dropped.")
+          void finish(null)
         }
+        if (verdict === "end") drop()
+        else r.dropTimer = window.setTimeout(drop, DISCONNECT_GRACE_MS)
       }
       const offer = await pc.createOffer()
       await pc.setLocalDescription(offer)
@@ -297,16 +317,52 @@ export function useVoiceCall() {
       if (!res.ok) throw new Error("Couldn't reach the voice service. Try again.")
       await pc.setRemoteDescription({ type: "answer", sdp: await res.text() })
 
-      // Keep the screen on and show lock-screen controls. See docs/DECISIONS.md for what Android does when locked.
+      // Keep the screen on and show lock-screen controls. Chrome on Android phones gives a hidden page a silent mic,
+      // so locking the phone can't keep a call going: see docs/DECISIONS.md ("Voice calls with the screen locked").
       const acquire = async () => {
         try {
-          r.wake = (await navigator.wakeLock?.request("screen")) ?? null
+          const lock = (await navigator.wakeLock?.request("screen")) ?? null
+          // The call may have ended while we waited, or an older lock may still be held: never leave one behind.
+          if (r.ending) return void lock?.release().catch(() => {})
+          void r.wake?.release().catch(() => {})
+          r.wake = lock
         } catch {
           /* not allowed: fine */
         }
       }
       void acquire()
-      const onVisible = () => document.visibilityState === "visible" && !r.ending && void acquire()
+      const muteNow = () => r.stream?.getAudioTracks()[0]?.enabled === false
+      const onVisibility = () => {
+        if (r.ending) return
+        if (document.visibilityState === "hidden") {
+          // Nothing is torn down: the call carries on if the phone lets it. Note the mic's energy to check on return.
+          const at = Date.now()
+          Object.assign(r, { hiddenAt: at, hiddenEnergy: undefined, hiddenMuted: muteNow() })
+          pc.getStats()
+            .then((s) => {
+              if (r.hiddenAt === at) r.hiddenEnergy = micEnergy(s)
+            })
+            .catch(() => {})
+          return
+        }
+        void acquire()
+        resumeSounds()
+        const since = r.hiddenAt
+        const before = r.hiddenEnergy ?? null
+        const muted = !!r.hiddenMuted || muteNow()
+        r.hiddenAt = undefined
+        if (!since) return
+        const hiddenMs = Date.now() - since
+        pc.getStats()
+          .then((s) => {
+            if (r.ending || !micWasCut({ before, after: micEnergy(s), hiddenMs, muted })) return
+            rememberMicCut()
+            setMicCut(true)
+            track("call_mic_cut", { seconds: Math.round(hiddenMs / 1000) })
+            send({ type: "response.create", response: { instructions: cutInstructions(hiddenMs / 1000) } })
+          })
+          .catch(() => {})
+      }
       const onHide = () => {
         if (r.callId && !r.ending) {
           const secs = r.startedAt ? Math.round((Date.now() - r.startedAt) / 1000) : 0
@@ -314,7 +370,7 @@ export function useVoiceCall() {
           navigator.sendBeacon?.(`/api/voice/calls/${r.callId}/end`, new Blob([JSON.stringify({ seconds: secs, actions: r.actions, usage: r.usage })], { type: "application/json" }))
         }
       }
-      document.addEventListener("visibilitychange", onVisible)
+      document.addEventListener("visibilitychange", onVisibility)
       window.addEventListener("pagehide", onHide)
       if ("mediaSession" in navigator) {
         navigator.mediaSession.metadata = new MediaMetadata({ title: "Call with Norte", artist: "Norte", artwork: [{ src: "/icons/icon-192.png", sizes: "192x192", type: "image/png" }] })
@@ -333,7 +389,8 @@ export function useVoiceCall() {
       }
       r.cleanup = () => {
         if (r.timer) window.clearInterval(r.timer)
-        document.removeEventListener("visibilitychange", onVisible)
+        document.removeEventListener("visibilitychange", onVisibility)
+        window.clearTimeout(r.dropTimer)
         window.removeEventListener("pagehide", onHide)
         r.wake?.release().catch(() => {})
         r.wake = null
@@ -386,5 +443,5 @@ export function useVoiceCall() {
     [finish],
   )
 
-  return { state, lines, actions, muted, seconds, error, doing, result, connectMs, start, end, toggleMute, undo }
+  return { state, lines, actions, muted, seconds, error, doing, result, connectMs, micCut, start, end, toggleMute, undo }
 }
