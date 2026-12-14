@@ -13,6 +13,7 @@ import { MoveFeedback } from "./move-feedback"
 import { OfflineChip } from "./offline-chip"
 import { DesktopShell } from "./desktop/shell"
 import { useIsDesktop } from "@/lib/use-desktop"
+import { ScrollMemory } from "@/lib/scroll"
 
 const NAV = [
   { to: "/", label: "Home", icon: Home01Icon, end: true },
@@ -83,6 +84,7 @@ export function AppShell() {
         </main>
       </div>
 
+      <ScrollMemory />
       <QuickFeedback aboveTabBar={!focus} />
       <Feel />
       <MoveFeedback />

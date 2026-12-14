@@ -4,14 +4,16 @@ import { Cancel01Icon, CheckmarkCircle02Icon, Clock01Icon } from "@hugeicons/cor
 import { TASK_CANT, TASK_DONE, type Card } from "@shared/model"
 import { Button } from "@/components/ui/button"
 import { toast } from "@/components/ui/toast"
-import { useCardActions } from "@/lib/api"
+import type { CardQueue } from "@/lib/advance"
+import { useCardActions, usePrefetchCard } from "@/lib/api"
 import { ago } from "@/lib/time"
 import { Icon } from "./icons"
 import { ProjectMark } from "./project-icon"
 import { SnoozeMenu, snoozeDefault, useSnooze } from "./snooze-menu"
 
 /** A task with its answer in reach: Done and Can't do in one tap each, and Snooze (hold the clock for more). */
-export function TaskRow({ card, hideProject = false }: { card: Card; hideProject?: boolean }) {
+export function TaskRow({ card, hideProject = false, queue }: { card: Card; hideProject?: boolean; queue?: CardQueue }) {
+  const prefetch = usePrefetchCard()
   const { answer } = useCardActions()
   const snooze = useSnooze(card)
   const [menu, setMenu] = useState(false)
@@ -27,7 +29,7 @@ export function TaskRow({ card, hideProject = false }: { card: Card; hideProject
 
   return (
     <div className="flex flex-col gap-2 rounded-xl border bg-card px-3.5 py-3">
-      <Link to={`/cards/${card.id}`} className="flex min-w-0 items-center gap-3">
+      <Link to={`/cards/${card.id}`} state={queue} onPointerEnter={() => prefetch(card.id)} onTouchStart={() => prefetch(card.id)} className="flex min-w-0 items-center gap-3">
         {!hideProject && (
           <span title={card.projectName}>
             <span className="sr-only">{card.projectName}</span>
