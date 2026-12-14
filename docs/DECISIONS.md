@@ -45,6 +45,8 @@ From Miguel's note 84. Copy, the full table and how to remake the pictures: [pro
 - **Unchanged:** "Connect Norte" (OAuth) still signs in on `/` with the app's signed request and carries on to the Connect screen. Invite emails (`/?email=`) and failed sign-ins (`?error=`) still open sign-in. Shares still survive sign-in.
 - **The installed app skips the promo page.** Signed out, it opens sign-in.
 - **Access is by invite, said plainly.** No sign-up and no waiting-list form.
+- **`/privacy` is the privacy page for everyone** (#212), linked from the promo page's footer, the sign-in screen and Settings → Profile. Plain words that state what the code does; when a table, an outside service or account deletion changes, change `app/src/pages/privacy-copy.ts` too. Account deletion is still "ask the person who invited you".
+- **The headline is "Your agents ask. You answer, wherever you are."** (#212, Miguel on card 84: the phone is the main place, not the only one.)
 - **The page loads without the app.** The first file is small and loads the promo page or the app, not both; a device that has signed in before goes straight to the app. Pictures are real screens of the demo data.
 
 Why `/about` and not `/welcome`: it reads right for someone already inside, and it can't be mistaken for onboarding. Easy to change: the path is one constant (`app/src/lib/entry.ts`).

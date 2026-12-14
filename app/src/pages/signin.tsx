@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { Link } from "react-router"
 import { afterSignIn, authClient, oauthQuery } from "@/lib/auth"
-import { ABOUT_PATH, MAX_RETURN, returnAfterSignIn, SIGNIN_PATH } from "@/lib/entry"
+import { ABOUT_PATH, MAX_RETURN, PRIVACY_PATH, returnAfterSignIn, SIGNIN_PATH } from "@/lib/entry"
 import { stashShare } from "@/lib/share"
 
 /**
@@ -112,6 +112,10 @@ export function SignInPage() {
             Access is by invite.{" "}
             <Link to={ABOUT_PATH} className="font-bold text-brand underline-offset-4 hover:underline">
               About Norte
+            </Link>
+            {" · "}
+            <Link to={PRIVACY_PATH} className="font-bold text-brand underline-offset-4 hover:underline">
+              Privacy
             </Link>
           </p>
         )}

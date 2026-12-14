@@ -29,6 +29,7 @@ import { OFFLINE_GC_TIME, persistOptions, registerOfflineMutations } from "@/lib
 
 // The promo page is its own chunk: the app doesn't carry it, and a signed-out visitor loads it without the app.
 const PromoPage = lazy(() => import("@/pages/promo").then((m) => ({ default: m.PromoPage })))
+const PrivacyPage = lazy(() => import("@/pages/privacy").then((m) => ({ default: m.PrivacyPage })))
 
 /** /signin when already signed in: carry on to the app, or back to the app that asked to connect. */
 function AlreadySignedIn() {
@@ -60,6 +61,12 @@ function Gate({ children }: { children: React.ReactNode }) {
     return (
       <Suspense fallback={null}>
         <PromoPage signedIn={!signedOut} go={navigate} />
+      </Suspense>
+    )
+  if (entry === "privacy")
+    return (
+      <Suspense fallback={null}>
+        <PrivacyPage signedIn={!signedOut} go={navigate} />
       </Suspense>
     )
   if (entry === "signin") return <SignInPage />

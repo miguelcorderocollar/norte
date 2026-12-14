@@ -1,11 +1,11 @@
 import { createRoot } from "react-dom/client"
 
 import "./index.css"
-import { ABOUT_PATH, devSignedOut, entryFor, fetchSignedIn, isStandalone, rememberSignedIn, signedInHint } from "@/lib/entry"
+import { devSignedOut, entryFor, fetchSignedIn, isPublicPage, isStandalone, rememberSignedIn, signedInHint } from "@/lib/entry"
 
 /**
  * The first file a visitor loads, kept small (#201). It picks one of two bundles:
- * the promo page for a signed-out visitor, or the app. See docs/promo-page.md.
+ * the promo and privacy pages for a signed-out visitor, or the app. See docs/promo-page.md.
  */
 const root = createRoot(document.getElementById("root")!)
 const loadApp = () => import("./app")
@@ -22,8 +22,8 @@ async function start() {
   const { pathname, search } = location
   const hint = signedInHint() && !devSignedOut()
 
-  // /about is the promo page for everyone: show it now with what this device remembers, then check.
-  if (pathname === ABOUT_PATH) {
+  // /about and /privacy are for everyone: show the page now with what this device remembers, then check.
+  if (isPublicPage(pathname)) {
     const check = fetchSignedIn()
     return (await loadPromo()).mountPromo(root, { signedIn: hint, check, enter, loadApp })
   }

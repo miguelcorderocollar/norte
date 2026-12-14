@@ -2,11 +2,13 @@
 export const COPY = {
   signIn: "Sign in",
   openApp: "Open app",
+  about: "About",
+  privacy: "Privacy",
   invite: "Access is by invite.",
   hero: {
     ask: "Your agents ask.",
-    answer: "You answer from your phone.",
-    text: "Norte is where your coding agents' questions wait for you. Tap an answer and it goes back to the work.",
+    answer: "You answer, wherever you are.",
+    text: "Norte is where your coding agents' questions wait for you, on your phone or at your desk. Tap an answer and it goes back to the work.",
     alt: "A card in Norte: a question from an agent, three choices, and a robot on the one the agent would choose.",
   },
   worksWith: { lead: "Works with", names: ["Claude Code", "Codex", "Claude", "ChatGPT"], tail: "and any agent that speaks MCP." },
