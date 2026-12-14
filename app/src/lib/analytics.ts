@@ -20,6 +20,7 @@ export type EventName =
   | "feedback_added"
   | "search"
   | "call_start"
+  | "call_mic_cut"
   | "call_end"
   | "call_action"
   | "settings_changed"

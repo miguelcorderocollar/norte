@@ -20,7 +20,7 @@
 //   --step-timeout <s>   how long a step waits for its element (default 5)
 //   --do <step>          repeatable, run in order after load:
 //       click:<sel>  fill:<sel>::<text>  type:<text>  press:<key>  focus:<sel>  hover:<sel>
-//       wait:<ms|sel>  goto:<path>  scroll:<px|sel>  eval:<js>  shot:<name>
+//       wait:<ms|sel>  goto:<path>  scroll:<px|sel>  resize:<width>  eval:<js>  shot:<name>
 //     <sel> is a Playwright selector (css, text=Answer, role=button[name="Filters"]); steps use the first visible match.
 //     With no shot: step, one screenshot is taken after the steps.
 import { existsSync, mkdirSync } from "node:fs"
@@ -320,6 +320,11 @@ async function run() {
               await (isSel(arg)
                 ? el(arg).scrollIntoViewIfNeeded()
                 : page.evaluate((y) => window.scrollTo(0, y), Number(arg)))
+            else if (verb === "resize")
+              await page.setViewportSize({
+                width: Number(arg),
+                height: page.viewportSize().height
+              })
             else if (verb === "eval")
               console.log(
                 `eval ${label}:`,

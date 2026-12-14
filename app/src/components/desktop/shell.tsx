@@ -83,7 +83,15 @@ export function DesktopShell() {
     "g s": () => navigate("/settings"),
   })
   // The command palette asks; the shell does.
-  useEffect(() => onShellCommand((c) => (c === "new-note" ? setNoteOpen(true) : setKeysOpen(true))), [])
+  // The voice note belongs to the quick note, which lives above this frame.
+  useEffect(
+    () =>
+      onShellCommand((c) => {
+        if (c === "new-note") setNoteOpen(true)
+        else if (c === "shortcuts") setKeysOpen(true)
+      }),
+    [],
+  )
 
   return (
     <div className="flex h-svh overflow-hidden bg-background">
@@ -175,7 +183,7 @@ export function DesktopShell() {
       <OfflineChip />
       <ShortcutsOverlay open={keysOpen} onOpenChange={setKeysOpen} />
 
-      {/* The same typed quick note as the phone's pencil button. */}
+      {/* The same typed quick note as the phone's pencil button. The mic floats bottom right (QuickFeedback, in AppShell). */}
       <TypedNoteDialog open={noteOpen} onOpenChange={setNoteOpen} onSend={quick} />
     </div>
   )

@@ -15,9 +15,11 @@ export const aiDay = (t = Date.now()) => new Date(t).toISOString().slice(0, 10)
 export async function takeAiCall(env: Env, admin: boolean): Promise<boolean> {
   const day = aiDay()
   if (admin) {
+    // Counting only: a hiccup here must never block the admin's own calls.
     await env.DB.prepare(`INSERT INTO ai_usage (person, day, calls) VALUES (?, ?, 1) ON CONFLICT (person, day) DO UPDATE SET calls = calls + 1`)
       .bind(me(env), day)
       .run()
+      .catch(() => {})
     return true
   }
   const r = await env.DB.prepare(

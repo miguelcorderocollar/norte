@@ -141,6 +141,7 @@ const GROUPS: { title: string; keys: [string[], string][] }[] = [
       [["/"], "Search"],
       [["⌘ K"], "Search and commands, even while typing"],
       [["N"], "New note"],
+      [["V"], "Voice note. Again to send it"],
       [["Esc"], "Leave the text box"],
       [["?"], "This list"],
     ],
@@ -185,7 +186,7 @@ const GROUPS: { title: string; keys: [string[], string][] }[] = [
   {
     title: "On a card",
     keys: [
-      [["1–4"], "Pick a choice. On a task: done, can't do"],
+      [["1–4"], "Pick a choice. On a task: done, can't do (with a note)"],
       [["Enter"], "Send the picked choice"],
       [["Y"], "Go with the agent's pick"],
       [["E"], "Write an answer"],

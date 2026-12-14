@@ -1,7 +1,7 @@
-import { useEffect, useRef } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router"
-import { ArrowDown01Icon, ArrowUp01Icon, Cancel01Icon, Clock01Icon, FilterHorizontalIcon, UnfoldLessIcon, UnfoldMoreIcon } from "@hugeicons/core-free-icons"
-import { PRIORITIES, type Card } from "@shared/model"
+import { ArrowDown01Icon, ArrowUp01Icon, Cancel01Icon, CheckmarkCircle02Icon, Clock01Icon, FilterHorizontalIcon, UnfoldLessIcon, UnfoldMoreIcon } from "@hugeicons/core-free-icons"
+import { PRIORITIES, TASK_CANT, TASK_DONE, type Card } from "@shared/model"
 import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -17,6 +17,7 @@ import { CardFilterFields, FilterCount, filterCount, readCardFilters } from "../
 import { CardHistory } from "@/pages/card"
 import { cardRowBits, cardRowMeta } from "../card-row"
 import { CardContext, CardView } from "../card-view"
+import { CantNote } from "../cant-note"
 import { Icon } from "../icons"
 import { PriorityMark } from "../priority"
 import { ProjectMark } from "../project-icon"
@@ -111,6 +112,13 @@ export function DesktopCards() {
     toast.add({ title: `Snoozed until ${d.label}`, description: "Out of sight until then." })
     sent("snooze", "Snoozed")
     // Snoozing another row from the list keeps you on the card you're reading.
+    if (card.id === selectedId) moveOn(card.id)
+  }
+  // A task answered from its row, without opening it: Done at once, Can't do with an optional note.
+  const finishTask = (card: Card, choice: string, text?: string) => {
+    actions.answer.mutate({ id: card.id, answer: { choice, text: text?.trim() || undefined, via: "tap" } })
+    toast.add({ title: choice === TASK_DONE ? "Marked done" : "Marked can't do" })
+    sent("answer")
     if (card.id === selectedId) moveOn(card.id)
   }
 
@@ -233,7 +241,7 @@ export function DesktopCards() {
                     </GroupLabel>
                   )}
                   {!folded(g.key) && g.cards.map((c) => (
-                    <Row key={c.id} card={c} selected={c.id === selectedId} to={`/cards/${c.id}${search}`} hideProject={group === "project"} hidePriority={group === "priority"} onSnooze={() => snooze(c)} />
+                    <Row key={c.id} card={c} selected={c.id === selectedId} to={`/cards/${c.id}${search}`} hideProject={group === "project"} hidePriority={group === "priority"} onSnooze={() => snooze(c)} onTask={(choice, text) => finishTask(c, choice, text)} />
                   ))}
                 </section>
               ))}
@@ -255,9 +263,11 @@ export function DesktopCards() {
   )
 }
 
-function Row({ card, selected, to, hideProject, hidePriority, onSnooze }: { card: Card; selected: boolean; to: string; hideProject: boolean; hidePriority: boolean; onSnooze: () => void }) {
+function Row({ card, selected, to, hideProject, hidePriority, onSnooze, onTask }: { card: Card; selected: boolean; to: string; hideProject: boolean; hidePriority: boolean; onSnooze: () => void; onTask: (choice: string, text?: string) => void }) {
   const waiting = card.status === "waiting"
   const canSnooze = waiting || card.status === "needs_info"
+  const task = card.type === "task" && canSnooze
+  const [cant, setCant] = useState(false)
   const meta = cardRowMeta(card)
   const blocking = card.blocking && waiting
   return (
@@ -273,29 +283,52 @@ function Row({ card, selected, to, hideProject, hidePriority, onSnooze }: { card
         </span>
         {waiting && !hidePriority && <PriorityMark priority={card.priority} className={cn(canSnooze && "group-hover/wrap:invisible")} />}
       </Link>
-      {/* Hover: snooze for a day without opening the card. */}
+      {/* Hover: answer a task or snooze for a day without opening the card. */}
       {canSnooze && (
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label="Snooze for a day"
-                onClick={onSnooze}
-                className="absolute top-1/2 right-2.5 -translate-y-1/2 bg-card text-muted-foreground opacity-0 shadow-xs transition-opacity group-hover/wrap:opacity-100 focus-visible:opacity-100"
-              />
-            }
-          >
+        <div className={cn("absolute top-1/2 right-2.5 flex -translate-y-1/2 items-center rounded-lg bg-card opacity-0 shadow-xs transition-opacity group-hover/wrap:opacity-100 focus-within:opacity-100", cant && "opacity-100")}>
+          {task && (
+            <>
+              <RowButton label="Done" onClick={() => onTask(TASK_DONE)}>
+                <Icon icon={CheckmarkCircle02Icon} size={16} />
+              </RowButton>
+              <Popover open={cant} onOpenChange={setCant}>
+                <Tooltip>
+                  <TooltipTrigger render={<PopoverTrigger render={<Button variant="ghost" size="icon-sm" aria-label="Can't do, with a note" className="text-muted-foreground" />} />}>
+                    <Icon icon={Cancel01Icon} size={16} />
+                  </TooltipTrigger>
+                  <TooltipContent>Can't do</TooltipContent>
+                </Tooltip>
+                <PopoverContent align="end" className="w-80 p-3">
+                  <CantNote
+                    onSend={(text) => {
+                      setCant(false)
+                      onTask(TASK_CANT, text)
+                    }}
+                    onCancel={() => setCant(false)}
+                  />
+                </PopoverContent>
+              </Popover>
+            </>
+          )}
+          <RowButton label="Snooze for a day" keys="S" onClick={onSnooze}>
             <Icon icon={Clock01Icon} size={16} />
-          </TooltipTrigger>
-          <TooltipContent side="left">
-            Snooze for a day
-            <Keys keys="S" />
-          </TooltipContent>
-        </Tooltip>
+          </RowButton>
+        </div>
       )}
     </div>
+  )
+}
+
+/** One of a row's hover actions. */
+function RowButton({ label, keys, onClick, children }: { label: string; keys?: string; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<Button variant="ghost" size="icon-sm" aria-label={label} onClick={onClick} className="text-muted-foreground" />}>{children}</TooltipTrigger>
+      <TooltipContent>
+        {label}
+        {keys && <Keys keys={keys} />}
+      </TooltipContent>
+    </Tooltip>
   )
 }
 

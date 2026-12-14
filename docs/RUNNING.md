@@ -47,7 +47,7 @@ npm run shot -- /cards/9 --net offline --do "fill:textarea::Answer offline" --do
 - `--keyboard <px>`: a fake phone keyboard. `visualViewport` shrinks by that much while a text field has focus, and a grey block covers the bottom.
 - `--mic`: a fake microphone (Chromium's test tone) with permission granted; `--mic-file <wav>` plays your own audio.
 - `--net slow|3g|offline`: applied after the page loads.
-- `--do <step>`, repeatable: `click:<sel>`, `fill:<sel>::<text>`, `type:<text>`, `press:<key>`, `focus:<sel>`, `hover:<sel>`, `wait:<ms|sel>`, `goto:<path>`, `scroll:<px|sel>`, `eval:<js>` (prints the result), `shot:<name>`. Selectors are Playwright's (`text=Answer`, `role=button[name="Filters"]`, CSS) and use the first visible match. Without a `shot:` step it takes one shot at the end.
+- `--do <step>`, repeatable: `click:<sel>`, `fill:<sel>::<text>`, `type:<text>`, `press:<key>`, `focus:<sel>`, `hover:<sel>`, `wait:<ms|sel>`, `goto:<path>`, `scroll:<px|sel>`, `resize:<width>` (the window changes width mid-run, for example across the 1024px desktop switch), `eval:<js>` (prints the result), `shot:<name>`. Selectors are Playwright's (`text=Answer`, `role=button[name="Filters"]`, CSS) and use the first visible match. Without a `shot:` step it takes one shot at the end.
 - Also: `--light`/`--dark`, `--height`, `--scale 2`, `--full`, `--seed`/`--reset`, `--url <base>`, `--keep` (leave the server it started running), `--wait <ms|sel>`, `--timeout <s>` (default 120), `--step-timeout <s>` (default 5).
 
 Widths under 768 are phones (touch, mobile viewport). The script lives in `app/scripts/shot.mjs`; `app/scripts/dev.mjs` has the server helpers.
@@ -58,7 +58,7 @@ Widths under 768 are phones (touch, mobile viewport). The script lives in `app/s
 
 **Voice samples and the admin (#167):** Settings → Voice plays a short sample of each call voice. They're static files in `app/public/voices/`, made once with OpenAI TTS (`gpt-4o-mini-tts`); after changing `VOICES` in `shared/voice.ts`, run `node scripts/voice-samples.mjs` from `app/` (needs `OPENAI_API_KEY` in `.dev.vars` and ffmpeg; it never prints the key). The Full call model is for the admin only: the server sends Mini for anyone else and refuses to save Full for them (403), and Settings hides the switch. The admin is whoever's email is in the optional `ADMINS` secret (comma-separated); with it unset, the first person who ever signed in. Local dev without sign-in counts as admin.
 
-**Calls with the screen locked (Android):** the call holds a screen wake lock and a Media Session (title, hang-up and mute actions), and the remote audio plays through an `<audio>` element. Chrome's docs say the wake lock is released when the page is hidden and that it doesn't survive the power button; they don't say whether mic capture continues with the screen off. So this is untested: try a call, lock the phone, talk for a minute. If the model goes quiet, the fallback is a real phone number (Twilio, about $1 a month).
+**Calls with the screen locked (Android):** a locked phone gives Chrome pages a silent mic, so a call can't hear you while locked (see [DECISIONS](DECISIONS.md#voice-calls-with-the-screen-locked-2026-12-14-194)). Use pocket mode (the moon button): the screen stays on, black, and ignores taps until you hold it. The call holds a screen wake lock and a Media Session (title, hang-up and mute), and notices afterwards when the mic was cut.
 
 **Agents, locally:** the MCP endpoint is `http://localhost:5173/mcp` with the token `norte-dev-token` (dev only).
 

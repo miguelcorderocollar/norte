@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { useFeedbackActions, useThread, useThreads } from "@/lib/api"
+import { dock } from "@/lib/dock"
 import { sent } from "@/lib/sounds"
 import { ago } from "@/lib/time"
 import { cn } from "@/lib/utils"
@@ -185,7 +186,7 @@ function Thread({ id }: { id: number }) {
               {!items.length && <p className="py-10 text-center text-sm text-muted-foreground">{data.items.length ? "Nothing matches." : "No notes yet."}</p>}
             </div>
             {thread.status === "open" && (
-              <footer data-composer="note" className="shrink-0 border-t bg-background px-4 py-3">
+              <footer ref={dock} data-composer="note" className="shrink-0 border-t bg-background px-4 py-3">
                 <VoiceInput
                   placeholder="Add a note"
                   submitLabel="Add"
@@ -207,7 +208,7 @@ function Thread({ id }: { id: number }) {
                 <NoteDetail item={open} inbox={thread.isInbox} isNew={isNew} onClose={close} />
               </div>
             </div>
-            <footer data-composer="comment" className="shrink-0 border-t bg-background px-8 py-3">
+            <footer ref={dock} data-composer="comment" className="shrink-0 border-t bg-background px-8 py-3">
               <div className="mx-auto w-full max-w-2xl">
                 <NoteComment item={open} />
               </div>

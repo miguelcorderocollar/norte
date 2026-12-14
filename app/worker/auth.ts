@@ -107,6 +107,9 @@ function buildAuth(env: Env, origin: string) {
     secret: env.BETTER_AUTH_SECRET,
     database: env.DB,
     trustedOrigins: [origin],
+    // Names change only through PATCH /api/profile, which checks them (#192). Better Auth's own update-user would let
+    // anyone set any name or image URL (a tracking pixel in the admin's People list), so it's off.
+    disabledPaths: ["/update-user"],
     session: {
       expiresIn: SESSION_EXPIRES_IN,
       updateAge: SESSION_UPDATE_AGE,
