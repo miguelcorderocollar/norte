@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { Client } from "@modelcontextprotocol/sdk/client/index.js"
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js"
+import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js"
 import { beforeEach, describe, expect, it } from "vitest"
 import type { Env } from "./env"
 import { TOOL_SCOPE } from "@shared/model"
@@ -88,6 +89,19 @@ describe("one tool per tools/call (#83)", () => {
   it("registers only the called tool", () => {
     const tools = registered(buildServer({} as Env, client, ctx, "check"))
     expect(Object.keys(tools)).toEqual(["check"])
+  })
+
+  it("answers initialize with one tool exactly as with every tool", async () => {
+    const env = db()
+    const init = { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } } }
+    const quick = await post(env, init)
+    const server = buildServer(env, client, ctx)
+    expect(Object.keys(registered(server)).length).toBe(Object.keys(TOOL_SCOPE).length)
+    const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })
+    await server.connect(transport)
+    const full = await transport.handleRequest(new Request("http://localhost/mcp", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" }, body: JSON.stringify(init) }))
+    expect(quick).toEqual(await full.json())
+    expect(JSON.stringify(quick)).toContain('"tools"')
   })
 
   it("answers the call, and a later tools/list still lists every tool", async () => {

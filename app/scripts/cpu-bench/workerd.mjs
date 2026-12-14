@@ -137,8 +137,29 @@ async function setup() {
   }
   const cards = await (await call("/api/cards?status=waiting&limit=500", { headers: { Cookie: cookie } })).json()
   const threads = await (await call("/api/feedback", { headers: { Cookie: cookie } })).json()
+  const oauth = await oauthToken(call, cookie)
   await mf.dispose()
-  return { cookie, tokenOnly, key, waiting: cards.map((c) => c.id), threadId: (threads[0]?.thread ?? threads[0])?.id }
+  return { cookie, tokenOnly, key, oauth, waiting: cards.map((c) => c.id), threadId: (threads[0]?.thread ?? threads[0])?.id }
+}
+
+/** An OAuth access token for /mcp, the way Claude.ai gets one: register, authorize with PKCE, consent, token. */
+async function oauthToken(call, cookie) {
+  const redirect = "https://claude.ai/api/mcp/auth_callback"
+  const post = (body) => ({ method: "POST", headers: { "content-type": "application/json", origin: ORIGIN, cookie }, body: JSON.stringify(body) })
+  const where = async (res) => res.headers.get("location") ?? (await res.json().catch(() => ({}))).url ?? ""
+  const reg = await (await call("/api/auth/oauth2/register", post({ client_name: "Bench", redirect_uris: [redirect], token_endpoint_auth_method: "none", grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], scope: "read write" }))).json()
+  const verifier = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url")
+  const challenge = Buffer.from(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))).toString("base64url")
+  const resource = `${ORIGIN}/mcp`
+  const q = new URLSearchParams({ response_type: "code", client_id: reg.client_id, redirect_uri: redirect, scope: "read write", state: "s", code_challenge: challenge, code_challenge_method: "S256", resource })
+  const consent = await where(await call(`/api/auth/oauth2/authorize?${q}`, { headers: { cookie }, redirect: "manual" }))
+  const consentQuery = new URL(consent, ORIGIN).search.slice(1)
+  const approved = await (await call("/api/auth/oauth2/consent", post({ accept: true, scope: new URLSearchParams(consentQuery).get("scope"), oauth_query: consentQuery }))).json()
+  const code = new URL(approved.url ?? approved.redirectURI).searchParams.get("code")
+  const body = new URLSearchParams({ grant_type: "authorization_code", code, redirect_uri: redirect, client_id: reg.client_id, code_verifier: verifier, resource })
+  const tok = await (await call("/api/auth/oauth2/token", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body })).json()
+  if (!tok.access_token) throw new Error(`no OAuth token: ${JSON.stringify(tok)}`)
+  return tok.access_token
 }
 
 const rpcInit = (key, method, params) => ({
@@ -172,6 +193,10 @@ const ROUTES = {
   ],
   // Without force: the duplicate check runs, as for most real asks.
   "mcp ask (dedupe)": (s) => ["/mcp", rpcInit(s.key, "tools/call", { name: "ask", arguments: { project: "norte", ask: `Plan ${words()}?`, why: "Bench.", default_action: "Agent goes on.", kind: "direction", effort: "tap" } })],
+  "mcp oauth check": (s) => ["/mcp", rpcInit(s.oauth, "tools/call", { name: "check", arguments: { project: "norte", compact: true } })],
+  "mcp no token (401)": () => ["/mcp", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" }, body: "{}" }],
+  "oauth metadata": () => ["/.well-known/oauth-protected-resource/mcp", {}],
+  "oauth server metadata": () => ["/.well-known/oauth-authorization-server/api/auth", {}],
   "mcp ack": (s) => ["/mcp", rpcInit(s.key, "tools/call", { name: "ack", arguments: { card_id: s.waiting[s.waiting.length - 1 - used++], what_i_did: "Bench ack." } })],
   cron: () => ["/cdn-cgi/handler/scheduled?cron=*/15+*+*+*+*", {}],
 }
@@ -197,7 +222,7 @@ async function main() {
         const res = route === "cron" ? await mf.getWorker().then((w) => w.scheduled({ cron: "*/15 * * * *" })) : await mf.dispatchFetch(ORIGIN + path, init)
         if (res?.text) {
           await res.text()
-          if (res.status >= 400) throw new Error(`${route}: ${res.status}`)
+          if (res.status >= 400 && !route.includes("(401)")) throw new Error(`${route}: ${res.status}`)
         }
         const profile = await prof.stop()
         if (process.env.BENCH_PROF && k === 0 && i === 0) writeFileSync(`${process.env.BENCH_PROF}/${route.replace(/\W+/g, "-")}.cpuprofile`, JSON.stringify(profile))

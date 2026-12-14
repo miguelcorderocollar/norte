@@ -10,11 +10,10 @@ export function parseJson<T>(value: unknown, fallback: T): T {
 }
 
 export function slugify(input: string) {
+  // NFKD changes nothing in printable ASCII, and the first `normalize` in an isolate loads Unicode tables (about 1 ms, #83).
+  const plain = !/[^ -~]/.test(input)
   return (
-    input
-      .toLowerCase()
-      .normalize("NFKD")
-      .replace(/[̀-ͯ]/g, "")
+    (plain ? input.toLowerCase() : input.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, ""))
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-+|-+$/g, "")
       .slice(0, 60) || "inbox"

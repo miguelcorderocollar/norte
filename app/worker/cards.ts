@@ -235,6 +235,8 @@ export async function upsertProject(
 ) {
   const id = slugify(input.project)
   const existing = await getProject(env, id)
+  // Nothing to write: the project as just read (each D1 query is Worker CPU too, #83).
+  if (existing && !input.name && !input.description && !input.repoUrl) return existing
   const t = now()
   if (!existing) {
     if (await env.DB.prepare(`SELECT 1 AS x FROM projects WHERE id = ?`).bind(id).first()) throw new ProjectTakenError(id)
@@ -432,7 +434,7 @@ export type AskInput = {
 }
 
 export type AskOutcome =
-  | { outcome: "created"; card: Card; relationErrors?: string[] }
+  | { outcome: "created"; card: Card; project: Project; relationErrors?: string[] }
   | { outcome: "merged"; card: Card }
   | { outcome: "declined_before"; card: Card }
   | { outcome: "answered_before"; card: Card }
@@ -522,7 +524,8 @@ export async function askCard(env: Env, input: AskInput): Promise<AskOutcome> {
   const self = { type: "card" as const, id }
   if (input.follows !== undefined) await tie(addRelation(env, self, { type: "card", id: input.follows }, "follows", { by: who }))
   for (const f of [...new Set(input.fromFeedback ?? [])]) await tie(addRelation(env, self, { type: "feedback", id: f }, "from_feedback", { by: who }))
-  return { outcome: "created", card: (await getCard(env, id))!, relationErrors: relationErrors.length ? relationErrors : undefined }
+  // `project` is as it was before the card: its settings (stage, muted, interrupt) are current, its counts aren't.
+  return { outcome: "created", card: (await getCard(env, id))!, project, relationErrors: relationErrors.length ? relationErrors : undefined }
 }
 
 export async function updateCardByAgent(
@@ -871,26 +874,19 @@ export async function checkForAgent(env: Env, project: string | undefined, agent
   const projectId = project ? slugify(project) : null
   const where = projectId ? `AND c.project_id = ?` : ``
   const binds = projectId ? [me(env), projectId] : [me(env)]
-  const { results: answered } = await env.DB.prepare(
-    `${CARD_SELECT} WHERE c.project_id IN ${VISIBLE_PROJECTS} AND c.status = 'answered' ${where} ORDER BY c.answered_at`,
-  )
-    .bind(...binds)
-    .all()
-  const { results: outcomes } = await env.DB.prepare(
-    `${CARD_SELECT} WHERE c.project_id IN ${VISIBLE_PROJECTS} AND c.status IN ('declined','defaulted') AND c.delivered_at IS NULL ${where} ORDER BY c.updated_at`,
-  )
-    .bind(...binds)
-    .all()
-  const { results: needsInfo } = await env.DB.prepare(
-    `${CARD_SELECT} WHERE c.project_id IN ${VISIBLE_PROJECTS} AND c.status = 'needs_info' ${where} ORDER BY c.updated_at`,
-  )
-    .bind(...binds)
-    .all()
-  const waitingRow = await env.DB.prepare(
-    `SELECT COUNT(*) AS n FROM cards c WHERE c.project_id IN ${VISIBLE_PROJECTS} AND c.status = 'waiting' ${where}`,
-  )
-    .bind(...binds)
-    .first<{ n: number }>()
+  // Four reads in one batch: one round trip, and one D1 call's worth of CPU instead of four (#83).
+  const [a, o, n, w] = await env.DB.batch<Record<string, unknown>>([
+    env.DB.prepare(`${CARD_SELECT} WHERE c.project_id IN ${VISIBLE_PROJECTS} AND c.status = 'answered' ${where} ORDER BY c.answered_at`).bind(...binds),
+    env.DB.prepare(
+      `${CARD_SELECT} WHERE c.project_id IN ${VISIBLE_PROJECTS} AND c.status IN ('declined','defaulted') AND c.delivered_at IS NULL ${where} ORDER BY c.updated_at`,
+    ).bind(...binds),
+    env.DB.prepare(`${CARD_SELECT} WHERE c.project_id IN ${VISIBLE_PROJECTS} AND c.status = 'needs_info' ${where} ORDER BY c.updated_at`).bind(...binds),
+    env.DB.prepare(`SELECT COUNT(*) AS n FROM cards c WHERE c.project_id IN ${VISIBLE_PROJECTS} AND c.status = 'waiting' ${where}`).bind(...binds),
+  ])
+  const answered = a.results
+  const outcomes = o.results
+  const needsInfo = n.results
+  const waitingRow = w.results[0] as { n: number } | undefined
   const t = now()
   const fresh = [...answered, ...outcomes].filter((r) => r.delivered_at == null)
   if (fresh.length) {
