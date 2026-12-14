@@ -1,12 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
-import { Link, useLocation } from "react-router"
+import { useLocation } from "react-router"
 import { ArrowRight01Icon, Tick02Icon } from "@hugeicons/core-free-icons"
-import { TASK_CANT, TASK_DONE, TYPE_LABEL, type CardType, type ProjectAccent, type ProjectIcon } from "@shared/model"
+import { TASK_CANT, TASK_DONE, TYPE_LABEL, type CardType, type FeedbackStatus, type ProjectAccent, type ProjectIcon } from "@shared/model"
 import { useSaveSettings, useSettings } from "@/lib/api"
 import { lastInputWasKey } from "@/lib/motion"
 import { useIsPhone } from "@/lib/use-desktop"
 import { cn } from "@/lib/utils"
 import { closeWelcome, openWelcome, useWelcomeOpen, welcomeSuppressed } from "@/lib/welcome"
+import { AGENT_PICK_ICON, AgentPick } from "./agent-pick"
 import { ChoiceButton } from "./choice-button"
 import { Icon } from "./icons"
 import { Logo } from "./logo"
@@ -80,7 +81,7 @@ function useFirstVisit() {
 }
 
 type StepProps = { onDone: () => void }
-const STEPS: { id: string; title: string; body: string; Visual: (p: StepProps) => React.ReactNode }[] = [
+const STEPS: { id: string; title: string; body: React.ReactNode; Visual: () => React.ReactNode }[] = [
   {
     id: "norte",
     title: "Agents ask. You answer.",
@@ -90,13 +91,17 @@ const STEPS: { id: string; title: string; body: string; Visual: (p: StepProps) =
   {
     id: "cards",
     title: "Cards",
-    body: "A question, an offer, an approval or a task. Each comes with the agent's pick, and a default if you don't answer.",
+    body: (
+      <>
+        A question, an offer, an approval or a task. <AgentPick size={17} className="align-[-3px]" /> marks what the agent would choose.
+      </>
+    ),
     Visual: CardsVisual,
   },
   {
     id: "notes",
     title: "Notes",
-    body: "Type or say a thought at any time. It lands in a thread on its project. Agents read it, reply and mark it done.",
+    body: "Your feedback to agents: what you noticed, liked or want changed. They read it, reply and mark it done.",
     Visual: NotesVisual,
   },
   {
@@ -108,7 +113,7 @@ const STEPS: { id: string; title: string; body: string; Visual: (p: StepProps) =
   {
     id: "connect",
     title: "Connect an agent",
-    body: "Add Norte as an MCP server with a key. Claude.ai and ChatGPT need only the address.",
+    body: "Your agent opens Norte in your browser and you tap Allow. No key to copy.",
     Visual: ConnectVisual,
   },
 ]
@@ -192,7 +197,7 @@ function Tour({ onDone, nextRef }: StepProps & { nextRef: React.RefObject<HTMLBu
           <section key={s.id} aria-label={s.title} inert={i !== step} className="flex w-full shrink-0 snap-center snap-always flex-col gap-4 px-5">
             <div className="flex min-h-0 flex-1 flex-col justify-center overflow-hidden rounded-xl bg-background p-3.5">
               <div className="mx-auto w-full max-w-[21rem]">
-                <s.Visual onDone={onDone} />
+                <s.Visual />
               </div>
             </div>
             <div className="flex h-26 shrink-0 flex-col gap-1.5 md:h-21">
@@ -287,22 +292,39 @@ function CardsVisual() {
   )
 }
 
-/** A note of yours in a thread, and the agent's reply. */
+const NOTES: { text: string; tag?: string; status: FeedbackStatus; reply?: string }[] = [
+  { text: "The map feels slow the first time it opens.", tag: "Bug", status: "addressed", reply: "Cached the tiles. It opens in under a second now." },
+  { text: "Love the new offline mode.", status: "seen" },
+  { text: "Make the export button bigger.", tag: "UI", status: "in_progress" },
+]
+
+/** Three notes of yours (noticed, liked, want changed), each with where the agent has got to, and one reply. */
 function NotesVisual() {
   return (
     <div className="flex flex-col gap-2">
-      <p className="px-0.5 text-xs font-semibold text-muted-foreground">Trailmap · General</p>
-      <div className="flex flex-col gap-2 rounded-xl border bg-card p-3.5">
-        <p className="text-[15px] leading-snug font-semibold">The map feels slow the first time it opens.</p>
-        <div className="flex items-center gap-1.5">
-          <Badge variant="outline">Bug</Badge>
-          <StatusBadge status="addressed" />
-        </div>
-      </div>
-      <div className="ml-6 flex flex-col gap-0.5 rounded-xl border bg-card p-3.5">
-        <p className="text-xs text-muted-foreground">claude-code</p>
-        <p className="text-sm leading-snug">Cached the map tiles. It opens in under a second now.</p>
-      </div>
+      <p className="flex items-center gap-1.5 px-0.5 text-xs font-semibold text-muted-foreground">
+        You
+        <Icon icon={ArrowRight01Icon} size={13} aria-label="to" />
+        <Icon icon={AGENT_PICK_ICON} size={14} aria-hidden />
+        Trailmap's agents
+      </p>
+      <ul className="flex flex-col divide-y overflow-hidden rounded-xl border bg-card">
+        {NOTES.map((n) => (
+          <li key={n.text} className="flex flex-col gap-1.5 px-3.5 py-2.5">
+            <p className="text-sm leading-snug font-semibold">{n.text}</p>
+            <div className="flex items-center gap-1.5">
+              <StatusBadge status={n.status} />
+              {n.tag && <Badge variant="outline">{n.tag}</Badge>}
+            </div>
+            {n.reply && (
+              <p className="flex gap-1.5 text-[13px] leading-snug text-muted-foreground">
+                <Icon icon={AGENT_PICK_ICON} size={14} aria-label="Agent's reply" className="mt-0.5 shrink-0" />
+                {n.reply}
+              </p>
+            )}
+          </li>
+        ))}
+      </ul>
     </div>
   )
 }
@@ -347,18 +369,22 @@ function ProjectsVisual() {
   )
 }
 
-/** The three things a machine needs: a key, the address, the skill. Settings → Agents and keys has the commands. */
-function ConnectVisual({ onDone }: StepProps) {
+/** Connecting by sign-in: the address, a yes in the browser, the skill. Keys stay in Settings for agents that can't sign in. */
+function ConnectVisual() {
   return (
     <ol className="flex flex-col gap-3.5">
-      <ConnectStep n={1} title="Make a key for the machine">
-        <Button variant="outline" size="sm" className="self-start" nativeButton={false} render={<Link to="/settings/agents" />} onClick={onDone}>
-          Agents and keys
-          <Icon icon={ArrowRight01Icon} data-icon="inline-end" />
-        </Button>
-      </ConnectStep>
-      <ConnectStep n={2} title="Add the MCP server">
+      <ConnectStep n={1} title="Add the MCP address to your agent">
         <McpAddress wrap className="bg-card" />
+      </ConnectStep>
+      <ConnectStep n={2} title="Approve Norte in the browser">
+        <div className="flex items-center gap-2 rounded-xl border bg-card py-1.5 pr-1.5 pl-3">
+          <Icon icon={AGENT_PICK_ICON} size={16} aria-hidden className="shrink-0 text-muted-foreground" />
+          <span className="min-w-0 flex-1 truncate text-sm font-semibold">Claude Code</span>
+          <span className="inline-flex h-7 items-center gap-1 rounded-lg bg-primary px-2.5 text-xs font-semibold text-primary-foreground">
+            <Icon icon={Tick02Icon} size={13} aria-hidden />
+            Allow
+          </span>
+        </div>
       </ConnectStep>
       <ConnectStep n={3} title="Add the norte skill">
         <p className="text-sm leading-snug text-muted-foreground">It tells agents when to ask and when to check.</p>
