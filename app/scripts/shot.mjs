@@ -22,6 +22,8 @@
 //   --do <step>          repeatable, run in order after load:
 //       click:<sel>  fill:<sel>::<text>  type:<text>  press:<key>  focus:<sel>  hover:<sel>
 //       wait:<ms|sel>  goto:<path>  scroll:<px|sel>  resize:<width>  eval:<js>  shot:<name>
+//       freeze:<ms|off>  hold every animation and transition at <ms> into its run (also ones that start later),
+//                        so a shot can show the middle of a motion: freeze:0, click, freeze:120, shot
 //     <sel> is a Playwright selector (css, text=Answer, role=button[name="Filters"]); steps use the first visible match.
 //     With no shot: step, one screenshot is taken after the steps.
 import { existsSync, mkdirSync } from "node:fs"
@@ -265,12 +267,14 @@ async function run() {
             out,
             `${slug(path)}-${width}-${theme}${extra ? `-${slug(extra)}` : ""}.png`
           )
+        let frozen = false
         const shoot = async (extra) => {
           const file = name(extra)
           const opts = {
             path: file,
             fullPage: !!o.full,
-            animations: "disabled",
+            // Playwright finishes every animation before a shot. A freeze: step wants them where it put them.
+            animations: frozen ? "allow" : "disabled",
             timeout: 15_000,
           }
           // A dev server that just re-bundled a dependency reloads the page once; try again after it settles.
@@ -341,7 +345,27 @@ async function run() {
                 `eval ${label}:`,
                 JSON.stringify(await page.evaluate(arg))
               )
-            else if (verb === "shot") {
+            else if (verb === "freeze") {
+              // Hold every animation and transition at <ms> into its run, also ones that start later, so a
+              // shot shows the middle of a motion. freeze:off lets them run again.
+              frozen = arg !== "off"
+              await page.evaluate((ms) => {
+                window.__freezeAt = ms
+                if (ms === null)
+                  return document.getAnimations().forEach((a) => a.play())
+                if (window.__freezing) return
+                window.__freezing = true
+                const tick = () => {
+                  if (window.__freezeAt !== null)
+                    for (const a of document.getAnimations()) {
+                      a.pause()
+                      a.currentTime = window.__freezeAt
+                    }
+                  requestAnimationFrame(tick)
+                }
+                tick()
+              }, frozen ? Number(arg) : null)
+            } else if (verb === "shot") {
               shotStep = true
               await page.waitForTimeout(150)
               await shoot(arg || "step")

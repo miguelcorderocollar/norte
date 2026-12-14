@@ -21,6 +21,14 @@
     --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
     --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
     --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+    /* A small overshoot, then settle: the tab bar's pill and its icon (#203). */
+    --ease-spring: cubic-bezier(0.3, 1.2, 0.5, 1);
+    --animate-tab-pop: tab-pop 280ms var(--ease-spring);
+    @keyframes tab-pop {
+        from {
+            scale: 0.8;
+        }
+    }
 }
 
 @theme inline {
