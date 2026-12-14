@@ -1,7 +1,7 @@
 import { Markdown } from "@/components/markdown"
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Link } from "react-router"
-import { ArrowRight01Icon, GitBranchIcon, MoreHorizontalIcon, Robot01Icon } from "@hugeicons/core-free-icons"
+import { ArrowRight01Icon, Edit02Icon, GitBranchIcon, MoreHorizontalIcon, Robot01Icon } from "@hugeicons/core-free-icons"
 import { STATUS_LABEL, TASK_CANT, TASK_DONE, TYPE_LABEL, effortLabel, kindLabel, type Card, type Followup } from "@shared/model"
 import { Button } from "@/components/ui/button"
 import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from "@/components/ui/drawer"
@@ -26,6 +26,7 @@ import { ChoiceButton } from "./choice-button"
 import { LinkToDialog } from "./link-picker"
 import { RelationChips } from "./relation-chips"
 import { VoiceInput } from "./voice-input"
+import { answerParts, replyPlaceholder, toggleOwn } from "@/lib/own-answer"
 import { CantNote } from "./cant-note"
 import { focusReply, onCardCommand } from "./desktop/keys"
 import type { VoiceNote } from "@/lib/voice-note"
@@ -90,6 +91,9 @@ function CardForm({ card, onDone, draft, hideContext }: Props & { draft?: Stored
   const [picked, setPicked] = useState<string | null>(draft?.picked ?? null)
   const [mode, setMode] = useState<Mode>(draft?.mode ?? "reply")
   const [typed, setTyped] = useState(false)
+  // "Other…" was tapped: skip the choices and write your own answer.
+  const [own, setOwn] = useState(false)
+  const replyRef = useRef<HTMLDivElement>(null)
   const [appliedDraft, setAppliedDraft] = useState(draft?.n ?? 0)
   if (draft && draft.n !== appliedDraft) {
     // A send for this card failed while the form was open: restore it only if you haven't started something new.
@@ -124,6 +128,7 @@ function CardForm({ card, onDone, draft, hideContext }: Props & { draft?: Stored
     })
     setChanging(false)
     setPicked(null)
+    setOwn(false)
     sent("answer")
     onDone?.("answered")
   }
@@ -174,7 +179,10 @@ function CardForm({ card, onDone, draft, hideContext }: Props & { draft?: Stored
         title: "Note added",
         description: "The agents see it next time they check. The card is still waiting.",
       })
-    } else answer(picked ?? undefined, text, via, voice)
+    } else {
+      const parts = answerParts(picked, text)
+      answer(parts?.choice, parts?.text, via, voice)
+    }
   }
 
   // A and D from the keyboard: the two rare actions that otherwise sit behind the three dots.
@@ -247,11 +255,32 @@ function CardForm({ card, onDone, draft, hideContext }: Props & { draft?: Stored
                 keyHint={i < 4 ? i + 1 : undefined}
                 onClick={() => {
                   setPicked(selected ? null : c)
+                  setOwn(false)
                   setMode("reply")
                 }}
               />
             )
           })}
+          {/* The way out when no choice fits: marks "your own words" and puts the cursor in the box. */}
+          <button
+            type="button"
+            aria-pressed={own}
+            data-testid="own-answer"
+            className={cn(
+              "flex min-h-12 items-center gap-3 rounded-lg border border-dashed border-input bg-transparent px-4 py-3 text-left text-[15px] font-semibold text-muted-foreground transition-colors duration-150 hover:bg-muted/60 hover:text-foreground",
+              own && "border-solid border-primary bg-accent text-accent-foreground hover:bg-accent hover:text-accent-foreground",
+            )}
+            onClick={() => {
+              const next = toggleOwn(own, picked)
+              setOwn(next.own)
+              setPicked(next.picked)
+              setMode("reply")
+              if (next.own) requestAnimationFrame(() => replyRef.current?.querySelector("textarea")?.focus())
+            }}
+          >
+            <Icon icon={Edit02Icon} size={18} className="shrink-0" />
+            Other…
+          </button>
         </div>
       )}
 
@@ -313,7 +342,7 @@ function CardForm({ card, onDone, draft, hideContext }: Props & { draft?: Stored
 
           {/* One input. Replying is the default; the dots switch it to a question or a note, and a label says so. */}
           {!isTask && (
-            <div className="flex flex-col gap-2">
+            <div ref={replyRef} className="flex flex-col gap-2">
               {mode !== "reply" && (
                 <div className="flex items-center justify-between gap-2 text-sm">
                   <span className="font-bold">{m.label}</span>
@@ -323,9 +352,7 @@ function CardForm({ card, onDone, draft, hideContext }: Props & { draft?: Stored
                 </div>
               )}
               <VoiceInput
-                placeholder={
-                  mode === "reply" ? (picked ? `Add a note to "${picked}" (optional)` : card.choices.length ? "Or say it in your own words" : m.placeholder) : m.placeholder
-                }
+                placeholder={replyPlaceholder({ mode, picked, own, hasChoices: card.choices.length > 0, base: m.placeholder })}
                 submitLabel={mode === "reply" && picked ? "Send with note" : m.send}
                 seed={draft && { n: draft.n, text: draft.text }}
                 onTyped={setTyped}
