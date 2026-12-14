@@ -1,20 +1,22 @@
 import { useState } from "react"
-import { useLocation, useSearchParams } from "react-router"
-import { ArrowDown01Icon, Search01Icon } from "@hugeicons/core-free-icons"
-import { EFFORTS, KINDS, PRIORITIES, type Card } from "@shared/model"
+import { Link, useLocation, useSearchParams } from "react-router"
+import { ArrowDown01Icon, FilterHorizontalIcon, Search01Icon, UnfoldLessIcon, UnfoldMoreIcon } from "@hugeicons/core-free-icons"
+import { PRIORITIES, type Card } from "@shared/model"
 import { PageHeader } from "@/components/app-shell"
+import { CardFilterFields, filterCount, readCardFilters, type Group } from "@/components/card-filters"
 import { CardRow } from "@/components/card-row"
 import { FlipList } from "@/components/flip-list"
 import { TaskRow } from "@/components/task-row"
 import { Icon } from "@/components/icons"
 import { ProjectMark } from "@/components/project-icon"
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
+import { Button } from "@/components/ui/button"
+import { Drawer, DrawerContent, DrawerFooter, DrawerHeader, DrawerTitle } from "@/components/ui/drawer"
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group"
-import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { useCards, useProjects } from "@/lib/api"
+import { useCollapsed } from "@/lib/collapsed"
 import { swipeTarget, useSwipeTabs } from "@/lib/swipe-tabs"
 import { cn } from "@/lib/utils"
 
@@ -27,7 +29,7 @@ export const STATUS_TABS = {
 } as const
 export type Tab = keyof typeof STATUS_TABS
 
-export type Group = "project" | "priority"
+export type { Group }
 
 /** Cards in groups, each group in the order of the list (projects by first appearance, priorities high to low). */
 export function groupCards(cards: Card[], by: Group) {
@@ -42,22 +44,29 @@ export function groupCards(cards: Card[], by: Group) {
   return list
 }
 
-function GroupHeader({ by, group }: { by: Group; group: { key: string; cards: Card[] } }) {
+/** The Cards filters as the one-at-a-time deck reads them, so "Answer" goes through the cards on screen. */
+export function deckSearch(params: URLSearchParams) {
+  const next = new URLSearchParams()
+  for (const key of ["project", "kind", "effort", "priority", "blocking", "q"]) {
+    const v = params.get(key)
+    if (v) next.set(key, v)
+  }
+  const s = next.toString()
+  return s ? `?${s}` : ""
+}
+
+/** A group's name and count. Tap it to fold the group away or open it again. */
+function GroupHeader({ by, group, folded, onToggle }: { by: Group; group: { key: string; cards: Card[] }; folded: boolean; onToggle: () => void }) {
   const first = group.cards[0]
   return (
-    <div className="flex items-center gap-2 px-1 pt-2">
-      {by === "project" ? (
-        <>
-          <ProjectMark name={first.projectName} icon={first.projectIcon} accent={first.projectAccent} imageUrl={first.projectIconUrl} />
-          <h2 className="font-heading text-sm font-medium">{first.projectName}</h2>
-        </>
-      ) : (
-        <h2 className="font-heading text-sm font-medium">
-          {PRIORITIES.find((p) => p.id === group.key)?.label ?? group.key} priority
-        </h2>
-      )}
-      <span className="text-xs text-muted-foreground">{group.cards.length}</span>
-    </div>
+    <h2 className="pt-2">
+      <button type="button" aria-expanded={!folded} onClick={onToggle} className="flex min-h-9 w-full items-center gap-2 rounded-lg px-1 text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
+        {by === "project" && <ProjectMark name={first.projectName} icon={first.projectIcon} accent={first.projectAccent} imageUrl={first.projectIconUrl} />}
+        <span className="truncate font-heading text-sm font-medium">{by === "project" ? first.projectName : `${PRIORITIES.find((p) => p.id === group.key)?.label ?? group.key} priority`}</span>
+        <span className="text-xs text-muted-foreground">{group.cards.length}</span>
+        <Icon icon={ArrowDown01Icon} size={16} className={cn("ml-auto text-muted-foreground transition-transform duration-150", folded && "-rotate-90")} />
+      </button>
+    </h2>
   )
 }
 
@@ -65,13 +74,10 @@ function GroupHeader({ by, group }: { by: Group; group: { key: string; cards: Ca
 export function CardsPage() {
   const [params, setParams] = useSearchParams()
   const tab = (params.get("tab") as Tab) || "waiting"
-  const project = params.get("project") ?? ""
-  const kinds = params.get("kind")?.split(",").filter(Boolean) ?? []
-  const efforts = params.get("effort")?.split(",").filter(Boolean) ?? []
-  const priorities = params.get("priority")?.split(",").filter(Boolean) ?? []
+  const filters = readCardFilters(params)
+  const { project, kinds, efforts, priorities, group } = filters
   const q = params.get("q") ?? ""
   const blocking = params.get("blocking") === "1"
-  const group: Group = params.get("group") === "priority" ? "priority" : "project"
 
   const set = (key: string, value: string | string[] | null) => {
     const next = new URLSearchParams(params)
@@ -80,11 +86,15 @@ export function CardsPage() {
     else next.delete(key)
     setParams(next, { replace: true })
   }
+  const clear = () => {
+    const next = new URLSearchParams(params)
+    for (const key of ["project", "priority", "kind", "effort"]) next.delete(key)
+    setParams(next, { replace: true })
+  }
 
-  // Filters fold away (docs/brand.md: extra detail on tap). The button says how many are on.
+  // Filters wait in one sheet (docs/brand.md: extra detail on tap). The button says how many are on.
   const [filtersOpen, setFiltersOpen] = useState(false)
-  const active = kinds.length + efforts.length + priorities.length + (group === "priority" ? 1 : 0)
-  const showFilters = filtersOpen
+  const active = filterCount(filters)
 
   const { search } = useLocation()
   const tabKeys = Object.keys(STATUS_TABS) as Tab[]
@@ -108,15 +118,27 @@ export function CardsPage() {
     order: tab === "waiting" || tab === "tasks" ? "focus" : "recent",
   })
 
-  const shown = cards.data ? groupCards(cards.data, group) : []
+  const groups = cards.data ? groupCards(cards.data, group) : []
+  const collapsed = useCollapsed(`cards.${group}`)
+  const groupKeys = groups.map((g) => g.key)
+  const allFolded = collapsed.all(groupKeys)
   // The order on screen: opening a card from here carries it, so answering moves on to the next one down.
-  const queue = { queue: shown.flatMap((g) => g.cards.map((c) => c.id)), list: `/cards${search}` }
-
-  const projectItems = [{ value: "", label: "All projects" }, ...(projects.data ?? []).map((p) => ({ value: p.id, label: p.name }))]
+  const queue = { queue: groups.flatMap((g) => (collapsed.has(g.key) ? [] : g.cards.map((c) => c.id))), list: `/cards${search}` }
+  const count = cards.data?.length
 
   return (
     <div className="flex flex-col gap-4">
-      <PageHeader title="Cards" />
+      <PageHeader
+        title="Cards"
+        action={
+          // One at a time, through what the list shows. Only Waiting has cards to answer.
+          tab === "waiting" && count ? (
+            <Button nativeButton={false} className="lg:hidden" render={<Link to={`/focus${deckSearch(params)}`} state={{ back: { to: `/cards${search}`, label: "Cards" } }} />}>
+              Answer
+            </Button>
+          ) : undefined
+        }
+      />
 
       <Tabs value={tab} onValueChange={(v) => set("tab", v === "waiting" ? null : String(v))}>
         <TabsList className="w-full">
@@ -128,102 +150,68 @@ export function CardsPage() {
         </TabsList>
       </Tabs>
 
-      <div className="flex flex-col gap-3">
-        <div className="flex gap-2">
-          <InputGroup className="flex-1">
-            <InputGroupInput placeholder="Search" defaultValue={q} onChange={(e) => set("q", e.target.value || null)} />
-            <InputGroupAddon>
-              <Icon icon={Search01Icon} />
-            </InputGroupAddon>
-          </InputGroup>
-          <Select items={projectItems} value={project} onValueChange={(v) => set("project", (v as string) || null)}>
-            <SelectTrigger className="w-40 shrink-0">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectGroup>
-                {projectItems.map((p) => (
-                  <SelectItem key={p.value} value={p.value}>
-                    {p.label}
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => setFiltersOpen((v) => !v)}
-          aria-expanded={showFilters}
-          className="flex items-center gap-1 self-start text-sm font-bold text-brand underline-offset-4 hover:underline"
-        >
-          {active ? `Filters · ${active}` : "Filters"}
-          <Icon icon={ArrowDown01Icon} size={16} className={cn("transition-transform duration-150", showFilters && "rotate-180")} />
-        </button>
-        {showFilters && (
-          <div className="flex flex-col gap-3 rounded-xl border bg-card p-3 animate-in fade-in slide-in-from-top-1 duration-150">
-        <div className="flex items-center gap-2">
-          <span className="text-xs text-muted-foreground">Group by</span>
-          <ToggleGroup variant="outline" size="sm" value={[group]} onValueChange={(v) => v[0] && set("group", v[0] === "project" ? null : String(v[0]))}>
-            <ToggleGroupItem value="project">
-              Project
-            </ToggleGroupItem>
-            <ToggleGroupItem value="priority">
-              Priority
-            </ToggleGroupItem>
-          </ToggleGroup>
-        </div>
-
-        <div>
-          <ToggleGroup multiple variant="outline" size="sm" className="flex-wrap" value={kinds} onValueChange={(v) => set("kind", v as string[])}>
-            {KINDS.map((k) => (
-              <ToggleGroupItem key={k.id} value={k.id}>
-                {k.label}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-        </div>
-        <ToggleGroup multiple variant="outline" size="sm" value={priorities} onValueChange={(v) => set("priority", v as string[])}>
-          {PRIORITIES.map((p) => (
-            <ToggleGroupItem key={p.id} value={p.id}>
-              {p.label} priority
-            </ToggleGroupItem>
-          ))}
-        </ToggleGroup>
-        <ToggleGroup multiple variant="outline" size="sm" value={efforts} onValueChange={(v) => set("effort", v as string[])}>
-          {EFFORTS.map((e) => (
-            <ToggleGroupItem key={e.id} value={e.id}>
-              {e.label}
-            </ToggleGroupItem>
-          ))}
-        </ToggleGroup>
-          </div>
+      <div className="flex gap-2">
+        <InputGroup className="min-w-0 flex-1">
+          <InputGroupInput placeholder="Search" defaultValue={q} onChange={(e) => set("q", e.target.value || null)} />
+          <InputGroupAddon>
+            <Icon icon={Search01Icon} />
+          </InputGroupAddon>
+        </InputGroup>
+        <Button variant="outline" size={active ? "default" : "icon"} className={cn(active > 0 && "text-brand")} aria-label={active ? `Filters: ${active} on` : "Filters"} onClick={() => setFiltersOpen(true)}>
+          <Icon icon={FilterHorizontalIcon} size={18} />
+          {active > 0 && active}
+        </Button>
+        {groups.length > 1 && (
+          <Button variant="outline" size="icon" aria-label={allFolded ? "Expand all groups" : "Collapse all groups"} title={allFolded ? "Expand all" : "Collapse all"} onClick={() => collapsed.toggleAll(groupKeys)}>
+            <Icon icon={allFolded ? UnfoldMoreIcon : UnfoldLessIcon} size={18} />
+          </Button>
         )}
       </div>
+
+      <Drawer open={filtersOpen} onOpenChange={setFiltersOpen}>
+        <DrawerContent>
+          <DrawerHeader className="flex-row items-center justify-between text-left!">
+            <DrawerTitle className="text-lg font-extrabold">Filters</DrawerTitle>
+            {active > 0 && (
+              <Button variant="ghost" size="sm" className="-mr-2 text-muted-foreground" onClick={clear}>
+                Clear
+              </Button>
+            )}
+          </DrawerHeader>
+          <div className="flex min-h-0 flex-col gap-4 overflow-y-auto px-4 pt-3 pb-4">
+            <CardFilterFields value={filters} set={set} projects={projects.data} />
+          </div>
+          <DrawerFooter>
+            <Button size="lg" className="h-12 text-base" onClick={() => setFiltersOpen(false)}>
+              {count === undefined ? "Show cards" : count === 1 ? "Show 1 card" : `Show ${count} cards`}
+            </Button>
+          </DrawerFooter>
+        </DrawerContent>
+      </Drawer>
 
       {/* Swipe sideways to change tab (phone). The list keeps scrolling up and down as usual. */}
       <div className="flex min-h-[60svh] flex-col gap-5" {...swipe}>
       {cards.isLoading ? (
         <div className="flex flex-col gap-2">
           {[0, 1, 2].map((i) => (
-            <Skeleton key={i} className="h-20 w-full rounded-2xl" />
+            <Skeleton key={i} className="h-16 w-full rounded-2xl" />
           ))}
         </div>
       ) : cards.data?.length ? (
         // Rows and group headers move as one list: a snoozed or answered row fades while the rest close the gap.
         // Keyed by the URL: a tab or filter change swaps the list at once instead of crossfading two lists.
         <FlipList key={search} className="flex flex-col gap-2" items=":scope > section > *">
-          {shown.map((g) => (
+          {groups.map((g) => (
             <section key={g.key} className="flex flex-col gap-2">
-              <GroupHeader by={group} group={g} />
-              {g.cards.map((c) =>
-                tab === "tasks" ? (
-                  <TaskRow key={c.id} card={c} queue={queue} hideProject={group === "project"} />
-                ) : (
-                <CardRow key={c.id} card={c} queue={queue} quickSnooze hideProject={group === "project"} hidePriority={group === "priority"} />
-                ),
-              )}
+              <GroupHeader by={group} group={g} folded={collapsed.has(g.key)} onToggle={() => collapsed.toggle(g.key)} />
+              {!collapsed.has(g.key) &&
+                g.cards.map((c) =>
+                  tab === "tasks" ? (
+                    <TaskRow key={c.id} card={c} queue={queue} hideProject={group === "project"} />
+                  ) : (
+                    <CardRow key={c.id} card={c} queue={queue} quickSnooze hideProject={group === "project"} hidePriority={group === "priority"} />
+                  ),
+                )}
             </section>
           ))}
         </FlipList>
@@ -231,8 +219,15 @@ export function CardsPage() {
         <Empty className="rounded-3xl border border-dashed">
           <EmptyHeader>
             <EmptyTitle>Nothing matches</EmptyTitle>
-            <EmptyDescription>Try fewer filters.</EmptyDescription>
+            {!active && <EmptyDescription>Try another tab or search.</EmptyDescription>}
           </EmptyHeader>
+          {active > 0 && (
+            <EmptyContent>
+              <Button variant="outline" onClick={clear}>
+                Clear filters
+              </Button>
+            </EmptyContent>
+          )}
         </Empty>
       )}
       </div>

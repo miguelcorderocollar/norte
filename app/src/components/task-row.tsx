@@ -22,6 +22,8 @@ export function TaskRow({ card, hideProject = false, queue }: { card: Card; hide
   const later = !!card.deferredUntil && card.deferredUntil > Date.now()
   const open = card.status === "waiting" || card.status === "needs_info"
 
+  const bits = [card.blocking && open && "Blocking", later && "Later"].filter(Boolean)
+
   const finish = (choice: string) => {
     answer.mutate({ id: card.id, answer: { choice, via: "tap" } })
     toast.add({ title: choice === TASK_DONE ? "Marked done" : "Marked can't do" })
@@ -37,8 +39,8 @@ export function TaskRow({ card, hideProject = false, queue }: { card: Card; hide
           </span>
         )}
         <span className="flex min-w-0 flex-col gap-0.5">
-          <span className="line-clamp-2 text-sm font-medium">{card.ask}</span>
-          <span className="truncate text-xs text-muted-foreground">{[card.blocking && open && "Blocking", later && "Later", ago(card.updatedAt)].filter(Boolean).join(" · ")}</span>
+          <span className="line-clamp-3 text-sm font-medium">{card.ask}</span>
+          {bits.length > 0 && <span className="truncate text-xs text-muted-foreground">{bits.join(" · ")}</span>}
         </span>
       </Link>
       {open && <p className="truncate text-xs text-muted-foreground">Defaults {ago(card.defaultAt)}</p>}

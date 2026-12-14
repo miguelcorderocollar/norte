@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react"
-import { Link, useNavigate, useSearchParams } from "react-router"
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router"
 import { ArrowLeft01Icon, ArrowRight01Icon, CheckmarkCircle02Icon } from "@hugeicons/core-free-icons"
 import { kindLabel, type Card } from "@shared/model"
 import { CardView } from "@/components/card-view"
@@ -25,8 +25,14 @@ export function FocusPage() {
   const [params] = useSearchParams()
   const navigate = useNavigate()
   const project = params.get("project") ?? undefined
-  const kind = params.get("kind") ?? undefined
-  const effort = params.get("effort") ?? undefined
+  // The Cards list hands over its filters, so several kinds, efforts or priorities can be on at once.
+  const list = (key: string) => params.get(key)?.split(",").filter(Boolean) ?? []
+  const kinds = list("kind")
+  const efforts = list("effort")
+  const priorities = list("priority")
+  const q = params.get("q") ?? undefined
+  // Where the way out leads: Home, or the list that opened this (Cards, with its filters).
+  const back = (useLocation().state as { back?: { to: string; label: string } } | null)?.back ?? { to: "/", label: "Home" }
   const blocking = params.get("blocking") === "1"
   const random = params.get("order") === "random"
   // Freeze the queue's order for this visit, and skip cards already handled.
@@ -48,8 +54,10 @@ export function FocusPage() {
     status: ["waiting"],
     excludeType: ["task"],
     project,
-    kind: kind ? [kind] : undefined,
-    effort: effort ? [effort] : undefined,
+    kind: kinds.length ? kinds : undefined,
+    effort: efforts.length ? efforts : undefined,
+    priority: priorities.length ? priorities : undefined,
+    q,
     blocking,
     order: random ? "random" : "focus",
     limit: 50,
@@ -71,9 +79,9 @@ export function FocusPage() {
 
   const title = project
     ? (data?.[0]?.projectName ?? project)
-    : kind
-      ? kindLabel(kind)
-      : effort === "tap"
+    : kinds.length === 1
+      ? kindLabel(kinds[0])
+      : efforts.length === 1 && efforts[0] === "tap"
         ? "Something quick"
         : blocking
           ? "Unblock something"
@@ -177,9 +185,9 @@ export function FocusPage() {
   return (
     <div className="flex flex-col gap-2 lg:gap-3">
       <div className="flex items-center justify-between gap-2">
-        <Button variant="ghost" size="sm" className="-ml-2 lg:hidden" onClick={() => navigate("/")}>
+        <Button variant="ghost" size="sm" className="-ml-2 lg:hidden" onClick={() => navigate(back.to)}>
           <Icon icon={ArrowLeft01Icon} data-icon="inline-start" />
-          Home
+          {back.label}
         </Button>
         <span className="text-sm text-muted-foreground">{title}</span>
       </div>
@@ -220,8 +228,8 @@ export function FocusPage() {
             </EmptyDescription>
           </EmptyHeader>
           <EmptyContent>
-            <Button nativeButton={false} render={<Link to="/" />}>
-              Back home
+            <Button nativeButton={false} render={<Link to={back.to} />}>
+              {back.to === "/" ? "Back home" : `Back to ${back.label}`}
             </Button>
           </EmptyContent>
         </Empty>

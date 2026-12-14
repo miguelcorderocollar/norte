@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react"
 import { lastInputWasKey } from "@/lib/motion"
 import { cn } from "@/lib/utils"
-import { Compass } from "../icons"
+import { ArrowDown01Icon } from "@hugeicons/core-free-icons"
+import { Compass, Icon } from "../icons"
 
 /** Two panes that fill the window: a list with its own scroll on the left, the chosen thing on the right. */
 export function TwoPane({ list, detail }: { list: React.ReactNode; detail: React.ReactNode }) {
@@ -32,8 +33,19 @@ export function PaneTitle({ children, action }: { children: React.ReactNode; act
   )
 }
 
-export function GroupLabel({ children }: { children: React.ReactNode }) {
-  return <h2 className="sticky top-0 z-10 flex items-center gap-2 border-b bg-card px-4 py-1.5 text-xs font-semibold text-muted-foreground">{children}</h2>
+/** A group's name over its rows. With `onToggle` it is a button that folds the group away, and shows the count. */
+export function GroupLabel({ children, folded, count, onToggle }: { children: React.ReactNode; folded?: boolean; count?: number; onToggle?: () => void }) {
+  const look = "flex items-center gap-2 px-4 py-1.5 text-xs font-semibold text-muted-foreground"
+  if (!onToggle) return <h2 className={cn("sticky top-0 z-10 border-b bg-card", look)}>{children}</h2>
+  return (
+    <h2 className="sticky top-0 z-10 border-b bg-card">
+      <button type="button" aria-expanded={!folded} onClick={onToggle} className={cn(look, "w-full text-left outline-none hover:text-foreground focus-visible:bg-muted/60")}>
+        {children}
+        {count !== undefined && <span className="font-normal">{count}</span>}
+        <Icon icon={ArrowDown01Icon} size={14} className={cn("ml-auto", folded && "-rotate-90")} />
+      </button>
+    </h2>
+  )
 }
 
 /** A list row's look: flat, a hairline under it, a soft fill on hover, the brand fill and a bar when it's the one on the right. */

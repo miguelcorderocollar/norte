@@ -1,10 +1,12 @@
 import { Markdown } from "@/components/markdown"
 import { useEffect, useState } from "react"
 import { Link } from "react-router"
-import { ArrowDown01Icon, ArrowUp01Icon, GitBranchIcon, MoreHorizontalIcon, Robot01Icon, Tick02Icon } from "@hugeicons/core-free-icons"
+import { ArrowRight01Icon, GitBranchIcon, MoreHorizontalIcon, Robot01Icon, Tick02Icon } from "@hugeicons/core-free-icons"
 import { STATUS_LABEL, TASK_CANT, TASK_DONE, TYPE_LABEL, effortLabel, kindLabel, type Card, type Followup } from "@shared/model"
 import { Button } from "@/components/ui/button"
 import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from "@/components/ui/drawer"
+import { useIsDesktop } from "@/lib/use-desktop"
+import { useByKey } from "@/lib/motion"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Kbd } from "@/components/ui/kbd"
@@ -209,7 +211,7 @@ function CardForm({ card, onDone, draft, hideContext }: Props & { draft?: Stored
         <CardMeta card={card} />
         <h2 className="text-[22px] leading-snug font-extrabold tracking-tight text-balance md:text-2xl">{card.ask}</h2>
         <Markdown className="text-[15px] leading-relaxed text-muted-foreground">{card.why}</Markdown>
-        {card.details && <MoreContext details={card.details} />}
+        {card.details && <MoreContext details={card.details} title={card.ask} />}
         {card.followups.length > 0 && <Followups followups={card.followups} />}
       </div>
 
@@ -279,19 +281,26 @@ function CardForm({ card, onDone, draft, hideContext }: Props & { draft?: Stored
                 <KeyHint>↵</KeyHint>
               </Button>
             ) : hasPick ? (
+              // The main button says what it sends: the agent's pick, in full, over two lines if it needs them.
               <Button
                 size="lg"
                 data-kbd="yours"
-                className="h-12 min-w-0 flex-1 text-base"
+                className="h-auto min-h-14 min-w-0 flex-1 justify-between gap-3 px-4 py-2.5 text-left whitespace-normal"
                 onClick={() => answer(pickIsChoice ? card.recommended! : undefined, pickIsChoice ? undefined : `Go with your pick: ${card.recommended}`)}
               >
-                <span className="truncate">Go with yours{pickIsChoice ? `: ${card.recommended}` : ""}</span>
-                <KeyHint>Y</KeyHint>
+                <span className="flex min-w-0 flex-col gap-0.5">
+                  <span className="text-xs leading-tight font-semibold">Go with the agent's pick</span>
+                  <span className="line-clamp-2 text-[17px] leading-snug font-extrabold">{card.recommended}</span>
+                </span>
+                <span className="flex shrink-0 items-center gap-2">
+                  <KeyHint>Y</KeyHint>
+                  <Icon icon={ArrowRight01Icon} size={20} />
+                </span>
               </Button>
             ) : (
               <span className="flex-1" />
             )}
-            <Button size="lg" variant="outline" data-kbd="more" className="size-12 shrink-0 p-0" aria-label="More: not now, ask for more, decline" title="More (M)" onClick={() => setMoreOpen(true)}>
+            <Button size="lg" variant="outline" data-kbd="more" className="h-auto min-h-12 w-12 shrink-0 p-0" aria-label="More: not now, ask for more, decline" title="More (M)" onClick={() => setMoreOpen(true)}>
               <Icon icon={MoreHorizontalIcon} size={22} />
             </Button>
           </div>
@@ -475,17 +484,55 @@ function SheetRow({ title, hint, keys, destructive, onClick }: { title: string; 
   )
 }
 
-/** The second level of context: there when you want it, out of the way when you don't. */
-export function MoreContext({ details }: { details: string }) {
+/**
+ * The second level of context, one tap away: a bottom sheet on the phone, a dialog on a desktop (C opens and closes it).
+ * The card stays put underneath, so there is nothing to fold back. Images and diagrams inside still open the zoom viewer.
+ */
+export function MoreContext({ details, title }: { details: string; title: string }) {
   const [open, setOpen] = useState(false)
+  const desktop = useIsDesktop()
+  // Opened with C, it appears at once; opened by a click, it animates.
+  const byKey = useByKey(open)
+
+  // An open dialog owns the keys, so C is heard here to close it again.
+  useEffect(() => {
+    if (!open || !desktop) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.repeat || e.isComposing || e.metaKey || e.ctrlKey || e.altKey || e.key.toLowerCase() !== "c") return
+      e.preventDefault()
+      setOpen(false)
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [open, desktop])
+
+  const body = <Markdown className="text-[15px] leading-relaxed">{details}</Markdown>
   return (
-    <div className="flex flex-col gap-2">
-      <button type="button" data-kbd="context" className="flex items-center gap-1 self-start text-sm font-bold text-brand underline-offset-4 hover:underline" aria-expanded={open} onClick={() => setOpen(!open)}>
-        {open ? "Less context" : "More context"}
-        <Icon icon={open ? ArrowUp01Icon : ArrowDown01Icon} size={16} />
+    <>
+      <button type="button" data-kbd="context" className="flex items-center gap-1 self-start text-sm font-bold text-brand underline-offset-4 hover:underline" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+        More context
+        <Icon icon={ArrowRight01Icon} size={16} />
       </button>
-      {open && <Markdown className="rounded-xl border bg-card p-4 text-sm leading-relaxed">{details}</Markdown>}
-    </div>
+      {desktop ? (
+        <Dialog open={open} onOpenChange={setOpen}>
+          <DialogContent className={cn("flex max-h-[calc(100svh-4rem)] flex-col gap-4 sm:max-w-2xl", byKey && "animate-none!")} overlayClassName={byKey ? "animate-none!" : undefined}>
+            <DialogHeader>
+              <DialogTitle className="line-clamp-2 pr-8 leading-snug">{title}</DialogTitle>
+            </DialogHeader>
+            <div className="-mx-6 min-h-0 overflow-y-auto px-6">{body}</div>
+          </DialogContent>
+        </Dialog>
+      ) : (
+        <Drawer open={open} onOpenChange={setOpen} showSwipeHandle>
+          <DrawerContent>
+            <DrawerHeader className="pt-2 text-left!">
+              <DrawerTitle className="line-clamp-2 leading-snug">{title}</DrawerTitle>
+            </DrawerHeader>
+            <div className="min-h-0 overflow-y-auto overscroll-contain px-4 pt-3 pb-[max(1.5rem,env(safe-area-inset-bottom))]">{body}</div>
+          </DrawerContent>
+        </Drawer>
+      )}
+    </>
   )
 }
 

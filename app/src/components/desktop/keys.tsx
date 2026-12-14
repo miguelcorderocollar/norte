@@ -177,6 +177,7 @@ const GROUPS: { title: string; keys: [string[], string][] }[] = [
     title: "Cards",
     keys: [
       [["F"], "Filter and group"],
+      [["Z"], "Collapse or expand all groups"],
       [["S"], "Snooze for a day"],
       [["X"], "Skip to the next"],
     ],
