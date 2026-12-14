@@ -104,6 +104,8 @@ export type Card = {
   projectName: string
   projectIcon: ProjectIcon | null
   projectAccent: ProjectAccent | null
+  /** The project's image icon (with a `v` that changes when it does), or null: use the letter or icon. */
+  projectIconUrl: string | null
   type: CardType
   ask: string
   why: string
@@ -164,6 +166,10 @@ export type Project = {
   /** null: show the first letter of the name. */
   icon: ProjectIcon | null
   accent: ProjectAccent | null
+  /** Image icon URL (with `v`), or null. The bytes are never in this payload. */
+  iconUrl: string | null
+  /** When Miguel last uploaded or removed the image in the app. null: agents may still set one (`set_project`). */
+  iconOwnerAt: number | null
   /** Markdown, optional: how autonomous agents can be here, what is a card and what is not. */
   guidelines: string | null
   /** When Miguel last saved stage or guidelines in the app. null: agents may still propose them (`set_project`). */

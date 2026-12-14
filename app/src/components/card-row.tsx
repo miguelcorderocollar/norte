@@ -90,7 +90,7 @@ export function CardRow({
           {!hideProject && (
             <ItemMedia variant="icon" title={card.projectName}>
               <span className="sr-only">{card.projectName}</span>
-              <ProjectMark name={card.projectName} icon={card.projectIcon} accent={card.projectAccent} />
+              <ProjectMark name={card.projectName} icon={card.projectIcon} accent={card.projectAccent} imageUrl={card.projectIconUrl} />
             </ItemMedia>
           )}
           <ItemContent className="gap-0.5">
