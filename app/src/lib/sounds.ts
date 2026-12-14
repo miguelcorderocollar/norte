@@ -1,6 +1,7 @@
 // Short sounds and the "Sent" tick, used by the call screen and the app. Web Audio only, so there are no files.
 // Quiet and brief (under 400 ms), played on their own audio context: they never pause or talk over the model.
 import type { Settings } from "@shared/model"
+import { EASE_OUT, lastInputWasKey } from "./motion"
 
 export type SoundKind = "answer" | "more" | "snooze" | "decline" | "note" | "feedback" | "sent"
 
@@ -38,12 +39,22 @@ let motionPref: Settings["motion"] = "system"
 export function configureFeel(s: Pick<Settings, "sounds" | "motion">) {
   soundsOn = s.sounds
   motionPref = s.motion
+  syncMotionAttr()
 }
 /** Movement or a cross-fade? "Reduced" and an OS reduced-motion setting both mean fade only (never nothing, so it stays visible). */
 export function reducedMotion() {
   if (motionPref === "reduced") return true
   if (motionPref === "full") return false
   return typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches
+}
+/** CSS reads the same answer from <html data-motion>: index.css fades instead of sliding, and `motion-safe:` follows it. */
+function syncMotionAttr() {
+  if (typeof document === "undefined") return
+  document.documentElement.dataset.motion = reducedMotion() ? "reduced" : "full"
+}
+if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
+  syncMotionAttr()
+  window.matchMedia("(prefers-reduced-motion: reduce)").addEventListener?.("change", syncMotionAttr)
 }
 
 let ctx: AudioContext | null = null
@@ -84,20 +95,26 @@ export function playSound(kind: SoundKind) {
 }
 
 // ---- The "Sent" tick ----
-let tick: { label: string; n: number } | null = null
+let tick: { label: string; n: number; leaving?: boolean } | null = null
 const listeners = new Set<() => void>()
 export const subscribeTick = (cb: () => void) => (listeners.add(cb), () => listeners.delete(cb))
 export const getTick = () => tick
 let tickTimer: ReturnType<typeof setTimeout> | undefined
+const TICK_OUT_MS = 150
 
 /** Show the brief tick at the bottom of the screen. */
 export function showTick(label = "Sent") {
   tick = { label, n: (tick?.n ?? 0) + 1 }
   listeners.forEach((l) => l())
   clearTimeout(tickTimer)
+  // It leaves the way it came (a short fade down), then goes.
   tickTimer = setTimeout(() => {
-    tick = null
+    if (tick) tick = { ...tick, leaving: true }
     listeners.forEach((l) => l())
+    tickTimer = setTimeout(() => {
+      tick = null
+      listeners.forEach((l) => l())
+    }, TICK_OUT_MS)
   }, 1200)
 }
 
@@ -112,7 +129,7 @@ export function sent(kind: SoundKind, label = "Sent") {
  * real one is already replaced. Call it just before the state changes.
  */
 export function ghostOut(el: HTMLElement | null) {
-  if (!el || typeof el.animate !== "function") return
+  if (!el || typeof el.animate !== "function" || lastInputWasKey()) return
   const r = el.getBoundingClientRect()
   if (!r.width) return
   const g = el.cloneNode(true) as HTMLElement
@@ -121,5 +138,5 @@ export function ghostOut(el: HTMLElement | null) {
   g.inert = true
   document.body.appendChild(g)
   const move = reducedMotion() ? "none" : "translateX(-28px)"
-  g.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: move }], { duration: 200, easing: "ease-out", fill: "forwards" }).finished.then(() => g.remove(), () => g.remove())
+  g.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: move }], { duration: 150, easing: EASE_OUT, fill: "forwards" }).finished.then(() => g.remove(), () => g.remove())
 }

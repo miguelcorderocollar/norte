@@ -22,7 +22,8 @@ import { PriorityMark } from "../priority"
 import { ProjectMark } from "../project-icon"
 import { snoozeDefault } from "../snooze-menu"
 import { cardKeys, useKeys } from "./keys"
-import { EmptyDetail, GroupLabel, ListPane, PaneTitle, rowClass, TwoPane, useRowInView } from "./panes"
+import { EmptyDetail, GroupLabel, ListPane, PaneTitle, rowClass, TwoPane, usePaneEnter, useRowInView } from "./panes"
+import { FlipList } from "../flip-list"
 
 /**
  * Cards on a desktop: the list on the left, the chosen card on the right. `/cards` shows the first card,
@@ -196,7 +197,8 @@ export function DesktopCards() {
                 ))}
               </div>
             ) : order.length ? (
-              groups.map((g) => (
+              <FlipList items=":scope > section > *">
+              {groups.map((g) => (
                 <section key={g.key}>
                   {/* One project chosen in the sidebar: the pane title already says it. */}
                   {!(group === "project" && project) && (
@@ -215,7 +217,8 @@ export function DesktopCards() {
                     <Row key={c.id} card={c} selected={c.id === selectedId} to={`/cards/${c.id}${search}`} hideProject={group === "project"} hidePriority={group === "priority"} onSnooze={() => snooze(c)} />
                   ))}
                 </section>
-              ))
+              ))}
+              </FlipList>
             ) : (
               <p className="px-4 py-10 text-center text-sm text-muted-foreground">{(tab === "waiting" || tab === "tasks") && !active && !q ? "Nothing is waiting on you." : "Nothing matches."}</p>
             )}
@@ -299,6 +302,7 @@ function ToolButton({ label, keys, onClick, children }: { label: string; keys: s
  */
 function Detail({ id, fromList, onDone, onMove, onSnooze }: { id: number; fromList?: Card; onDone: () => void; onMove: (by: 1 | -1) => void; onSnooze: (card: Card) => void }) {
   const { data, isLoading } = useCard(id)
+  const paneEnter = usePaneEnter()
   // The list already has the card: show it at once, and let the history arrive.
   const card = data?.card ?? fromList
   if (!card)
@@ -313,7 +317,7 @@ function Detail({ id, fromList, onDone, onMove, onSnooze }: { id: number; fromLi
     )
   const waiting = card.status === "waiting" || card.status === "needs_info"
   return (
-    <section data-pane="detail" aria-label="Card" className="@container flex min-w-0 flex-1 flex-col">
+    <section data-pane="detail" aria-label="Card" className={cn("@container flex min-w-0 flex-1 flex-col", paneEnter)}>
       <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b px-4">
         <Link to={`/projects/${card.projectId}`} className="truncate rounded-md px-2 py-1 text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50">
           {card.projectName}

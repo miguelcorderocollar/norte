@@ -75,8 +75,11 @@ export function FocusPage() {
             : "Waiting on you"
   const left = queue.length - 1
 
-  const skip = () => {
+  // Skipping moves forward: the card leaves to the left and the next one comes in from the right (Arrive).
+  // A swipe has already flung the card away, so it doesn't leave twice.
+  const skip = (leave = true) => {
     if (!card || left <= 0) return
+    if (leave) ghostOut(leaveRef.current)
     setSkipped((s) => [...s.filter((x) => x !== card.id), card.id])
   }
 
@@ -98,7 +101,7 @@ export function FocusPage() {
 
   const swipeSkip = () => {
     track("swipe", { direction: "left" })
-    skip()
+    skip(false)
     const hint = swipeHint()
     if (hint) toast.add({ title: "Skipped. It stays waiting.", description: hint, timeout: 10_000 })
   }
@@ -235,7 +238,7 @@ export function FocusPage() {
           <div className="flex items-center justify-between border-t pt-4 text-sm text-muted-foreground">
             <span>{left === 0 ? "Last one here" : left === 1 ? "One more after this" : left <= 4 ? "A few more after this" : "More after this"}</span>
             {left > 0 && (
-              <Button variant="ghost" size="sm" onClick={skip}>
+              <Button variant="ghost" size="sm" onClick={() => skip()}>
                 Skip
                 <Kbd className="hidden md:inline-flex">X</Kbd>
                 <Icon icon={ArrowRight01Icon} data-icon="inline-end" />

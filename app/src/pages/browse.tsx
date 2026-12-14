@@ -4,6 +4,7 @@ import { ArrowDown01Icon, Search01Icon } from "@hugeicons/core-free-icons"
 import { EFFORTS, KINDS, PRIORITIES, type Card } from "@shared/model"
 import { PageHeader } from "@/components/app-shell"
 import { CardRow } from "@/components/card-row"
+import { FlipList } from "@/components/flip-list"
 import { TaskRow } from "@/components/task-row"
 import { Icon } from "@/components/icons"
 import { ProjectMark } from "@/components/project-icon"
@@ -149,7 +150,7 @@ export function CardsPage() {
           <Icon icon={ArrowDown01Icon} size={16} className={cn("transition-transform duration-150", showFilters && "rotate-180")} />
         </button>
         {showFilters && (
-          <div className="flex flex-col gap-3 rounded-xl border bg-card p-3">
+          <div className="flex flex-col gap-3 rounded-xl border bg-card p-3 animate-in fade-in slide-in-from-top-1 duration-150">
         <div className="flex items-center gap-2">
           <span className="text-xs text-muted-foreground">Group by</span>
           <ToggleGroup variant="outline" size="sm" value={[group]} onValueChange={(v) => v[0] && set("group", v[0] === "project" ? null : String(v[0]))}>
@@ -196,7 +197,8 @@ export function CardsPage() {
           ))}
         </div>
       ) : cards.data?.length ? (
-        <div className="flex flex-col gap-2">
+        // Rows and group headers move as one list: a snoozed or answered row fades while the rest close the gap.
+        <FlipList className="flex flex-col gap-2" items=":scope > section > *">
           {groupCards(cards.data, group).map((g) => (
             <section key={g.key} className="flex flex-col gap-2">
               <GroupHeader by={group} group={g} />
@@ -209,7 +211,7 @@ export function CardsPage() {
               )}
             </section>
           ))}
-        </div>
+        </FlipList>
       ) : (
         <Empty className="rounded-3xl border border-dashed">
           <EmptyHeader>

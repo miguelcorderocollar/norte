@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
 import { CardRow } from "@/components/card-row"
+import { FlipList } from "@/components/flip-list"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { useCards, useHome, useMe } from "@/lib/api"
 import { ago } from "@/lib/time"
@@ -25,8 +26,8 @@ function Door({ to, title, hint }: { to: string; title: string; hint?: string })
   )
 }
 
-function Doors({ children }: { children: React.ReactNode }) {
-  return <div className="flex flex-col divide-y overflow-hidden rounded-xl border bg-card">{children}</div>
+function Doors({ children, className }: { children: React.ReactNode; className?: string }) {
+  return <div className={cn("flex flex-col divide-y overflow-hidden rounded-xl border bg-card", className)}>{children}</div>
 }
 
 /** The newest waiting cards, with a few quick filters. One cached request feeds every filter. */
@@ -58,12 +59,13 @@ function Latest({ blocking, projects }: { blocking: number; projects: { id: stri
           ))}
         </ToggleGroup>
       )}
+      {/* A filter keeps the rows that stay and slides them into place; the rest fade in or out. */}
       {rows.length > 0 && (
-        <div className="flex flex-col gap-2">
+        <FlipList className="flex flex-col gap-2">
           {rows.map((c) => (
             <CardRow key={c.id} card={c} />
           ))}
-        </div>
+        </FlipList>
       )}
     </section>
   )
@@ -143,7 +145,7 @@ export function HomePage() {
                 <Icon icon={ArrowDown01Icon} size={16} className={cn("transition-transform duration-150", byKind && "rotate-180")} />
               </button>
               {byKind && (
-                <Doors>
+                <Doors className="animate-in fade-in slide-in-from-top-1 duration-150">
                   {KINDS.filter((k) => data.kinds.some((x) => x.kind === k.id)).map((k) => (
                     <Door key={k.id} to={`/focus?kind=${k.id}`} title={kindLabel(k.id)} hint={softCount(data.kinds.find((x) => x.kind === k.id)?.waiting ?? 0)} />
                   ))}

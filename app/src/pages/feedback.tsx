@@ -28,6 +28,7 @@ import { useFeedbackActions, useProjects, useSearch, useThread, useThreads } fro
 import { openMove } from "@/lib/quick-feedback"
 import { ago } from "@/lib/time"
 import { sent } from "@/lib/sounds"
+import { FlipList } from "@/components/flip-list"
 import { useDebounced } from "@/lib/use-debounced"
 import { cn } from "@/lib/utils"
 
@@ -132,7 +133,8 @@ export function NotesPage() {
       {isLoading ? (
         <Skeleton className="h-20 w-full rounded-2xl" />
       ) : threads.length ? (
-        <div className="flex flex-col gap-5">
+        // A new thread (or one an agent starts) comes in; the ones already there don't move unless they must.
+        <FlipList className="flex flex-col gap-5" items=":scope > section > *">
           {groupThreads(threads).map((g) => (
             <section key={g.key} className="flex flex-col gap-2" aria-label={g.name ?? "Not filed"}>
               <h2 className="px-1 text-xs font-medium text-muted-foreground">{g.name ?? "Not filed"}</h2>
@@ -171,7 +173,7 @@ export function NotesPage() {
               ))}
             </section>
           ))}
-        </div>
+        </FlipList>
       ) : (
         <Empty className="rounded-3xl border border-dashed">
           <EmptyHeader>
@@ -386,12 +388,13 @@ export function ThreadPage() {
         <TagFilter items={data.items} value={tagFilter} onChange={setTagFilter} />
       </div>
 
-      <div className="flex flex-col gap-3">
+      {/* Newest first: a new note drops in at the top and the others move down to make room. */}
+      <FlipList className="flex flex-col gap-3">
         {[...items].reverse().map((item) => (
           <FeedbackItemView key={item.id} item={item} inbox={thread.isInbox} isNew={isNew} expanded={expandedId === item.id} onExpand={(open) => setExpandedId(open ? item.id : null)} />
         ))}
         {!items.length && <p className="py-6 text-center text-sm text-muted-foreground">{text.trim() ? `Nothing matches “${text.trim()}”.` : "Nothing here."}</p>}
-      </div>
+      </FlipList>
     </div>
   )
 }

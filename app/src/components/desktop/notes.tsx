@@ -14,7 +14,8 @@ import { Icon } from "../icons"
 import { TagFilter, type TagFilterValue } from "../note-tag"
 import { VoiceInput } from "../voice-input"
 import { focusReply, useKeys } from "./keys"
-import { EmptyDetail, GroupLabel, ListPane, PaneTitle, rowClass, TwoPane, useRowInView } from "./panes"
+import { EmptyDetail, GroupLabel, ListPane, PaneTitle, rowClass, TwoPane, usePaneEnter, useRowInView } from "./panes"
+import { FlipList } from "../flip-list"
 
 /** Notes on a desktop: threads on the left, the chosen thread on the right with its composer pinned at the bottom. */
 export function DesktopNotes() {
@@ -62,14 +63,16 @@ export function DesktopNotes() {
                 ))}
               </div>
             ) : order.length ? (
-              groups.map((g) => (
-                <section key={g.key} aria-label={g.name ?? "Not filed"}>
-                  <GroupLabel>{g.name ?? "Not filed"}</GroupLabel>
-                  {g.threads.map((t) => (
-                    <ThreadRow key={t.id} thread={t} selected={t.id === selectedId} />
-                  ))}
-                </section>
-              ))
+              <FlipList items=":scope > section > *">
+                {groups.map((g) => (
+                  <section key={g.key} aria-label={g.name ?? "Not filed"}>
+                    <GroupLabel>{g.name ?? "Not filed"}</GroupLabel>
+                    {g.threads.map((t) => (
+                      <ThreadRow key={t.id} thread={t} selected={t.id === selectedId} />
+                    ))}
+                  </section>
+                ))}
+              </FlipList>
             ) : (
               <p className="px-4 py-10 text-center text-sm text-muted-foreground">{show === "open" ? "No open threads." : "Nothing closed yet."}</p>
             )}
@@ -102,6 +105,7 @@ function ThreadRow({ thread: t, selected }: { thread: FeedbackThread; selected: 
 /** One thread: its notes oldest first, so the newest sits just above the composer. The notes are the phone's `FeedbackItemView`. */
 function Thread({ id }: { id: number }) {
   const { data, isLoading } = useThread(id)
+  const paneEnter = usePaneEnter()
   const actions = useFeedbackActions()
   const isNew = useThreadVisit(id, data)
   const [filter, setFilter] = useState<Filter>("all")
@@ -135,7 +139,7 @@ function Thread({ id }: { id: number }) {
   const items = tagFilter === "all" ? byStatus : byStatus.filter((i) => i.tag === tagFilter)
 
   return (
-    <section data-pane="detail" aria-label="Thread" className="flex min-w-0 flex-1 flex-col">
+    <section data-pane="detail" aria-label="Thread" className={cn("flex min-w-0 flex-1 flex-col", paneEnter)}>
       <header className="flex h-12 shrink-0 items-center justify-between gap-4 border-b px-6">
         <div className="flex min-w-0 items-baseline gap-3">
           <h2 className="truncate text-base font-extrabold tracking-tight">{thread.title}</h2>
@@ -157,9 +161,12 @@ function Thread({ id }: { id: number }) {
               <TagFilter items={data.items} value={tagFilter} onChange={setTagFilter} />
             </div>
           )}
-          {items.map((item) => (
-            <FeedbackItemView key={item.id} item={item} inbox={thread.isInbox} isNew={isNew} expanded={expandedId === item.id} onExpand={(open) => setExpandedId(open ? item.id : null)} />
-          ))}
+          {/* Oldest first: a new note rises in at the bottom, just above the composer. */}
+          <FlipList className="flex flex-col gap-3" enterFrom="bottom">
+            {items.map((item) => (
+              <FeedbackItemView key={item.id} item={item} inbox={thread.isInbox} isNew={isNew} expanded={expandedId === item.id} onExpand={(open) => setExpandedId(open ? item.id : null)} />
+            ))}
+          </FlipList>
           {!items.length && <p className="py-10 text-center text-sm text-muted-foreground">{data.items.length ? "Nothing matches." : "No notes yet."}</p>}
         </div>
       </div>
