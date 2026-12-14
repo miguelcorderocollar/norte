@@ -12,10 +12,14 @@ Norte is a phone-first place where agents' questions wait for Miguel and his ans
 
 ```bash
 npm run dev          # http://localhost:5173, local D1, dev mode (no sign-in)
-npm run seed         # sample data; add ?reset=1 via curl to wipe first
-npm run typecheck    # front end; worker: npx tsc -p tsconfig.worker.json --noEmit
-npm run build        # the gate before any PR
+npm run dev:up       # or: this checkout's server in the background, on a free port (dev:down stops it)
+npm run seed         # demo data for every screen; -- --reset wipes first
+npm run check        # types (app + worker), lint, tests: a few seconds
+npm run gate         # check + build: run before any PR
+npm run shot -- /cards --width 390,1280   # screenshots, light and dark
 ```
+
+**Use the [agent toolkit](docs/RUNNING.md#agent-toolkit)** for checks, the dev server, demo data and screenshots (fake keyboard, mic, slow network, click steps) instead of writing your own scripts. It cleans up its browser and server.
 
 ## Fast, always
 

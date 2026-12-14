@@ -152,7 +152,8 @@ export function parseCursor(v: unknown): number | null | "bad" {
   return Number.isInteger(n) && n >= 0 ? n : "bad"
 }
 
-export type AgentChange = ChangeEvent & { title: string | null }
+/** `byName`: the person who did it, when that's a member of a shared project rather than its owner (#88). */
+export type AgentChange = ChangeEvent & { title: string | null; byName: string | null }
 
 /** How many changes `check since` lists at most; the rest come with the next call. */
 export const AGENT_CHANGES_LIMIT = 30
@@ -181,7 +182,9 @@ export async function changesForAgent(env: Env, opts: { after: number | null; pr
       `SELECT e.id, e.kind, e.subject_id, e.project_id, e.actor, e.at,
          CASE WHEN e.kind LIKE 'card.%' THEN c.ask
               WHEN e.kind LIKE 'note.%' AND i.deleted_at IS NULL THEN COALESCE(i.title, substr(i.body, 1, 80))
-              WHEN e.kind LIKE 'thread.%' THEN t.title END AS title
+              WHEN e.kind LIKE 'thread.%' THEN t.title END AS title,
+         CASE WHEN e.actor = 'me' AND e.project_id IS NOT NULL AND e.person IS NOT (SELECT person FROM projects WHERE id = e.project_id)
+              THEN (SELECT name FROM persons WHERE person = e.person) END AS by_name
        FROM events e
        LEFT JOIN cards c ON e.kind LIKE 'card.%' AND c.id = e.subject_id
        LEFT JOIN feedback_items i ON e.kind LIKE 'note.%' AND i.id = e.subject_id
@@ -192,8 +195,8 @@ export async function changesForAgent(env: Env, opts: { after: number | null; pr
   ])
   const { lo, hi } = ((max.results?.[0] ?? {}) as { lo?: number | null; hi?: number | null })
   if (stale(opts.after, lo ?? null, hi ?? null)) return { changes: [] as AgentChange[], cursor: hi ?? 0, more: false, reset: true }
-  const rows = (page.results ?? []) as (EventRow & { title: string | null })[]
+  const rows = (page.results ?? []) as (EventRow & { title: string | null; by_name: string | null })[]
   const more = rows.length > AGENT_CHANGES_LIMIT
-  const changes = rows.slice(0, AGENT_CHANGES_LIMIT).map((r) => ({ ...rowToEvent(r), title: r.title ?? null }))
+  const changes = rows.slice(0, AGENT_CHANGES_LIMIT).map((r) => ({ ...rowToEvent(r), title: r.title ?? null, byName: r.by_name ?? null }))
   return { changes, cursor: more ? changes.at(-1)!.id : Math.max(hi ?? 0, opts.after), more, reset: false }
 }

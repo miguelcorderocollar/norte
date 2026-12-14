@@ -9,13 +9,19 @@ import { useCardActions, usePrefetchCard } from "@/lib/api"
 import { ago } from "@/lib/time"
 import { Icon } from "./icons"
 import { ProjectMark } from "./project-icon"
+import { useQuickAnswer } from "@/lib/quick-answer"
 import { SnoozeMenu, snoozeDefault, useSnooze } from "./snooze-menu"
+import { SwipeRow } from "./swipe-row"
 
-/** A task with its answer in reach: Done and Can't do in one tap each, and Snooze (hold the clock for more). */
-export function TaskRow({ card, hideProject = false, queue }: { card: Card; hideProject?: boolean; queue?: CardQueue }) {
+/**
+ * A task with its answer in reach: Done and Can't do in one tap each, and Snooze (hold the clock for more).
+ * `swipe` (Cards, phone): the same two swipes as a card row. Left snoozes; right all the way marks it done, with Undo.
+ */
+export function TaskRow({ card, hideProject = false, queue, swipe = false }: { card: Card; hideProject?: boolean; queue?: CardQueue; swipe?: boolean }) {
   const prefetch = usePrefetchCard()
   const { answer } = useCardActions()
   const snooze = useSnooze(card)
+  const quickAnswer = useQuickAnswer(card)
   const [menu, setMenu] = useState(false)
   // Reading the clock in render only decides whether to show "Later".
   // eslint-disable-next-line react-hooks/purity
@@ -29,7 +35,17 @@ export function TaskRow({ card, hideProject = false, queue }: { card: Card; hide
     toast.add({ title: choice === TASK_DONE ? "Marked done" : "Marked can't do" })
   }
 
+  const snoozeDay = () => {
+    const d = snoozeDefault()
+    snooze(d.until, d.label)
+  }
+
   return (
+    <SwipeRow
+      enabled={swipe && open}
+      left={{ icon: Clock01Icon, label: "Snooze", fullLabel: "Until tomorrow", onRelease: () => setMenu(true), onFull: snoozeDay }}
+      right={{ icon: CheckmarkCircle02Icon, label: "Done", onFull: () => quickAnswer({ choice: TASK_DONE }, "Marked done", card.ask), leaves: true }}
+    >
     <div className="flex flex-col gap-2 rounded-xl border bg-card px-3.5 py-3">
       <Link to={`/cards/${card.id}`} state={queue} onPointerEnter={(e) => e.pointerType === "mouse" && prefetch(card.id)} className="flex min-w-0 items-center gap-3">
         {!hideProject && (
@@ -60,10 +76,7 @@ export function TaskRow({ card, hideProject = false, queue }: { card: Card; hide
             className="shrink-0 text-muted-foreground"
             aria-label="Snooze for a day"
             title="Snooze for a day (right-click for more)"
-            onClick={() => {
-              const d = snoozeDefault()
-              snooze(d.until, d.label)
-            }}
+            onClick={snoozeDay}
             onContextMenu={(e) => {
               e.preventDefault()
               setMenu(true)
@@ -75,5 +88,6 @@ export function TaskRow({ card, hideProject = false, queue }: { card: Card; hide
         </div>
       )}
     </div>
+    </SwipeRow>
   )
 }

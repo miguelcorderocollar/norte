@@ -2,6 +2,8 @@ import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { describe, expect, it, vi } from "vitest"
 import { getAuth } from "./auth"
+import { MEMBER_AI_DAILY } from "./ai-usage"
+import { githubInvited } from "./people"
 import type { Env } from "./env"
 import { fakeD1 } from "./test/fake-d1"
 import worker from "./index"
@@ -277,5 +279,119 @@ describe("two people, one Norte (#88)", () => {
     const friend = list.invites.find((i) => i.email)!
     expect((await owner("DELETE", `/admin/invites/${friend.id}`)).status).toBe(200)
     expect(await signIn("friend@example.com")).toBeNull()
+  })
+
+  it("shared work: links, reopen, snooze and note moves stay inside what a member can see; a member's answer is theirs, not Miguel's", async () => {
+    const { db, signIn, api, mcp } = setup()
+    const owner = api((await signIn(OWNER))!)
+    const ownerAgent = mcp(((await owner("POST", "/tokens", { name: "laptop" })).json as { token: string }).token)
+    const cardId = Number((await ownerAgent("ask", ASK)).text.match(/#(\d+)/)![1])
+    const thread = ((await owner("POST", "/feedback", { title: "Alpha notes", project: "alpha" })).json as { thread: { id: number } }).thread
+    const thread2 = ((await owner("POST", "/feedback", { title: "Alpha more", project: "alpha" })).json as { thread: { id: number } }).thread
+    const itemId = ((await owner("POST", `/feedback/${thread.id}/items`, { body: "Owner's note" })).json as { itemId: number }).itemId
+    expect((await owner("POST", "/relations", { a: { type: "card", id: cardId }, b: { type: "feedback", id: itemId } })).status).toBe(200)
+    const relId = (db.prepare(`SELECT id FROM relations`).get() as { id: number }).id
+
+    await owner("POST", "/admin/invites", { email: GUEST })
+    const guest = api((await signIn(GUEST))!)
+    const guestAgent = mcp(((await guest("POST", "/tokens", { name: "guest laptop" })).json as { token: string }).token)
+    const guestCard = Number((await guestAgent("ask", { ...ASK, project: "beta", ask: "Beta question?" })).text.match(/#(\d+)/)![1])
+
+    // ---- not shared: no linking, unlinking, reopening, snoozing or retagging ----
+    expect((await guest("POST", "/relations", { a: { type: "card", id: guestCard }, b: { type: "card", id: cardId } })).status).toBe(400)
+    expect((await guest("POST", "/relations", { a: { type: "card", id: guestCard }, b: { type: "feedback", id: itemId } })).status).toBe(400)
+    expect(((await guest("DELETE", `/relations/${relId}`)).json as { ok: boolean }).ok).toBe(false)
+    expect((await guestAgent("reopen", { card_id: cardId, reason: "Look again" })).text).toMatch(/not found/i)
+    expect((await guestAgent("update_card", { card_id: cardId, snooze_until: "tomorrow" })).text).toMatch(/not found/i)
+    expect((await guestAgent("feedback_update", { item_id: itemId, tag: "bug" })).text).toMatch(/not found/i)
+    expect((await guestAgent("feedback_update", { item_id: itemId, project: "beta" })).text).toMatch(/not found/i)
+    expect(db.prepare(`SELECT COUNT(*) AS n FROM relations`).get()).toEqual({ n: 1 })
+    expect(db.prepare(`SELECT deferred_until, status FROM cards WHERE id = ?`).get(cardId)).toEqual({ deferred_until: null, status: "waiting" })
+    expect(db.prepare(`SELECT tag_source, thread_id FROM feedback_items WHERE id = ?`).get(itemId)).toMatchObject({ thread_id: thread.id })
+    expect((db.prepare(`SELECT tag_source FROM feedback_items WHERE id = ?`).get(itemId) as { tag_source: string | null }).tag_source).not.toBe("manual")
+
+    // ---- shared: the member answers, and agents see who did ----
+    await owner("POST", "/projects/alpha/members", { email: GUEST })
+    expect((await guest("POST", `/cards/${cardId}/answer`, { choice: "Ship it" })).status).toBe(200)
+    expect((await ownerAgent("get_card", { card_id: cardId })).text).toContain(`Answered by ${GUEST}`)
+    expect((await ownerAgent("get_card", { card_id: cardId })).text).not.toContain("Miguel's answer")
+    expect((await ownerAgent("check", { project: "alpha", compact: true })).text).toContain(`(by ${GUEST})`)
+    expect((await ownerAgent("check", { project: "alpha", since: 0 })).text).toMatch(new RegExp(`card #${cardId} \\[alpha\\] answered by ${GUEST}`))
+    const history = async (who: typeof owner) =>
+      ((await who("GET", `/cards/${cardId}`)).json as { events: { type: string; actor: string; actorName: string | null }[] }).events.find((e) => e.type === "answered")!
+    expect((await history(owner)).actorName).toBe(GUEST)
+    expect((await history(guest)).actorName).toBeNull()
+
+    // The owner's own answer reads as before.
+    expect((await owner("POST", `/cards/${cardId}/answer`, { choice: "Wait" })).status).toBe(200)
+    expect((await ownerAgent("get_card", { card_id: cardId })).text).toContain("Miguel's answer")
+
+    // ---- reopen puts it back, and it can push again ----
+    db.prepare(`INSERT OR REPLACE INTO card_notified (person, card_id, at) VALUES ('me', ?, 1)`).run(cardId)
+    expect((await ownerAgent("reopen", { card_id: cardId, reason: "New facts" })).text).toContain("back with Miguel")
+    expect(db.prepare(`SELECT COUNT(*) AS n FROM card_notified WHERE card_id = ?`).get(cardId)).toEqual({ n: 0 })
+    expect(db.prepare(`SELECT answered_by FROM cards WHERE id = ?`).get(cardId)).toEqual({ answered_by: null })
+
+    // ---- a member moves notes only within the shared project ----
+    expect((await guest("POST", `/feedback/items/${itemId}/move`, { projectId: "beta" })).status).toBe(403)
+    expect((await guestAgent("feedback_update", { item_id: itemId, project: "beta" })).text).toMatch(/not moved/)
+    expect((await guest("POST", `/feedback/items/${itemId}/move`, { threadId: thread2.id })).status).toBe(200)
+    expect(db.prepare(`SELECT thread_id FROM feedback_items WHERE id = ?`).get(itemId)).toEqual({ thread_id: thread2.id })
+    // The owner moves their own note anywhere they can see.
+    const guestThread = (db.prepare(`SELECT id FROM feedback_threads WHERE project_id = 'beta'`).get() as { id: number } | undefined)?.id
+    expect(guestThread === undefined || (await owner("POST", `/feedback/items/${itemId}/move`, { threadId: guestThread })).status === 404).toBe(true)
+    expect((await owner("POST", `/feedback/items/${itemId}/move`, { threadId: thread.id })).status).toBe(200)
+    // Linking and unlinking work once both sides are visible.
+    expect(((await guest("DELETE", `/relations/${relId}`)).json as { ok: boolean }).ok).toBe(true)
+  })
+
+  it("removal guards, the model allowance, and a removed person's leftovers", async () => {
+    const { db, env, signIn, api } = setup()
+    const owner = api((await signIn(OWNER))!)
+    await owner("POST", "/admin/invites", { email: GUEST })
+    const guest = api((await signIn(GUEST))!)
+    await guest("PATCH", "/settings", { voiceDailyMinutes: 10 })
+
+    // A member has a daily allowance on the admin's model key; the admin doesn't.
+    const day = new Date().toISOString().slice(0, 10)
+    const guestPerson = (db.prepare(`SELECT person FROM persons WHERE email = ?`).get(GUEST) as { person: string }).person
+    db.prepare(`INSERT INTO ai_usage (person, day, calls) VALUES (?, ?, ?)`).run(guestPerson, day, MEMBER_AI_DAILY)
+    const send = (who: string) =>
+      worker.fetch(new Request(`${ORIGIN}/api/transcribe`, { method: "POST", headers: { Cookie: who, "Content-Type": "audio/webm" }, body: new Uint8Array([1, 2, 3]) }), env, ctx)
+    expect((await send((await signIn(GUEST))!)).status).toBe(429)
+    expect((await send((await signIn(OWNER))!)).status).not.toBe(429)
+
+    // Someone on ALLOWED_GITHUB shows as still allowed after removal.
+    const people = (await owner("GET", "/admin/people")).json as { people: { userId: string; email: string; onAllowList: boolean }[] }
+    const g = people.people.find((p) => p.email === GUEST)!
+    const o = people.people.find((p) => p.email === OWNER)!
+    db.prepare(`INSERT INTO account (id, accountId, providerId, userId, createdAt, updatedAt) VALUES ('ga', '42', 'github', ?, '2026-12-01', '2026-12-01')`).run(g.userId)
+    db.prepare(`INSERT INTO github_logins (account_id, login, seen_at) VALUES ('42', 'someone', 1)`).run()
+    expect(((await owner("GET", "/admin/people")).json as { people: { email: string; onAllowList: boolean }[] }).people.find((p) => p.email === GUEST)!.onAllowList).toBe(true)
+
+    // With the guest as the admin, they still can't remove the original owner, or themselves.
+    env.ADMINS = GUEST
+    const asAdmin = api((await signIn(GUEST))!)
+    const refused = await asAdmin("DELETE", `/admin/people/${o.userId}`)
+    expect(refused.status).toBe(400)
+    expect((refused.json as { error: string }).error).toMatch(/original owner/)
+    expect((await asAdmin("DELETE", `/admin/people/${g.userId}`)).status).toBe(400)
+    env.ADMINS = undefined
+
+    // Removed: their settings and push bookkeeping go too, so the scheduler stops working through them.
+    expect((await owner("DELETE", `/admin/people/${g.userId}`)).json).toMatchObject({ stillAllowed: true })
+    expect(db.prepare(`SELECT COUNT(*) AS n FROM settings WHERE person = ?`).get(guestPerson)).toEqual({ n: 0 })
+    expect(db.prepare(`SELECT COUNT(*) AS n FROM github_logins`).get()).toEqual({ n: 0 })
+  })
+
+  it("a GitHub invite is tied to the first account that uses it", async () => {
+    const { env } = setup()
+    await env.DB.prepare(`INSERT INTO invites (github, invited_by, created_at) VALUES ('octo', 'me', 1)`).run()
+    expect(await githubInvited(env, "Octo", "1")).toBe(true)
+    expect(await githubInvited(env, "octo", "1")).toBe(true)
+    // Someone else who later holds the login (a rename) doesn't get in on it.
+    expect(await githubInvited(env, "octo", "2")).toBe(false)
+    // The bootstrap list still works.
+    expect(await githubInvited(env, "someone", "3")).toBe(true)
   })
 })

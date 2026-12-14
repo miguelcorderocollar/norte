@@ -130,6 +130,8 @@ export type Card = {
   deferredUntil: number | null
   answer: Answer | null
   answeredAt: number | null
+  /** Who answered or declined, when it wasn't the project's owner (a member of a shared project). Null otherwise. */
+  answeredBy: string | null
   declineReason: string | null
   pickedUpAt: number | null
   pickedUpBy: string | null
@@ -160,6 +162,7 @@ export const CHANGE_KINDS = [
   "card.answered",
   "card.declined",
   "card.undone",
+  "card.reopened",
   "card.deferred",
   "card.undeferred",
   "card.priority",
@@ -504,11 +507,13 @@ export const TOOL_SCOPE: Record<string, McpScope> = {
   update_card: "write",
   add_context: "write",
   withdraw: "write",
+  reopen: "write",
   set_project: "write",
   feedback_threads: "feedback",
   feedback_read: "feedback",
   feedback_reply: "feedback",
   feedback_status: "feedback",
+  feedback_update: "feedback",
 }
 
 /** One app connected with OAuth, as Settings shows it. */

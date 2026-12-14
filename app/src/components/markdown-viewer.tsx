@@ -10,6 +10,8 @@ const MIN = 1
 const MAX = 8
 type Pt = { x: number; y: number }
 
+const stop = (e: React.SyntheticEvent) => e.stopPropagation()
+
 /** Full-screen viewer for an image or diagram: pinch or wheel to zoom, drag to pan, double-tap to toggle, tap Close or Escape to leave. */
 export function Viewer({ item, onClose }: { item: ViewerItem | null; onClose: () => void }) {
   return (
@@ -18,7 +20,15 @@ export function Viewer({ item, onClose }: { item: ViewerItem | null; onClose: ()
         <DialogPrimitive.Backdrop className="fixed inset-0 z-50 bg-black/90 duration-100 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0" />
         <DialogPrimitive.Popup
           aria-label={item?.alt || "Image"}
+          data-zoom-viewer
           className="fixed inset-0 z-50 outline-none"
+          // The viewer is in a portal, but React events still bubble to the sheet it was opened from: keep drags here from swiping that sheet away.
+          onPointerDown={stop}
+          onPointerMove={stop}
+          onPointerUp={stop}
+          onPointerCancel={stop}
+          onTouchStart={stop}
+          onTouchMove={stop}
         >
           {item && <ZoomStage item={item} />}
           <DialogPrimitive.Close

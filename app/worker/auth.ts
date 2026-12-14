@@ -115,7 +115,9 @@ function buildAuth(env: Env, origin: string) {
     // Our migrations own the schema. Better Auth's runtime check reads every table's layout from D1
     // (PRAGMA per table) in each new isolate, which is CPU and D1 reads on every cold request (#83).
     advanced: { database: { validateSchema: false } },
-    account: { accountLinking: { enabled: true, trustedProviders: ["github", "magic-link"] } },
+    // GitHub isn't trusted for linking (#88): a GitHub sign-in joins an existing account only when GitHub says the
+    // email is verified, so an invited GitHub account can't take over someone else's account by its email.
+    account: { accountLinking: { enabled: true, trustedProviders: ["magic-link"] } },
     socialProviders:
       env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET
         ? {

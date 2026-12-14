@@ -64,6 +64,7 @@ export function rowToCard(r: Row): Card {
     deferredUntil: (r.deferred_until as number) ?? null,
     answer: parseJson<Answer | null>(r.answer, null),
     answeredAt: (r.answered_at as number) ?? null,
+    answeredBy: r.answered_by && r.answered_by !== r.person ? ((r.answered_by_name as string) ?? "Someone") : null,
     declineReason: (r.decline_reason as string) ?? null,
     pickedUpAt: (r.picked_up_at as number) ?? null,
     pickedUpBy: (r.picked_up_by as string) ?? null,
@@ -87,13 +88,15 @@ export async function getCard(env: Env, id: number) {
 }
 
 export async function getEvents(env: Env, cardId: number): Promise<CardEvent[]> {
+  const person = me(env)
   const { results } = await env.DB.prepare(`SELECT * FROM card_events WHERE card_id = ? ORDER BY at, id`).bind(cardId).all()
   return results.map((r) => ({
     id: r.id as number,
     cardId: r.card_id as number,
     at: r.at as number,
     actor: r.actor as CardEvent["actor"],
-    actorName: (r.actor_name as string) ?? null,
+    // A person's own actions read as "You"; someone else's (another member of a shared project) carry their name.
+    actorName: r.actor === "me" ? (r.actor_person && r.actor_person !== person ? ((r.actor_name as string) ?? "Someone") : null) : ((r.actor_name as string) ?? null),
     type: r.type as string,
     body: (r.body as string) ?? null,
   }))
@@ -112,9 +115,20 @@ function cardEventStmt(
   body: string | null,
   opts: { actorName?: string | null; at?: number; ifChanged?: boolean } = {},
 ) {
-  return env.DB.prepare(
-    `INSERT INTO card_events (card_id, at, actor, actor_name, type, body) SELECT ?, ?, ?, ?, ?, ?${opts.ifChanged ? " WHERE changes() > 0" : ""}`,
-  ).bind(cardId, opts.at ?? now(), actor, opts.actorName ?? null, type, body)
+  const cond = opts.ifChanged ? " WHERE changes() > 0" : ""
+  // A person's own action keeps who did it (#88), so a shared project's history can say which person it was.
+  if (actor === "me")
+    return env.DB.prepare(
+      `INSERT INTO card_events (card_id, at, actor, actor_name, actor_person, type, body) SELECT ?, ?, 'me', (SELECT name FROM persons WHERE person = ?), ?, ?, ?${cond}`,
+    ).bind(cardId, opts.at ?? now(), me(env), me(env), type, body)
+  return env.DB.prepare(`INSERT INTO card_events (card_id, at, actor, actor_name, type, body) SELECT ?, ?, ?, ?, ?, ?${cond}`).bind(
+    cardId,
+    opts.at ?? now(),
+    actor,
+    opts.actorName ?? null,
+    type,
+    body,
+  )
 }
 
 const touchStmt = (env: Env, projectId: string, t = now()) => env.DB.prepare(`UPDATE projects SET last_activity_at = ? WHERE id = ?`).bind(t, projectId)
@@ -625,8 +639,8 @@ export async function answerCard(env: Env, id: number, answer: Answer) {
   // One round trip for the write, its history row, its event and the project touch (#83, #153).
   await env.DB.batch([
     env.DB.prepare(
-      `UPDATE cards SET status = 'answered', answer = ?, answered_at = ?, decline_reason = NULL, deferred_until = NULL, delivered_at = NULL, updated_at = ? WHERE id = ?`,
-    ).bind(JSON.stringify(answer), t, t, id),
+      `UPDATE cards SET status = 'answered', answer = ?, answered_at = ?, answered_by = ?, answered_by_name = (SELECT name FROM persons WHERE person = ?), decline_reason = NULL, deferred_until = NULL, delivered_at = NULL, updated_at = ? WHERE id = ?`,
+    ).bind(JSON.stringify(answer), t, me(env), me(env), t, id),
     cardEventStmt(env, id, "me", card.status === "waiting" || card.status === "needs_info" ? "answered" : "reopened", body, { at: t }),
     eventStmt(env, "card.answered", id, { actor: "me", project: card.projectId, at: t }),
     touchStmt(env, card.projectId, t),
@@ -640,8 +654,8 @@ export async function declineCard(env: Env, id: number, reason?: string) {
   const t = now()
   await env.DB.batch([
     env.DB.prepare(
-      `UPDATE cards SET status = 'declined', decline_reason = ?, answered_at = ?, deferred_until = NULL, delivered_at = NULL, updated_at = ? WHERE id = ?`,
-    ).bind(reason?.trim() || null, t, t, id),
+      `UPDATE cards SET status = 'declined', decline_reason = ?, answered_at = ?, answered_by = ?, answered_by_name = (SELECT name FROM persons WHERE person = ?), deferred_until = NULL, delivered_at = NULL, updated_at = ? WHERE id = ?`,
+    ).bind(reason?.trim() || null, t, me(env), me(env), t, id),
     cardEventStmt(env, id, "me", "declined", reason?.trim() || null, { at: t }),
     eventStmt(env, "card.declined", id, { actor: "me", project: card.projectId, at: t }),
     touchStmt(env, card.projectId, t),
@@ -667,7 +681,7 @@ export async function undoAnswer(env: Env, id: number, restore: { deferredUntil?
   // so a lost race writes nothing but the (no-op) update.
   const [res] = await env.DB.batch([
     env.DB.prepare(
-      `UPDATE cards SET status = 'waiting', answer = NULL, answered_at = NULL, decline_reason = NULL, deferred_until = ?, delivered_at = NULL, default_at = MAX(default_at, ?), updated_at = ? WHERE id = ? AND status IN ('answered', 'declined') AND delivered_at IS NULL`,
+      `UPDATE cards SET status = 'waiting', answer = NULL, answered_at = NULL, answered_by = NULL, answered_by_name = NULL, decline_reason = NULL, deferred_until = ?, delivered_at = NULL, default_at = MAX(default_at, ?), updated_at = ? WHERE id = ? AND status IN ('answered', 'declined') AND delivered_at IS NULL`,
     ).bind(until, t + HOUR, t, id),
     eventStmt(env, "card.undone", id, { actor: "me", project: card.projectId, at: t, ifChanged: true }),
     cardEventStmt(env, id, "me", "undone", card.status === "declined" ? "Took back the decline" : "Took back the answer", { at: t, ifChanged: true }),
@@ -679,16 +693,45 @@ export async function undoAnswer(env: Env, id: number, restore: { deferredUntil?
 }
 
 /** Snooze until a time, or `null` to take the snooze back. */
-export async function deferCard(env: Env, id: number, until: number | null) {
+export async function deferCard(env: Env, id: number, until: number | null, by?: string) {
   const card = await getCard(env, id)
   if (!card) return null
   const t = now()
+  const actor = by === undefined ? "me" : "agent"
   await env.DB.batch([
     env.DB.prepare(`UPDATE cards SET deferred_until = ?, updated_at = ? WHERE id = ?`).bind(until, t, id),
-    cardEventStmt(env, id, "me", until === null ? "undeferred" : "deferred", until === null ? null : new Date(until).toISOString(), { at: t }),
-    eventStmt(env, until === null ? "card.undeferred" : "card.deferred", id, { actor: "me", project: card.projectId, at: t }),
+    cardEventStmt(env, id, actor, until === null ? "undeferred" : "deferred", until === null ? null : new Date(until).toISOString(), { at: t, ...(by ? { actorName: by } : {}) }),
+    eventStmt(env, until === null ? "card.undeferred" : "card.deferred", id, { actor, project: card.projectId, at: t }),
   ])
   return reread(env, card)
+}
+
+/**
+ * An agent puts a card back with Miguel after he answered, declined or it defaulted (or after it was picked up),
+ * because the work needs a second look. His earlier answer stays in the card's history. The state check is in
+ * the SQL, so a card that changed in between is left alone. Returns null if not found, or the error.
+ */
+export async function reopenCardByAgent(env: Env, id: number, reason: string, defaultInDays: number, by: string) {
+  const card = await getCard(env, id)
+  if (!card) return null
+  if (!["answered", "declined", "defaulted", "picked_up"].includes(card.status)) {
+    return { ok: false as const, error: card.status === "waiting" || card.status === "needs_info" ? "It is already open with Miguel." : `A ${card.status.replace("_", " ")} card can't be reopened. Ask a new card instead.` }
+  }
+  const was =
+    card.status === "declined" ? `declined${card.declineReason ? `: ${card.declineReason}` : ""}` : card.status === "defaulted" ? "defaulted" : `answered${card.answer ? `: ${[card.answer.choice, card.answer.text].filter(Boolean).join(" / ")}` : ""}`
+  const t = now()
+  const [res] = await env.DB.batch([
+    env.DB.prepare(
+      `UPDATE cards SET status = 'waiting', answer = NULL, answered_at = NULL, answered_by = NULL, answered_by_name = NULL, decline_reason = NULL, deferred_until = NULL, delivered_at = NULL, picked_up_at = NULL, picked_up_by = NULL, pickup_note = NULL, default_at = ?, notified_at = NULL, updated_at = ? WHERE id = ? AND status IN ('answered', 'declined', 'defaulted', 'picked_up')`,
+    ).bind(t + defaultInDays * DAY, t, id),
+    eventStmt(env, "card.reopened", id, { actor: "agent", project: card.projectId, at: t, ifChanged: true }),
+    cardEventStmt(env, id, "agent", "reopened", `${reason} (it was ${was})`, { actorName: by, at: t, ifChanged: true }),
+    env.DB.prepare(`UPDATE projects SET last_activity_at = ? WHERE id = ? AND changes() > 0`).bind(t, card.projectId),
+    // Back to waiting, so it can push again (#88 keeps who was told in card_notified).
+    env.DB.prepare(`DELETE FROM card_notified WHERE card_id = ? AND (SELECT status FROM cards WHERE id = ?) = 'waiting'`).bind(id, id),
+  ])
+  if (!res.meta.changes) return { ok: false as const, error: "The card changed while you reopened it. Check it with get_card." }
+  return { ok: true as const, card: (await reread(env, card))! }
 }
 
 /** Miguel changes a card's priority. Logged in the card's history so agents see it in get_card. */

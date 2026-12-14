@@ -61,11 +61,13 @@ Agents put **cards** into an always-on **store** over MCP. Miguel answers them o
 | `get_card`, `list_cards` | Read one card with its history; list cards by project, status or text. |
 | `search` | Full-text search over cards, feedback (threads, items, comments) and projects, with filters for type, project, status, tag, priority, card kind, created date (`after`/`before`) and shared-link `url`. With no `query` it lists cards and notes by filter, newest first, across threads and projects. One query on `search_meta` (scoped by person). Notes shared into Norte keep `source_url` and `source_title` (migration 0028); `feedback_read` shows them. |
 | `decisions` | What Miguel already answered or declined in a project. Read before asking. |
-| `update_card` | Add context, links, details or a note; change the default. |
+| `update_card` | Add context, links, details or a note; change the default; snooze a waiting card (`snooze_until`). |
+| `reopen` | Put an answered, declined, defaulted or picked-up card back to waiting, with a reason; his answer stays in history. For a different question use `ask` with `follows`. |
 | `link` | Attach one issue, PR or page link to a card or feedback item, in any status. Same URL updates state. |
 | `withdraw` | Take back a card that's no longer needed. |
 | `projects`, `set_project` | List projects; create one or set its name, description and repo. Projects are also created by `ask`. `set_project` also takes stage and guidelines until Miguel saves them in the app (`settings_owner_at`); the "agents may" toggles are app-only. |
 | `feedback_threads`, `feedback_read` | List threads; read one. New items are marked, and reading marks them seen. |
+| `feedback_update` | Retag a note or move it to another thread or project (batch up to 15). Never edits his text. |
 | `feedback_reply`, `feedback_status` | Comment on an item or set its status. Agents don't add items or threads: threads are Miguel's space (he adds items in the app); agents use `ask`. |
 
 Every reply ends with a 📬 line when something is waiting for agents in that project. That's the "piggyback" from [OPTIONS §2](OPTIONS.md#2-how-answers-reach-the-agent).

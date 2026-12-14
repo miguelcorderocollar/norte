@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest"
 import { askCard, getCard, getEvents } from "./cards"
 import type { Env } from "./env"
 import { addItem, createThread, getThread, setItemStatus } from "./feedback"
-import { addRelation, parseTarget, withRelations } from "./relations"
+import { addRelation, parseTarget, removeRelation, withRelations } from "./relations"
 import { fakeD1 } from "./test/fake-d1"
 
 function setup(skip?: string) {
@@ -108,6 +108,32 @@ describe("relations", () => {
     expect(counter.queries).toBe(2)
     expect(list[0].relations).toHaveLength(1)
     expect(list[50].relations).toHaveLength(1)
+  })
+})
+
+describe("linking from the app", () => {
+  it("ties a card and a note, and two notes, from either side; both screens get an event; a link can go", async () => {
+    const { env, db } = setup()
+    const card = (await ask(env, "Pick a colour")).card
+    const a = await item(env, "one")
+    const b = await item(env, "two")
+    expect(await addRelation(env, { type: "feedback", id: a.id }, { type: "card", id: card.id }, "related", { actor: "me" })).toMatchObject({ ok: true, created: true })
+    expect(await addRelation(env, { type: "feedback", id: a.id }, { type: "feedback", id: b.id }, "related", { actor: "me" })).toMatchObject({ ok: true, created: true })
+    // The same pair the other way round is the same link.
+    expect(await addRelation(env, { type: "feedback", id: b.id }, { type: "feedback", id: a.id }, "related", { actor: "me" })).toMatchObject({ ok: true, created: false })
+    expect((await getCard(env, card.id))!.relations).toMatchObject([{ kind: "related", other: { type: "feedback", id: a.id } }])
+    const noteA = (await getThread(env, a.threadId))!.items[0]
+    expect(noteA.relations.map((r) => `${r.other.type}:${r.other.id}`).sort()).toEqual([`card:${card.id}`, `feedback:${b.id}`].sort())
+    expect((await getThread(env, b.threadId))!.items[0].relations).toHaveLength(1)
+    const events = db.prepare(`SELECT kind, subject_id FROM events WHERE actor = 'me' AND kind LIKE '%.linked'`).all() as { kind: string; subject_id: number }[]
+    expect(events).toHaveLength(4)
+    expect(events.filter((e) => e.kind === "card.linked").map((e) => e.subject_id)).toEqual([card.id])
+
+    const cardLink = (await getCard(env, card.id))!.relations[0]
+    expect(await removeRelation(env, cardLink.id)).toBe(true)
+    expect(await removeRelation(env, cardLink.id)).toBe(false)
+    expect((await getCard(env, card.id))!.relations).toEqual([])
+    expect((await getThread(env, a.threadId))!.items[0].relations).toHaveLength(1)
   })
 })
 

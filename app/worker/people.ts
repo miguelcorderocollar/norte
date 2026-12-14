@@ -1,6 +1,6 @@
 import type { Invite, Member, Person } from "@shared/model"
 import { projectRole } from "./access"
-import { me, type Env } from "./env"
+import { OWNER_PERSON, me, type Env } from "./env"
 import { now } from "./util"
 
 /**
@@ -33,6 +33,15 @@ export async function listPeople(env: Env): Promise<Person[]> {
   const isAdmin = adminRule(env, results[0]?.user_id ?? null)
   const self = me(env)
   const allowed = list(env.ALLOWED_EMAILS)
+  const allowedGithub = list(env.ALLOWED_GITHUB)
+  // GitHub logins on the allowlist that belong to someone here (the login is remembered at sign-in).
+  const githubAllowed = new Set<string>()
+  if (allowedGithub.length) {
+    const { results: gh } = await env.DB.prepare(
+      `SELECT a.userId AS user_id, g.login FROM account a JOIN github_logins g ON g.account_id = a.accountId WHERE a.providerId = 'github'`,
+    ).all<{ user_id: string; login: string }>()
+    for (const g of gh) if (allowedGithub.includes(g.login.toLowerCase())) githubAllowed.add(g.user_id)
+  }
   return results.map((r) => ({
     userId: r.user_id,
     name: r.name,
@@ -41,7 +50,7 @@ export async function listPeople(env: Env): Promise<Person[]> {
     joinedAt: new Date(r.created_at).getTime() || 0,
     admin: isAdmin({ userId: r.user_id, email: r.email }),
     you: r.person === self,
-    onAllowList: allowed.includes(r.email.toLowerCase()),
+    onAllowList: allowed.includes(r.email.toLowerCase()) || githubAllowed.has(r.user_id),
   }))
 }
 
@@ -95,13 +104,25 @@ export async function emailInvited(env: Env, email: string) {
 }
 
 /**
- * May this GitHub login sign in? The ALLOWED_GITHUB list, or an invite. An invite remembers GitHub's account id
- * the first time it's used, so removing the person later takes the invite with them.
+ * May this GitHub login sign in? The ALLOWED_GITHUB list, or an invite. An invite is tied to GitHub's account id
+ * the first time it's used: if the login is later renamed and someone else takes it, the invite doesn't let them in,
+ * and removing the person takes the invite with them. The login is remembered so People can show who is still on
+ * ALLOWED_GITHUB.
  */
 export async function githubInvited(env: Env, login: string, accountId: string) {
   const l = login.trim().toLowerCase()
-  if (list(env.ALLOWED_GITHUB).includes(l)) return true
-  const r = await env.DB.prepare(`UPDATE invites SET accepted_at = COALESCE(accepted_at, ?), account_id = ? WHERE github = ?`).bind(now(), accountId, l).run()
+  const t = now()
+  const remember = env.DB.prepare(`INSERT OR REPLACE INTO github_logins (account_id, login, seen_at) VALUES (?, ?, ?)`).bind(accountId, l, t)
+  if (list(env.ALLOWED_GITHUB).includes(l)) {
+    await remember.run()
+    return true
+  }
+  const [r] = await env.DB.batch([
+    env.DB.prepare(
+      `UPDATE invites SET accepted_at = COALESCE(accepted_at, ?), account_id = COALESCE(account_id, ?) WHERE github = ? AND (account_id IS NULL OR account_id = ?)`,
+    ).bind(t, accountId, l, accountId),
+    remember,
+  ])
   return (r.meta.changes ?? 0) > 0
 }
 
@@ -134,6 +155,9 @@ export async function removePerson(env: Env, userId: string): Promise<{ ok: true
   if (p.you) return { ok: false, status: 400, error: "You can't remove yourself." }
   if (p.admin) return { ok: false, status: 400, error: "An admin can't be removed here. Take them off ADMINS first." }
   const person = (await env.DB.prepare(`SELECT person FROM persons WHERE user_id = ?`).bind(userId).first<{ person: string }>())!.person
+  // The original owner holds every row from before #88 (and agents still write for them as Miguel).
+  if (person === OWNER_PERSON) return { ok: false, status: 400, error: "The original owner can't be removed." }
+  if (person === me(env)) return { ok: false, status: 400, error: "You can't remove yourself." }
   const t = now()
   await env.DB.batch([
     env.DB.prepare(
@@ -141,6 +165,10 @@ export async function removePerson(env: Env, userId: string): Promise<{ ok: true
     ).bind(p.email.toLowerCase(), userId),
     env.DB.prepare(`UPDATE tokens SET revoked_at = ? WHERE person = ? AND revoked_at IS NULL`).bind(t, person),
     env.DB.prepare(`DELETE FROM push_subscriptions WHERE person = ?`).bind(person),
+    // Their settings go too, so the scheduler stops working through them.
+    env.DB.prepare(`DELETE FROM settings WHERE person = ?`).bind(person),
+    env.DB.prepare(`DELETE FROM card_notified WHERE person = ?`).bind(person),
+    env.DB.prepare(`DELETE FROM github_logins WHERE account_id IN (SELECT accountId FROM account WHERE userId = ? AND providerId = 'github')`).bind(userId),
     env.DB.prepare(`DELETE FROM project_members WHERE person = ?`).bind(person),
     env.DB.prepare(`DELETE FROM oauthAccessToken WHERE userId = ?`).bind(userId),
     env.DB.prepare(`DELETE FROM oauthRefreshToken WHERE userId = ?`).bind(userId),

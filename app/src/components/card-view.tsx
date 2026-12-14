@@ -21,6 +21,7 @@ import { Icon } from "./icons"
 import { PriorityMark, PriorityPicker } from "./priority"
 import { ProjectMark } from "./project-icon"
 import { LinkChips } from "./link-chips"
+import { LinkToDialog } from "./link-picker"
 import { RelationChips } from "./relation-chips"
 import { VoiceInput } from "./voice-input"
 import { focusReply, onCardCommand } from "./desktop/keys"
@@ -103,6 +104,7 @@ function CardForm({ card, onDone, draft, hideContext }: Props & { draft?: Stored
   const [changing, setChanging] = useState(false)
   // "Not now", "Ask for more" and "Decline" wait behind the three dots (docs/brand.md: progressive disclosure).
   const [moreOpen, setMoreOpen] = useState(false)
+  const [linking, setLinking] = useState(false)
   const waiting = card.status === "waiting" || card.status === "needs_info" || changing
 
   // Everything below is optimistic: the screen changes now, and a failure rolls back with a toast (see useOptimistic).
@@ -393,10 +395,20 @@ function CardForm({ card, onDone, draft, hideContext }: Props & { draft?: Stored
                 />
               </SheetGroup>
             )}
+            <SheetGroup>
+              <SheetRow
+                title="Link to…"
+                onClick={() => {
+                  setMoreOpen(false)
+                  setLinking(true)
+                }}
+              />
+            </SheetGroup>
             {(card.status === "waiting" || card.status === "needs_info") && <PriorityPicker card={card} />}
           </div>
         </DrawerContent>
       </Drawer>
+      <LinkToDialog open={linking} onOpenChange={setLinking} self={{ type: "card", id: card.id, label: card.ask, status: card.status }} relations={card.relations} />
 
       {!hideContext && <CardContext card={card} />}
 
@@ -499,6 +511,8 @@ export function MoreContext({ details, title }: { details: string; title: string
     if (!open || !desktop) return
     const onKey = (e: KeyboardEvent) => {
       if (e.repeat || e.isComposing || e.metaKey || e.ctrlKey || e.altKey || e.key.toLowerCase() !== "c") return
+      // The zoom viewer is open over the dialog: the key belongs to it, and the dialog stays.
+      if (document.querySelector('[data-zoom-viewer]')) return
       e.preventDefault()
       setOpen(false)
     }

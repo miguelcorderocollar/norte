@@ -2,7 +2,7 @@ import { Hono, type Context, type Next } from "hono"
 import { LinearRouter } from "hono/router/linear-router"
 import { mcpResource } from "./mcp-resource"
 import { effectiveScopes, listConnections, revokeConnection, sweepUnusedClients, verifyConnection } from "./connections"
-import { MCP_SCOPE_IDS, NOTE_TAGS, PRIORITY_IDS, isNoteTag, SEARCH_TYPES, normalizeKind, type Answer, type Priority, type FeedbackStatus, type SearchType, type Settings } from "@shared/model"
+import { MCP_SCOPE_IDS, NOTE_TAGS, PRIORITY_IDS, isNoteTag, SEARCH_TYPES, normalizeKind, type Answer, type RelationRef, type Priority, type FeedbackStatus, type SearchType, type Settings } from "@shared/model"
 import {
   addMyNote,
   removeMyNote,
@@ -56,15 +56,17 @@ import {
   sendTest,
 } from "./notify"
 import { ICON_MAX_BYTES, checkIcon, getProjectIcon, removeIconFromApp, setIconFromApp } from "./project-icon"
+import { addRelation, removeRelation } from "./relations"
 import { search } from "./search"
 import { readSession, type SignedIn } from "./session"
 import { seed, seedCalls } from "./seed"
 import { createToken, getSettings, listTokens, revokeToken, saveSettings, verifyToken } from "./settings"
 import { transcribe } from "./transcribe"
 import { once } from "./once"
-import { addQuickItem, itemPlacement, moveItem, routeQuickItem } from "./routing"
+import { MoveRefusedError, addQuickItem, clearPendingRoute, itemPlacement, moveItem, routeQuickItem } from "./routing"
 import { autoTitleItem, autoTitleThread, backfillTitles } from "./titles"
 import { autoTagItem, backfillTags } from "./tags"
+import { MEMBER_AI_DAILY, takeAiCall } from "./ai-usage"
 import { isAdmin, needsAdmin } from "./admin"
 import { createVoiceSession, endVoiceCall, listVoiceCalls, recordVoiceAction, removeVoiceAction, voiceUsage } from "./voice"
 
@@ -207,6 +209,19 @@ api.get("/me", async (c) => {
 })
 
 // ---------- people (#88): the admin's list, invites and removing someone ----------
+
+/**
+ * Model work after the response (titles, tags, routing), if the person still has today's allowance (#88).
+ * The check runs in the background too, so the request doesn't wait for it. `over` runs when the allowance is used up.
+ */
+function background(c: Context<App>, work: () => Promise<unknown>, over?: () => Promise<unknown>) {
+  c.executionCtx.waitUntil(
+    isAdmin(c.env, c.get("session"))
+      .then((admin) => takeAiCall(c.env, admin))
+      .then((ok) => (ok ? work() : over?.()))
+      .catch((e) => console.warn("background model work failed:", e instanceof Error ? e.message : e)),
+  )
+}
 
 const adminOnly = async (c: Context<App>, next: Next) => ((await isAdmin(c.env, c.get("session"))) ? next() : c.json({ error: "Only the admin can do that." }, 403))
 api.use("/admin/*", adminOnly)
@@ -407,7 +422,7 @@ api.get("/feedback", async (c) => c.json(await listThreads(c.env, { projectId: c
 api.post("/feedback", async (c) => {
   const body = await c.req.json<{ title?: string; description?: string; project?: string }>()
   const thread = await createThread(c.env, body)
-  if (!body.title?.trim()) c.executionCtx.waitUntil(autoTitleThread(c.env, thread.thread.id))
+  if (!body.title?.trim()) background(c, () => autoTitleThread(c.env, thread.thread.id))
   return c.json(thread)
 })
 // One-tap feedback (#32): file the note in the Inbox at once, route it with a cheap model in the background.
@@ -416,10 +431,8 @@ api.post("/feedback/quick", async (c) => {
   if (!body?.trim()) return c.json({ error: "Nothing to file" }, 400)
   const { itemId, threadId, created } = await addQuickItem(c.env, body, clientId, { url: sourceUrl, title: sourceTitle })
   // A repeat of a request that already worked (a Retry after a lost answer) is not filed or routed twice.
-  if (created) {
-    c.executionCtx.waitUntil(routeQuickItem(c.env, itemId))
-    c.executionCtx.waitUntil(autoTagItem(c.env, itemId).catch(() => {}))
-  }
+  // Over the daily model allowance, the note stays in the Inbox untitled until someone files it.
+  if (created) background(c, () => Promise.all([routeQuickItem(c.env, itemId), autoTagItem(c.env, itemId).catch(() => {})]), () => clearPendingRoute(c.env, itemId))
   return c.json({ itemId, threadId })
 })
 api.get("/feedback/items/:id/placement", async (c) => {
@@ -430,7 +443,13 @@ api.post("/feedback/items/:id/move", async (c) => {
   const to = await c.req.json<{ threadId?: number; projectId?: string }>()
   const target = to.threadId ? { threadId: to.threadId } : to.projectId ? { projectId: to.projectId } : null
   if (!target) return c.json({ error: "Say where to move it" }, 400)
-  const threadId = await moveItem(c.env, id(c), target)
+  let threadId: number | null
+  try {
+    threadId = await moveItem(c.env, id(c), target)
+  } catch (e) {
+    if (e instanceof MoveRefusedError) return c.json({ error: e.message }, 403)
+    throw e
+  }
   return threadId ? c.json({ threadId }) : c.json({ error: "Couldn't find that item or place" }, 404)
 })
 api.get("/feedback/:id", async (c) => {
@@ -444,12 +463,20 @@ api.post("/feedback/:id/items", async (c) => {
   return c.json(
     await once(c.env, clientId && `item:${clientId}`, async () => {
       const itemId = await addItem(c.env, id(c), body, "me")
-      c.executionCtx.waitUntil(autoTitleItem(c.env, itemId))
-      c.executionCtx.waitUntil(autoTagItem(c.env, itemId).catch(() => {}))
+      background(c, () => Promise.all([autoTitleItem(c.env, itemId), autoTagItem(c.env, itemId).catch(() => {})]))
       return { ...(await getThread(c.env, id(c))), itemId }
     }),
   )
 })
+// Link two cards or notes from the app ("Link to…"). Related has no direction; the same pair twice is one link.
+api.post("/relations", async (c) => {
+  const { a, b } = await c.req.json<{ a: RelationRef; b: RelationRef }>()
+  const ok = (r: unknown): r is RelationRef => !!r && typeof r === "object" && ((r as RelationRef).type === "card" || (r as RelationRef).type === "feedback") && Number.isInteger((r as RelationRef).id)
+  if (!ok(a) || !ok(b)) return c.json({ error: "Pass a and b as { type: card | feedback, id }." }, 400)
+  const r = await addRelation(c.env, a, b, "related", { actor: "me" })
+  return r.ok ? c.json({ ok: true, created: r.created }) : c.json({ error: r.error }, 400)
+})
+api.delete("/relations/:id", async (c) => c.json({ ok: await removeRelation(c.env, id(c)) }))
 api.delete("/feedback/items/:id", async (c) => c.json({ ok: await deleteItem(c.env, id(c)) }))
 api.post("/feedback/items/:id/restore", async (c) => c.json({ ok: await restoreItem(c.env, id(c)) }))
 api.post("/feedback/:id/seen", async (c) => {
@@ -463,15 +490,14 @@ api.patch("/feedback/items/:id", async (c) => {
   const body = await c.req.json<{ body?: string; title?: string; status?: FeedbackStatus; note?: string; tag?: string | null }>()
   if (body.body) {
     await editItem(c.env, id(c), body.body)
-    c.executionCtx.waitUntil(autoTitleItem(c.env, id(c)))
-    c.executionCtx.waitUntil(autoTagItem(c.env, id(c)).catch(() => {}))
+    background(c, () => Promise.all([autoTitleItem(c.env, id(c)), autoTagItem(c.env, id(c)).catch(() => {})]))
   }
   // Set or clear the tag by hand (null clears). A manual tag, even a cleared one, is never overwritten.
   if (body.tag !== undefined) {
     if (body.tag !== null && !isNoteTag(body.tag)) return c.json({ error: `Tag must be one of ${NOTE_TAGS.join(", ")}, or null` }, 400)
     await setItemTag(c.env, id(c), body.tag)
   }
-  if (body.title !== undefined && (await setItemTitle(c.env, id(c), body.title))) c.executionCtx.waitUntil(autoTitleItem(c.env, id(c)))
+  if (body.title !== undefined && (await setItemTitle(c.env, id(c), body.title))) background(c, () => autoTitleItem(c.env, id(c)))
   if (body.status) await setItemStatus(c.env, id(c), body.status, "me", body.note)
   return c.json({ ok: true })
 })
@@ -547,6 +573,8 @@ api.post("/transcribe", async (c) => {
   const audio = await c.req.arrayBuffer()
   if (audio.byteLength === 0) return c.json({ error: "No audio" }, 400)
   if (audio.byteLength > 20 * 1024 * 1024) return c.json({ error: "Voice note too long" }, 413)
+  if (!(await takeAiCall(c.env, await isAdmin(c.env, c.get("session")))))
+    return c.json({ error: `That's ${MEMBER_AI_DAILY} voice notes and filings today, the daily limit. Type it instead, or try again tomorrow.` }, 429)
   const r = await transcribe(c.env, audio, c.req.header("Content-Type") ?? "audio/webm")
   return "error" in r ? c.json(r, 502) : c.json(r)
 })

@@ -205,3 +205,90 @@ describe("update_card after an answer", () => {
     expect(db.prepare(`SELECT COUNT(*) n FROM card_events WHERE type = 'retitled'`).get()).toEqual({ n: 0 })
   })
 })
+
+describe("feedback_update", () => {
+  it("retags and moves notes, logging agent events, per item", async () => {
+    const { db, call } = await setup()
+    db.exec(`INSERT INTO feedback_threads (id, project_id, title, created_at, updated_at) VALUES (2, 'p', 'Other', 1, 1)`)
+    const r = await call("feedback_update", {
+      items: [
+        { item_id: 1, tag: "bug" },
+        { item_id: 2, thread_id: 2, tag: "idea" },
+        { item_id: 3, project: "p" },
+        { item_id: 999, tag: "ui" },
+        { item_id: 1, thread_id: 777 },
+        { item_id: 2 },
+      ],
+    })
+    expect(r.isError).toBe(false)
+    expect(r.text).toContain("Note 1: tagged bug.")
+    expect(r.text).toContain("Note 999: not found")
+    expect(r.text).toContain("not moved")
+    expect(r.text).toContain("nothing to change")
+    expect(db.prepare(`SELECT id, tag, tag_source, thread_id, body FROM feedback_items WHERE id IN (1,2) ORDER BY id`).all()).toEqual([
+      { id: 1, tag: "bug", tag_source: "manual", thread_id: 1, body: "item" },
+      { id: 2, tag: "idea", tag_source: "manual", thread_id: 2, body: "item" },
+    ])
+    expect(db.prepare(`SELECT kind, actor FROM events WHERE kind IN ('note.tagged','note.moved') ORDER BY id`).all()).toEqual([
+      { kind: "note.tagged", actor: "agent" },
+      { kind: "note.tagged", actor: "agent" },
+      { kind: "note.moved", actor: "agent" },
+      { kind: "note.moved", actor: "agent" },
+    ])
+    const c = await call("feedback_update", { item_id: 1, tag: "none" })
+    expect(c.text).toContain("tag cleared")
+    expect(db.prepare(`SELECT tag FROM feedback_items WHERE id = 1`).get()).toEqual({ tag: null })
+  })
+
+  it("refuses more than the batch limit and an empty call", async () => {
+    const { call } = await setup()
+    expect((await call("feedback_update", { items: Array.from({ length: BATCH_MAX + 1 }, (_, i) => ({ item_id: i + 1, tag: "bug" })) })).isError).toBe(true)
+    expect((await call("feedback_update", {})).isError).toBe(true)
+  })
+})
+
+describe("snooze and reopen", () => {
+  it("snoozes a waiting card, and clears it", async () => {
+    const { db, call } = await setup()
+    const r = await call("update_card", { card_id: 1, snooze_until: "tomorrow" })
+    expect(r.isError).toBe(false)
+    const until = (db.prepare(`SELECT deferred_until AS d FROM cards WHERE id = 1`).get() as { d: number }).d
+    expect(until).toBeGreaterThan(Date.now() + 80_000_000)
+    expect(db.prepare(`SELECT kind, actor FROM events WHERE kind = 'card.deferred'`).all()).toEqual([{ kind: "card.deferred", actor: "agent" }])
+    expect((await call("update_card", { card_id: 1, snooze_until: "none" })).isError).toBe(false)
+    expect(db.prepare(`SELECT deferred_until AS d FROM cards WHERE id = 1`).get()).toEqual({ d: null })
+    expect((await call("update_card", { card_id: 1, snooze_until: "yesterday" })).isError).toBe(true)
+  })
+
+  it("won't snooze a card that is answered", async () => {
+    const { env, call } = await setup()
+    await answerCard(env, 1, { choice: "Yes", via: "tap" })
+    const r = await call("update_card", { card_id: 1, snooze_until: "tomorrow" })
+    expect(r.isError).toBe(true)
+    expect(r.text).toContain("reopen")
+  })
+
+  it("reopens answered, declined and picked-up cards, keeping the answer in history", async () => {
+    const { db, env, call } = await setup()
+    await answerCard(env, 1, { choice: "Yes", via: "tap" })
+    const r = await call("reopen", { card_id: 1, reason: "The migration failed" })
+    expect(r.isError).toBe(false)
+    expect(db.prepare(`SELECT status, answer, answered_at FROM cards WHERE id = 1`).get()).toEqual({ status: "waiting", answer: null, answered_at: null })
+    const ev = db.prepare(`SELECT body FROM card_events WHERE card_id = 1 AND type = 'reopened' AND actor = 'agent'`).all() as { body: string }[]
+    expect(ev[0].body).toContain("The migration failed")
+    expect(ev[0].body).toContain("Yes")
+    expect(db.prepare(`SELECT kind, actor FROM events WHERE kind = 'card.reopened'`).all()).toEqual([{ kind: "card.reopened", actor: "agent" }])
+    // Already open: refused, no second event.
+    expect((await call("reopen", { card_id: 1, reason: "again please" })).isError).toBe(true)
+    await answerCard(env, 2, { choice: "No", via: "tap" })
+    await call("ack", { card_id: 2, what_i_did: "Did it" })
+    expect((await call("reopen", { card_id: 2, reason: "Needs a second look" })).isError).toBe(false)
+    expect((await call("reopen", { card_id: 999, reason: "no such card" })).text).toContain("not found")
+  })
+
+  it("won't reopen a withdrawn card", async () => {
+    const { call } = await setup()
+    await call("withdraw", { card_id: 3, reason: "not needed" })
+    expect((await call("reopen", { card_id: 3, reason: "changed my mind" })).isError).toBe(true)
+  })
+})

@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { Link, useLocation, useNavigate } from "react-router"
 import { ArrowLeft01Icon, ViewIcon } from "@hugeicons/core-free-icons"
 import { FEEDBACK_STATUSES, FEEDBACK_STATUS_LABEL, NOTE_TAG_LABEL, type FeedbackItem, type FeedbackStatus } from "@shared/model"
@@ -126,9 +126,13 @@ function NoteTitle({ item }: { item: FeedbackItem }) {
   const [editing, setEditing] = useState(false)
   const [value, setValue] = useState("")
   const title = item.title || item.body
-  const save = () => {
+  // Enter and Escape unmount the input while it has focus, which fires blur: it must not save a second time, or save what Escape threw away.
+  const done = useRef(false)
+  const finish = (keep: boolean) => {
+    if (done.current) return
+    done.current = true
     setEditing(false)
-    if (value.trim() && value.trim() !== item.title) actions.updateItem.mutate({ id: item.id, title: value.trim() })
+    if (keep && value.trim() && value.trim() !== item.title) actions.updateItem.mutate({ id: item.id, title: value.trim() })
   }
   if (editing)
     return (
@@ -139,10 +143,10 @@ function NoteTitle({ item }: { item: FeedbackItem }) {
         maxLength={120}
         enterKeyHint="done"
         onChange={(e) => setValue(e.target.value)}
-        onBlur={save}
+        onBlur={() => finish(true)}
         onKeyDown={(e) => {
-          if (e.key === "Enter") save()
-          if (e.key === "Escape") setEditing(false)
+          if (e.key === "Enter") finish(true)
+          if (e.key === "Escape") finish(false)
         }}
         className="h-10 min-w-0 flex-1 text-base font-semibold"
       />
@@ -152,6 +156,7 @@ function NoteTitle({ item }: { item: FeedbackItem }) {
       <button
         type="button"
         onClick={() => {
+          done.current = false
           setValue(title)
           setEditing(true)
         }}

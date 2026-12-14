@@ -15,7 +15,7 @@ INSERT INTO people (user_id, person, created_at)
 
 -- Every signed-up person with their person key.
 CREATE VIEW persons AS
-  SELECT u.id AS user_id, COALESCE(pp.person, u.id) AS person, u.name AS name, u.email AS email, u.image AS image, u."createdAt" AS created_at
+  SELECT u.id AS user_id, COALESCE(pp.person, u.id) AS person, COALESCE(NULLIF(trim(u.name), ''), u.email) AS name, u.email AS email, u.image AS image, u."createdAt" AS created_at
   FROM "user" u LEFT JOIN people pp ON pp.user_id = u.id;
 
 -- A project's owner is `projects.person`. Members see and answer its cards and notes.
@@ -62,3 +62,24 @@ CREATE TABLE card_notified (
   PRIMARY KEY (person, card_id)
 );
 INSERT INTO card_notified (person, card_id, at) SELECT person, id, notified_at FROM cards WHERE notified_at IS NOT NULL;
+
+-- Who answered or declined a card, when it wasn't the owner the agents write for (#88 review).
+ALTER TABLE cards ADD COLUMN answered_by TEXT;
+ALTER TABLE cards ADD COLUMN answered_by_name TEXT;
+ALTER TABLE card_events ADD COLUMN actor_person TEXT;
+
+-- Model calls on the admin's OpenRouter key (transcription, quick-note routing and titles), per person
+-- and day, so people who aren't admins have a daily cap.
+CREATE TABLE ai_usage (
+  person TEXT NOT NULL,
+  day TEXT NOT NULL,                  -- YYYY-MM-DD, UTC
+  calls INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (person, day)
+);
+
+-- GitHub logins seen at sign-in, by GitHub account id, so People can tell who is still on ALLOWED_GITHUB.
+CREATE TABLE github_logins (
+  account_id TEXT PRIMARY KEY,
+  login TEXT NOT NULL,
+  seen_at INTEGER NOT NULL
+);

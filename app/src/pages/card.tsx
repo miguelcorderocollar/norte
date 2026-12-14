@@ -46,7 +46,7 @@ export function CardHistory({ card, events }: { card: Card; events: CardEvent[] 
         {events.map((e) => (
           <li key={e.id} className="flex flex-col gap-0.5 text-sm">
             <span>
-              <span className="font-medium">{e.actor === "me" ? "You" : e.actor === "norte" ? "Norte" : (e.actorName ?? "An agent")}</span>{" "}
+              <span className="font-medium">{e.actor === "me" ? (e.actorName ?? "You") : e.actor === "norte" ? "Norte" : (e.actorName ?? "An agent")}</span>{" "}
               <span className="text-muted-foreground">
                 {EVENT_LABEL[e.type] ?? e.type} · {ago(e.at)}
               </span>

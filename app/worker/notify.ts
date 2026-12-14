@@ -173,7 +173,8 @@ async function slotUsed(env: Env, slot: string) {
 export async function runScheduler(env: Env, t = now()) {
   const defaulted = await expireDefaults(env)
   const { results: people } = await env.DB.prepare(
-    `SELECT p.person AS person, s.data AS data FROM (SELECT person FROM push_subscriptions UNION SELECT person FROM settings) p LEFT JOIN settings s ON s.person = p.person`,
+    `SELECT p.person AS person, s.data AS data FROM (SELECT person FROM push_subscriptions UNION SELECT person FROM settings) p LEFT JOIN settings s ON s.person = p.person
+     WHERE p.person = 'me' OR p.person IN (SELECT person FROM persons)`,
   ).all<{ person: string; data: string | null }>()
   let sent: Awaited<ReturnType<typeof pushAll>> | null = null
   for (const p of people) {
