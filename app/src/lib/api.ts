@@ -79,6 +79,8 @@ export type Me = {
   push: { configured: boolean; publicKey: string | null; devices: number }
   transcription: boolean
   voiceCalls: boolean
+  /** Only the admin can pick the Full call model (#167). */
+  isAdmin: boolean
 }
 
 export type CardQuery = {
