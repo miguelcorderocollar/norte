@@ -23,7 +23,7 @@ export function CantNote({ onSend, onCancel, className }: { onSend: (note: strin
         className="min-h-16"
         onChange={(e) => setNote(e.target.value)}
         onKeyDown={(e) => {
-          if (e.nativeEvent.isComposing) return
+          if (e.nativeEvent.isComposing || e.keyCode === 229) return
           if (e.key === "Escape") {
             // Ours alone: a popover around this box must not also act on it.
             e.stopPropagation()
