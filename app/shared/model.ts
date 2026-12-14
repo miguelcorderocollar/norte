@@ -1,3 +1,4 @@
+import { DEFAULT_VOICE_MODEL } from "./voice"
 // Shared between the Worker (API + MCP) and the web app.
 
 export const KINDS = [
@@ -347,6 +348,8 @@ export type Settings = {
   voiceEnabled: boolean
   voiceName: string
   voiceDailyMinutes: number
+  /** Realtime model for calls: one of VOICE_MODELS (#50). */
+  voiceModel: string
   /** After you handle a card, go straight to the next waiting one. */
   autoAdvance: boolean
   /** The one-time "we moved you on" explanation has been shown. */
@@ -389,6 +392,7 @@ export const DEFAULT_SETTINGS: Settings = {
   voiceEnabled: true,
   voiceName: "marin",
   voiceDailyMinutes: 30,
+  voiceModel: DEFAULT_VOICE_MODEL,
   autoAdvance: true,
   autoAdvanceNoticeSeen: false,
   swipeGestures: true,

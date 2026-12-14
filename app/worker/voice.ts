@@ -1,4 +1,4 @@
-import { ACTION_KIND, callCost, emptyCounts, emptyUsage, VOICE_MODEL, VOICE_TRANSCRIBE_MODEL, BASELINE_COST_PER_MIN, realtimeTools } from "@shared/voice"
+import { ACTION_KIND, callCost, emptyCounts, emptyUsage, VOICE_TRANSCRIBE_MODEL, realtimeTools, voiceModelOf } from "@shared/voice"
 import type { VoiceAction, VoiceCall, VoiceCounts, VoiceSession, VoiceUsage, VoiceUsageToday } from "@shared/voice"
 import { listCards } from "./cards"
 import { PERSON, type Env } from "./env"
@@ -45,8 +45,12 @@ export async function voiceUsage(env: Env): Promise<VoiceUsageToday> {
   const s = await getSettings(env)
   const used = await usedToday(env, s.timezone)
   const cap = Math.max(0, Math.round(s.voiceDailyMinutes * 60))
-  const sum = await env.DB.prepare(`SELECT COALESCE(SUM(cost_usd), 0) AS cost, COALESCE(SUM(seconds), 0) AS secs FROM voice_calls WHERE person = ? AND ended_at IS NOT NULL AND seconds >= 20`)
-    .bind(PERSON)
+  // Cost per minute comes from calls on the chosen model only (calls from before the switch were all the default model).
+  const model = voiceModelOf(s.voiceModel)
+  const sum = await env.DB.prepare(
+    `SELECT COALESCE(SUM(cost_usd), 0) AS cost, COALESCE(SUM(seconds), 0) AS secs FROM voice_calls WHERE person = ? AND ended_at IS NOT NULL AND seconds >= 20 AND COALESCE(model, ?) = ?`,
+  )
+    .bind(PERSON, voiceModelOf(null).id, model.id)
     .first<{ cost: number; secs: number }>()
   const measured = !!sum && sum.secs >= 60
   return {
@@ -54,8 +58,9 @@ export async function voiceUsage(env: Env): Promise<VoiceUsageToday> {
     capMinutes: s.voiceDailyMinutes,
     usedSeconds: used,
     remainingSeconds: Math.max(0, cap - used),
-    costPerMinute: measured ? sum!.cost / (sum!.secs / 60) : BASELINE_COST_PER_MIN,
+    costPerMinute: measured ? sum!.cost / (sum!.secs / 60) : model.baselinePerMin,
     measured,
+    model: model.id,
   }
 }
 
@@ -111,6 +116,7 @@ export async function createVoiceSession(env: Env): Promise<{ status: number; bo
   const remaining = Math.min(MAX_CALL_SECONDS, cap - used)
   if (remaining < 30) return { status: 429, body: { error: `You've used today's ${s.voiceDailyMinutes} minutes of calls. Change the limit in Settings if you need more.` } }
 
+  const model = voiceModelOf(s.voiceModel).id // never a client string: only an id from the allowlist
   const snap = await snapshot(env)
   const res = await fetch("https://api.openai.com/v1/realtime/client_secrets", {
     method: "POST",
@@ -119,7 +125,7 @@ export async function createVoiceSession(env: Env): Promise<{ status: number; bo
       expires_after: { anchor: "created_at", seconds: SECRET_TTL_SECONDS },
       session: {
         type: "realtime",
-        model: VOICE_MODEL,
+        model,
         instructions: instructions(snap, remaining),
         audio: {
           input: {
@@ -143,10 +149,10 @@ export async function createVoiceSession(env: Env): Promise<{ status: number; bo
   if (!data.value) return { status: 502, body: { error: "Couldn't start the call. OpenAI sent no secret." } }
 
   const t = now()
-  const row = await env.DB.prepare(`INSERT INTO voice_calls (person, started_at) VALUES (?, ?) RETURNING id`).bind(PERSON, t).first<{ id: number }>()
+  const row = await env.DB.prepare(`INSERT INTO voice_calls (person, started_at, model) VALUES (?, ?, ?) RETURNING id`).bind(PERSON, t, model).first<{ id: number }>()
   return {
     status: 200,
-    body: { callId: row!.id, secret: data.value, expiresAt: (data.expires_at ?? 0) * 1000, model: VOICE_MODEL, remainingSeconds: remaining },
+    body: { callId: row!.id, secret: data.value, expiresAt: (data.expires_at ?? 0) * 1000, model, remainingSeconds: remaining },
   }
 }
 
@@ -155,7 +161,7 @@ export async function endVoiceCall(
   id: number,
   input: { seconds: number; summary?: string; actions?: VoiceAction[]; usage?: Partial<VoiceUsage> },
 ) {
-  const started = await env.DB.prepare(`SELECT started_at FROM voice_calls WHERE id = ? AND person = ? AND ended_at IS NULL`).bind(id, PERSON).first<{ started_at: number }>()
+  const started = await env.DB.prepare(`SELECT started_at, model FROM voice_calls WHERE id = ? AND person = ? AND ended_at IS NULL`).bind(id, PERSON).first<{ started_at: number; model: string | null }>()
   if (!started) return null
   // The phone reports its own length; never believe more than the wall clock allows.
   const wall = Math.ceil((now() - started.started_at) / 1000)
@@ -165,7 +171,7 @@ export async function endVoiceCall(
   const row = await env.DB.prepare(
     `UPDATE voice_calls SET ended_at = ?, seconds = ?, summary = ?, actions = ?, usage = ?, cost_usd = ? WHERE id = ? AND person = ? AND ended_at IS NULL RETURNING *`,
   )
-    .bind(now(), seconds, input.summary?.trim().slice(0, 1000) || null, JSON.stringify(actions), JSON.stringify(usage), callCost(usage, seconds), id, PERSON)
+    .bind(now(), seconds, input.summary?.trim().slice(0, 1000) || null, JSON.stringify(actions), JSON.stringify(usage), callCost(usage, seconds, started.model), id, PERSON)
     .first()
   return row ? getVoiceCall(env, id) : null
 }
