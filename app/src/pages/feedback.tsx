@@ -1,7 +1,6 @@
-import { Markdown } from "@/components/markdown"
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Link, useLocation, useNavigate, useParams } from "react-router"
-import { Add01Icon, ArrowDown01Icon, ArrowRight01Icon, ArrowUp01Icon, BubbleChatIcon, InboxIcon, Note01Icon as NoteIcon, Search01Icon, ViewIcon } from "@hugeicons/core-free-icons"
+import { Add01Icon, ArrowRight01Icon, BubbleChatIcon, InboxIcon, Note01Icon as NoteIcon, Search01Icon } from "@hugeicons/core-free-icons"
 import { FEEDBACK_STATUSES, FEEDBACK_STATUS_LABEL, type FeedbackItem, type FeedbackStatus, type FeedbackThread, type SearchHit } from "@shared/model"
 import { PageHeader } from "@/components/app-shell"
 import { Icon } from "@/components/icons"
@@ -9,16 +8,15 @@ import { Marked } from "@/components/search"
 import { VoiceInput } from "@/components/voice-input"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
+import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
+import { KeyboardDialogContent } from "@/components/keyboard-dialog"
+import { NoteBack, NoteComment, NoteDetail, NoteRow, useCloseNote, useOpenNote } from "@/components/note-view"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group"
-import { NoteMenu } from "@/components/note-menu"
-import { NoteTagChip, TagFilter, type TagFilterValue } from "@/components/note-tag"
-import { LinkChips } from "@/components/link-chips"
-import { RelationChips } from "@/components/relation-chips"
-import { STATUS_STYLE, StatusBadge } from "@/components/status-badge"
+import { TagFilter, type TagFilterValue } from "@/components/note-tag"
+import { STATUS_STYLE } from "@/components/status-badge"
 import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@/components/ui/item"
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { matchesAll } from "@shared/match"
@@ -28,7 +26,6 @@ import { Textarea } from "@/components/ui/textarea"
 import { Kbd } from "@/components/ui/kbd"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { useFeedbackActions, useProjects, useSearch, useThread, useThreads } from "@/lib/api"
-import { openMove } from "@/lib/quick-feedback"
 import { ago } from "@/lib/time"
 import { sent } from "@/lib/sounds"
 import { FlipList } from "@/components/flip-list"
@@ -222,7 +219,7 @@ export function NewThread({ compact }: { compact?: boolean } = {}) {
           New thread
         </DialogTrigger>
       )}
-      <DialogContent>
+      <KeyboardDialogContent open={open}>
         <DialogHeader>
           <DialogTitle>New thread</DialogTitle>
           <DialogDescription>Add notes to it whenever something comes up. Agents pick them up when they check.</DialogDescription>
@@ -230,7 +227,7 @@ export function NewThread({ compact }: { compact?: boolean } = {}) {
         <FieldGroup>
           <Field>
             <FieldLabel htmlFor="t-title">What it's about</FieldLabel>
-            <Input id="t-title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Norte v0, first week" />
+            <Input id="t-title" autoFocus value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Norte v0, first week" />
           </Field>
           <Field>
             <FieldLabel htmlFor="t-desc">Anything agents should know (optional)</FieldLabel>
@@ -277,24 +274,16 @@ export function NewThread({ compact }: { compact?: boolean } = {}) {
             Start thread
           </Button>
         </DialogFooter>
-      </DialogContent>
+      </KeyboardDialogContent>
     </Dialog>
   )
 }
 
 export type Filter = "all" | FeedbackStatus
 
-/** Only one note's text is open in full at a time. A link to a note (from search) opens it. */
-export function useNoteExpanded() {
-  return useState<number | null>(() => {
-    const m = /^#i(\d+)$/.exec(window.location.hash)
-    return m ? Number(m[1]) : null
-  })
-}
-
 /**
- * One visit to a thread: what was new for me when I opened it stays highlighted, even though we mark it seen
- * straight away; and coming from search, the note or comment in the #hash scrolls into view and flashes.
+ * One visit to a thread: what was new for me when I opened it stays marked, even though we mark it seen
+ * straight away; and coming from search, the comment in the #hash scrolls into view and flashes (its note opens by itself).
  */
 export function useThreadVisit(id: number, data: { items: FeedbackItem[] } | undefined) {
   const actions = useFeedbackActions()
@@ -316,7 +305,7 @@ export function useThreadVisit(id: number, data: { items: FeedbackItem[] } | und
     if (hasNew) seen(id)
   }, [hasNew, id, seen])
 
-  // Coming from search: scroll to the note or comment and flash it.
+  // Coming from search: scroll to the comment and flash it.
   const { hash } = useLocation()
   useEffect(() => {
     if (!data || !hash) return
@@ -336,9 +325,18 @@ export function ThreadPage() {
   const [filter, setFilter] = useState<Filter>("all")
   const [text, setText] = useState("")
   const [tagFilter, setTagFilter] = useState<TagFilterValue>("all")
-  const [expandedId, setExpandedId] = useNoteExpanded()
-
   const isNew = useThreadVisit(id, data)
+  const open = useOpenNote(data?.items)
+  const close = useCloseNote(id)
+
+  // The list and an open note share the page: a note opens at the top, and closing it puts the list back where it was.
+  const openId = open?.id ?? null
+  const listScroll = useRef(0)
+  const placed = useRef<number | null | undefined>(undefined)
+  useLayoutEffect(() => {
+    if (placed.current !== undefined && placed.current !== openId) window.scrollTo(0, openId ? 0 : listScroll.current)
+    placed.current = openId
+  }, [openId])
 
   const items = useMemo(() => {
     const all = (data?.items ?? []).filter((i) => !text.trim() || matchesAll(`${i.title} ${i.body} ${i.comments.map((c) => c.body).join(" ")}`, text))
@@ -349,6 +347,17 @@ export function ThreadPage() {
   if (isLoading) return <Skeleton className="h-40 w-full rounded-3xl" />
   if (!data) return <p className="text-muted-foreground">Thread not found.</p>
   const { thread } = data
+
+  if (open)
+    return (
+      <div className="flex flex-col gap-4">
+        <div className="flex flex-col">
+          <NoteBack threadId={id} label={thread.title} />
+          <NoteDetail key={open.id} item={open} inbox={thread.isInbox} isNew={isNew} onClose={close} />
+        </div>
+        {open.id > 0 && <NoteComment key={open.id} item={open} />}
+      </div>
+    )
 
   return (
     <div className="flex flex-col gap-4">
@@ -387,22 +396,30 @@ export function ThreadPage() {
         />
       )}
 
-      <div className="flex flex-col gap-3">
-        <FilterBox value={text} onChange={setText} placeholder="Filter notes and comments" />
-        <StatusFilter items={data.items} value={filter} onChange={setFilter} />
-        <TagFilter items={data.items} value={tagFilter} onChange={setTagFilter} />
-      </div>
+      {data.items.length > 1 && (
+        <div className="flex flex-col gap-2">
+          {/* A box to search in only earns its place once the list is longer than a screen. */}
+          {data.items.length > FILTER_BOX_FROM && <FilterBox value={text} onChange={setText} placeholder="Filter notes and comments" />}
+          <StatusFilter items={data.items} value={filter} onChange={setFilter} />
+          <TagFilter items={data.items} value={tagFilter} onChange={setTagFilter} />
+        </div>
+      )}
 
       {/* Newest first: a new note drops in at the top and the others move down to make room. */}
-      <FlipList className="flex flex-col gap-3">
-        {[...items].reverse().map((item) => (
-          <FeedbackItemView key={item.id} item={item} inbox={thread.isInbox} isNew={isNew} expanded={expandedId === item.id} onExpand={(open) => setExpandedId(open ? item.id : null)} />
-        ))}
-      </FlipList>
-      {!items.length && <p className="-mt-5 py-6 text-center text-sm text-muted-foreground">{text.trim() ? `Nothing matches “${text.trim()}”.` : "Nothing here."}</p>}
+      {items.length > 0 && (
+        <FlipList className="flex flex-col divide-y overflow-hidden rounded-xl border bg-card" onClickCapture={() => (listScroll.current = window.scrollY)}>
+          {[...items].reverse().map((item) => (
+            <NoteRow key={item.id} item={item} isNew={isNew} className="flex min-h-14 items-center gap-3 px-3.5 py-3 outline-none transition-colors focus-visible:bg-muted/60 active:bg-muted/60" />
+          ))}
+        </FlipList>
+      )}
+      {!items.length && <p className="py-6 text-center text-sm text-muted-foreground">{text.trim() ? `Nothing matches “${text.trim()}”.` : "Nothing here."}</p>}
     </div>
   )
 }
+
+/** From this many notes a thread gets a box to filter them by text. */
+const FILTER_BOX_FROM = 8
 
 /** Filter chips by status, with counts. Statuses nobody has are hidden, unless selected. Scrolls sideways on a phone. */
 export function StatusFilter({ items, value, onChange }: { items: FeedbackItem[]; value: Filter; onChange: (f: Filter) => void }) {
@@ -433,268 +450,5 @@ export function StatusFilter({ items, value, onChange }: { items: FeedbackItem[]
         )
       })}
     </div>
-  )
-}
-
-function SeenMark({ author, seenByAgentAt }: { author: "me" | "agent"; seenByAgentAt: number | null }) {
-  if (author !== "me") return null
-  return seenByAgentAt ? (
-    <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-      <Icon icon={ViewIcon} size={12} />
-      Seen by agent
-    </span>
-  ) : (
-    <Badge variant="outline" className="border-brand/40 text-brand">
-      Not seen by agents yet
-    </Badge>
-  )
-}
-
-const TITLE_CLASS = "text-base leading-snug font-semibold text-balance"
-
-/** The item's short title, the lead of every item. Tap to change it (open items); a title you type is kept. */
-function ItemHeading({ item }: { item: FeedbackItem }) {
-  const actions = useFeedbackActions()
-  const [editing, setEditing] = useState(false)
-  const [value, setValue] = useState("")
-  const title = item.title || item.body
-  if (item.id < 0) return <h3 className={TITLE_CLASS}>{title}</h3>
-  const save = () => {
-    setEditing(false)
-    if (value.trim() && value.trim() !== item.title) actions.updateItem.mutate({ id: item.id, title: value.trim() })
-  }
-  if (editing)
-    return (
-      <Input
-        autoFocus
-        aria-label="Title"
-        value={value}
-        maxLength={120}
-        onChange={(e) => setValue(e.target.value)}
-        onBlur={save}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") save()
-          if (e.key === "Escape") setEditing(false)
-        }}
-        className="h-9 text-base font-medium"
-      />
-    )
-  return (
-    <h3 className="min-w-0 flex-1">
-      <button
-        type="button"
-        onClick={() => {
-          setValue(title)
-          setEditing(true)
-        }}
-        className={cn(TITLE_CLASS, "-mx-1 rounded-md px-1 text-left outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring")}
-        aria-label={`Title: ${title}. Tap to edit`}
-      >
-        {title}
-      </button>
-    </h3>
-  )
-}
-
-const DAY = 86_400_000
-
-/** Closed items, and seen ones older than 3 days, fold to a title and a line of details. */
-function isOld(item: FeedbackItem) {
-  if (item.status === "addressed" || item.status === "wont_do") return true
-  return item.status === "seen" && Date.now() - item.createdAt > 3 * DAY
-}
-
-/** The note's text, three lines with a soft fade and "More". Short notes show whole, with no control. */
-function ClampedBody({ children, expanded, onToggle, className }: { children: string; expanded: boolean; onToggle: (open: boolean) => void; className?: string }) {
-  const ref = useRef<HTMLDivElement>(null)
-  const [overflows, setOverflows] = useState(false)
-  useLayoutEffect(() => {
-    const el = ref.current
-    if (!el) return
-    const measure = () => setOverflows(el.scrollHeight > el.clientHeight + 1 || el.dataset.open === "true")
-    measure()
-    const ro = new ResizeObserver(measure)
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [children])
-  const clamped = !expanded
-  return (
-    <div className="flex flex-col items-start gap-1">
-      <div
-        ref={ref}
-        data-open={expanded}
-        style={clamped ? { maxHeight: "calc(3 * 1.625em)" } : undefined}
-        className={cn("w-full text-[15px] leading-relaxed", clamped && "overflow-hidden", clamped && overflows && "[mask-image:linear-gradient(to_bottom,black_55%,transparent)]")}
-      >
-        <Markdown className={className}>{children}</Markdown>
-      </div>
-      {overflows && (
-        <button type="button" aria-expanded={expanded} onClick={() => onToggle(!expanded)} className="-ml-1 rounded-md px-1 py-0.5 text-sm font-medium text-brand outline-none focus-visible:ring-2 focus-visible:ring-ring">
-          {expanded ? "Less" : "More"}
-        </button>
-      )}
-    </div>
-  )
-}
-
-export function FeedbackItemView({
-  item,
-  inbox,
-  isNew,
-  expanded,
-  onExpand,
-}: {
-  item: FeedbackItem
-  inbox: boolean
-  isNew: (key: string) => boolean
-  expanded: boolean
-  onExpand: (open: boolean) => void
-}) {
-  const actions = useFeedbackActions()
-  const [replying, setReplying] = useState(false)
-  // Old items start folded. Anything new for me, or not yet read by agents, stays open, as does anything you tap open.
-  const [opened, setOpened] = useState<boolean | null>(null)
-  const done = item.status === "addressed" || item.status === "wont_do"
-  // The same note before and after it's saved (its temporary id becomes the real one), so FlipList doesn't animate it twice.
-  const flipKey = `${item.author}:${item.body.trim()}`
-  const statusItems = FEEDBACK_STATUSES.map((s) => ({
-    value: s,
-    label: FEEDBACK_STATUS_LABEL[s],
-  }))
-  const highlight = isNew(`i${item.id}`) || (item.author === "me" && !item.seenByAgentAt)
-  const fresh = isNew(`i${item.id}`) || item.comments.some((c) => isNew(`c${c.id}`))
-  const { hash } = useLocation()
-  const folded = !(opened ?? (fresh || item.id < 0 || hash === `#i${item.id}` || item.comments.some((c) => hash === `#c${c.id}`) || !isOld(item)))
-  const hasBody = item.body.trim() !== item.title.trim()
-  const n = item.comments.length
-
-  const details = (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs text-muted-foreground">
-      <StatusBadge status={item.status} />
-      <span className="font-medium text-foreground">{item.author === "me" ? "You" : (item.authorName ?? "An agent")}</span>
-      <span>{ago(item.createdAt)}</span>
-      <NoteTagChip item={item} readOnly={folded} />
-      {isNew(`i${item.id}`) && <Badge>New reply</Badge>}
-      {item.filing && (
-        <Badge variant="outline" className="animate-pulse border-brand/40 text-brand">
-          Filing…
-        </Badge>
-      )}
-      {!folded && <SeenMark author={item.author} seenByAgentAt={item.seenByAgentAt} />}
-      {n > 0 && (
-        <span className="inline-flex items-center gap-1">
-          <Icon icon={BubbleChatIcon} size={12} />
-          {n}
-        </span>
-      )}
-      <RelationChips relations={item.relations} className="contents" />
-      <LinkChips links={item.links} className="contents" />
-    </div>
-  )
-  // The agent's latest note on a status change: one muted line, not a comment.
-  const statusNote = item.statusNote ? <p className="text-xs text-muted-foreground">{item.statusNote}</p> : null
-
-  if (folded)
-    return (
-      <article id={`i${item.id}`} data-flip-key={flipKey} className={cn("scroll-mt-16 rounded-2xl border bg-card", done && "opacity-80")}>
-        <button type="button" onClick={() => setOpened(true)} aria-expanded={false} className="flex w-full items-start gap-2 rounded-2xl p-4 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring">
-          <span className="flex min-w-0 flex-1 flex-col gap-2">
-            <span className={cn(TITLE_CLASS, "line-clamp-1", done && "text-muted-foreground")}>{item.title || item.body}</span>
-            {details}
-            {statusNote}
-          </span>
-          <Icon icon={ArrowDown01Icon} size={16} className="mt-0.5 shrink-0 text-muted-foreground" />
-        </button>
-      </article>
-    )
-
-  return (
-    <article id={`i${item.id}`} data-flip-key={flipKey} className={cn("flex scroll-mt-16 flex-col gap-3 rounded-2xl border bg-card p-4", highlight && "border-brand/50 bg-brand-soft/40", done && "opacity-80")}>
-      <div className="flex items-start gap-2">
-        <ItemHeading item={item} />
-        <NoteMenu item={item} />
-        {isOld(item) && (
-          <Button variant="ghost" size="icon-sm" className="-mt-1 -mr-2 shrink-0" aria-label="Fold" onClick={() => setOpened(false)}>
-            <Icon icon={ArrowUp01Icon} size={16} />
-          </Button>
-        )}
-      </div>
-      {details}
-      {statusNote}
-      {hasBody && (
-        <ClampedBody expanded={expanded} onToggle={onExpand} className={cn(done && "text-muted-foreground")}>
-          {item.body}
-        </ClampedBody>
-      )}
-      {item.comments.length > 0 && (
-        <ol className="flex flex-col gap-2 border-l-2 pl-3">
-          {item.comments.map((c) => {
-            const fresh = isNew(`c${c.id}`)
-            const unseen = c.author === "me" && !c.seenByAgentAt
-            return (
-              <li key={c.id} id={`c${c.id}`} className={cn("flex scroll-mt-16 flex-col gap-0.5 rounded-lg px-2 py-1.5 text-sm", (fresh || unseen) && "bg-brand-soft/50")}>
-                <span className="flex items-center gap-2 text-xs text-muted-foreground">
-                  <span className="font-medium text-foreground">{c.author === "me" ? "You" : (c.authorName ?? "An agent")}</span>
-                  {ago(c.createdAt)}
-                  {fresh && <Badge>New</Badge>}
-                  <SeenMark author={c.author} seenByAgentAt={c.seenByAgentAt} />
-                </span>
-                <Markdown className="min-w-0">{c.body}</Markdown>
-              </li>
-            )
-          })}
-        </ol>
-      )}
-
-      {replying ? (
-        <VoiceInput
-          placeholder="Comment"
-          submitLabel="Comment"
-          rows={1}
-          autoFocus
-          onSubmit={(body, _via, voice) => {
-            setReplying(false)
-            sent("note", "Sent")
-            return actions.comment.mutateAsync({ itemId: item.id, body, voice })
-          }}
-        />
-      ) : (
-        <div className="flex items-center justify-between gap-2">
-          <Select
-            items={statusItems}
-            value={item.status}
-            onValueChange={(v) =>
-              actions.updateItem.mutate({
-                id: item.id,
-                status: v as FeedbackStatus,
-              })
-            }
-          >
-            <SelectTrigger size="sm" className="w-40" aria-label="Status">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectGroup>
-                {statusItems.map((s) => (
-                  <SelectItem key={s.value} value={s.value}>
-                    {s.label}
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
-          <div className="flex items-center gap-1">
-            {item.author === "me" && item.id > 0 && (
-              <Button variant={inbox ? "outline" : "ghost"} size="sm" onClick={() => openMove({ itemId: item.id, threadId: item.threadId })}>
-                Move
-              </Button>
-            )}
-            <Button variant="ghost" size="sm" onClick={() => setReplying(true)}>
-              Comment
-            </Button>
-          </div>
-        </div>
-      )}
-    </article>
   )
 }
