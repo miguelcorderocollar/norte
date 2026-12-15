@@ -1,11 +1,11 @@
-import { useMemo, useState, useSyncExternalStore } from "react"
-import { Link, useNavigate, useParams } from "react-router"
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react"
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router"
 import { BubbleChatIcon, InboxIcon, Note01Icon } from "@hugeicons/core-free-icons"
 import type { FeedbackThread } from "@shared/model"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { useFeedbackActions, useThread, useThreads } from "@/lib/api"
+import { useFeedbackActions, useProjects, useThread, useThreads } from "@/lib/api"
 import { dock } from "@/lib/dock"
 import { sent } from "@/lib/sounds"
 import { photoText } from "@/lib/attachments"
@@ -19,24 +19,41 @@ import { VoiceInput } from "../voice-input"
 import { detailPane, focusReply, press, useKeys } from "./keys"
 import { EmptyDetail, GroupLabel, ListPane, PaneTitle, rowClass, TwoPane, usePaneEnter, useRowInView } from "./panes"
 import { FlipList } from "../flip-list"
+import { ProjectHeader, projectHref } from "./project-scope"
 
 /** Notes on a desktop: threads on the left, the chosen thread on the right: its notes as a list, and the open note. */
 export function DesktopNotes() {
-  const { data, isLoading } = useThreads()
+  const [params] = useSearchParams()
+  const projectId = params.get("project")
+  const { data, isLoading } = useThreads(projectId ?? undefined)
+  const projects = useProjects(!!projectId)
+  const { key, state } = useLocation()
+  const compose = !!(state as { composeNote?: boolean } | null)?.composeNote
   const navigate = useNavigate()
   const idParam = Number(useParams().id) || null
-  const [show, setShow] = useState<"open" | "closed">("open")
-  const groups = useMemo(() => groupThreads((data ?? []).filter((t) => t.status === show)), [data, show])
+  const [statusFilter, setStatusFilter] = useState<"open" | "closed">("open")
+  const threads = useMemo(() => (data ?? []).filter((t) => !projectId || t.projectId === projectId), [data, projectId])
+  const explicit = threads.find((t) => t.id === idParam)
+  const show = projectId ? explicit?.status ?? statusFilter : statusFilter
+  const groups = useMemo(() => groupThreads(threads.filter((t) => t.status === show)), [threads, show])
   const order = groups.flatMap((g) => g.threads)
-  // With none chosen, open where something is new, then where there is anything at all.
-  const selectedId = idParam ?? (order.find((t) => t.unseenByMe > 0) ?? order.find((t) => t.itemCount > 0) ?? order[0])?.id ?? null
+  // Project Notes starts in General. Across projects, open where something is new, then where there's anything at all.
+  const general = projectId && show === "open" ? order.find((t) => t.isGeneral) : undefined
+  const fallback = order.find((t) => t.unseenByMe > 0) ?? order.find((t) => t.itemCount > 0) ?? order[0]
+  const selectedId = projectId ? (explicit ?? general ?? fallback)?.id ?? null : idParam ?? fallback?.id ?? null
+  const threadHref = (id: number) => projectId ? projectHref("notes", projectId, id) : `/notes/${id}`
+  const newNoteThreadId = explicit?.status === "open" ? explicit.id : undefined
+  const setShow = (value: "open" | "closed") => {
+    setStatusFilter(value)
+    if (projectId && explicit && explicit.status !== value) navigate(projectHref("notes", projectId), { replace: true })
+  }
   const listRef = useRowInView(selectedId)
 
   const move = (by: 1 | -1) => {
     if (!order.length) return
     const i = order.findIndex((t) => t.id === selectedId)
     const next = order[i < 0 ? 0 : Math.min(Math.max(i + by, 0), order.length - 1)]
-    if (next.id !== selectedId || !idParam) navigate(`/notes/${next.id}`, { replace: true })
+    if (next.id !== selectedId || !idParam) navigate(threadHref(next.id), { replace: true })
   }
   useKeys({
     j: () => move(1),
@@ -58,8 +75,15 @@ export function DesktopNotes() {
           label="Threads"
           header={
             <>
-              <PaneTitle action={<NewThread compact />}>Notes</PaneTitle>
-              <NoteStats counts={threadCounts((data ?? []).filter((t) => t.status === "open"))} className="px-1 text-xs" />
+              {projectId ? (
+                <ProjectHeader id={projectId} project={projects.data?.find((p) => p.id === projectId)} view="notes"
+                  action={<NewThread key={projectId} compact projectId={projectId} />}
+                  threadId={newNoteThreadId} onCompose={() => setStatusFilter("open")} onClear={() => navigate("/notes", { replace: true })}
+                />
+              ) : (
+                <PaneTitle action={<NewThread compact />}>Notes</PaneTitle>
+              )}
+              <NoteStats counts={threadCounts(threads.filter((t) => t.status === "open"))} className="px-1 text-xs" />
               <Tabs value={show} onValueChange={(v) => setShow(v as "open" | "closed")}>
                 <TabsList className="w-full">
                   <TabsTrigger value="open">Open</TabsTrigger>
@@ -80,9 +104,9 @@ export function DesktopNotes() {
               <FlipList items=":scope > section > *">
                 {groups.map((g) => (
                   <section key={g.key} aria-label={g.name ?? "Not filed"}>
-                    <GroupLabel>{g.name ?? "Not filed"}</GroupLabel>
+                    {!projectId && <GroupLabel>{g.name ?? "Not filed"}</GroupLabel>}
                     {g.threads.map((t) => (
-                      <ThreadRow key={t.id} thread={t} selected={t.id === selectedId} />
+                      <ThreadRow key={t.id} thread={t} href={threadHref(t.id)} selected={t.id === selectedId} />
                     ))}
                   </section>
                 ))}
@@ -93,14 +117,14 @@ export function DesktopNotes() {
           </div>
         </ListPane>
       }
-      detail={selectedId ? <Thread key={selectedId} id={selectedId} /> : <EmptyDetail>{isLoading ? null : "No thread here."}</EmptyDetail>}
+      detail={selectedId ? <Thread key={selectedId} id={selectedId} composeKey={compose ? key : undefined} /> : <EmptyDetail>{isLoading ? null : "No thread here."}</EmptyDetail>}
     />
   )
 }
 
-function ThreadRow({ thread: t, selected }: { thread: FeedbackThread; selected: boolean }) {
+function ThreadRow({ thread: t, href, selected }: { thread: FeedbackThread; href: string; selected: boolean }) {
   return (
-    <Link to={`/notes/${t.id}`} replace aria-current={selected ? "true" : undefined} className={rowClass(selected)}>
+    <Link to={href} replace aria-current={selected ? "true" : undefined} className={rowClass(selected)}>
       <Icon icon={t.isInbox ? InboxIcon : t.isGeneral ? Note01Icon : BubbleChatIcon} size={18} className={cn("shrink-0", selected ? "text-accent-foreground" : "text-muted-foreground")} />
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="flex items-center justify-between gap-3">
@@ -126,7 +150,7 @@ const useIsWide = () => useSyncExternalStore(subscribeWide, () => window.matchMe
  * One thread: a plain list of its notes, newest first, and the open note next to it. On a narrower window the
  * open note takes the list's place, with a way back. The rows and the note are the phone's (`note-view`).
  */
-function Thread({ id }: { id: number }) {
+function Thread({ id, composeKey }: { id: number; composeKey?: string }) {
   const { data, isLoading } = useThread(id)
   const paneEnter = usePaneEnter()
   const actions = useFeedbackActions()
@@ -136,6 +160,11 @@ function Thread({ id }: { id: number }) {
   const wide = useIsWide()
   const fromHash = useOpenNote(data?.items)
   const close = useCloseNote(id)
+
+  const ready = data?.thread.status === "open"
+  useEffect(() => {
+    if (composeKey && ready) detailPane()?.querySelector<HTMLTextAreaElement>("[data-composer='note'] textarea")?.focus()
+  }, [composeKey, ready])
 
   if (isLoading)
     return (

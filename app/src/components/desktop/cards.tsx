@@ -24,6 +24,7 @@ import { ProjectMark } from "../project-icon"
 import { snoozeDefault } from "../snooze-menu"
 import { stepTab } from "@/lib/keymap"
 import { cardKeys, Keys, press, useKeys } from "./keys"
+import { ProjectHeader } from "./project-scope"
 import { EmptyDetail, GroupLabel, ListPane, PaneTitle, rowClass, TwoPane, usePaneEnter, useRowInView } from "./panes"
 import { FlipList } from "../flip-list"
 
@@ -141,7 +142,47 @@ export function DesktopCards() {
     ...cardKeys,
   })
 
-  const projectName = project ? (projects.data?.find((p) => p.id === project)?.name ?? project) : null
+  const tools = (
+    <div className="flex items-center gap-0.5">
+      {labelled && groups.length > 1 && (
+        <Tooltip>
+          <TooltipTrigger render={<Button variant="ghost" size="icon-sm" data-kbd="fold" className="text-muted-foreground" aria-label={allFolded ? "Expand all groups" : "Collapse all groups"} onClick={() => collapsed.toggleAll(groupKeys)} />}>
+            <Icon icon={allFolded ? UnfoldMoreIcon : UnfoldLessIcon} size={18} />
+          </TooltipTrigger>
+          <TooltipContent>
+            {allFolded ? "Expand all" : "Collapse all"}
+            <Keys keys="Z" />
+          </TooltipContent>
+        </Tooltip>
+      )}
+      <Popover>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <PopoverTrigger
+                render={<Button variant="ghost" size={active ? "sm" : "icon-sm"} data-kbd="filter" className={cn("text-muted-foreground", active && "bg-accent text-accent-foreground hover:bg-accent")} aria-label={active ? `Filters: ${active} on` : "Filters"} />}
+              />
+            }
+          >
+            <Icon icon={FilterHorizontalIcon} size={18} />
+            {active > 0 && <FilterCount n={active} />}
+          </TooltipTrigger>
+          <TooltipContent>
+            Filter and group
+            <Keys keys="F" />
+          </TooltipContent>
+        </Tooltip>
+        <PopoverContent align="end" className="w-80 gap-3">
+          <CardFilterFields value={filters} set={set} />
+          {active > 0 && (
+            <Button variant="ghost" size="sm" className="self-start text-muted-foreground" onClick={clear}>
+              Clear
+            </Button>
+          )}
+        </PopoverContent>
+      </Popover>
+    </div>
+  )
 
   return (
     <TwoPane
@@ -150,60 +191,11 @@ export function DesktopCards() {
           label="Cards"
           header={
             <>
-              <PaneTitle
-                action={
-                  <div className="flex items-center gap-0.5">
-                  {labelled && groups.length > 1 && (
-                    <Tooltip>
-                      <TooltipTrigger render={<Button variant="ghost" size="icon-sm" data-kbd="fold" className="text-muted-foreground" aria-label={allFolded ? "Expand all groups" : "Collapse all groups"} onClick={() => collapsed.toggleAll(groupKeys)} />}>
-                        <Icon icon={allFolded ? UnfoldMoreIcon : UnfoldLessIcon} size={18} />
-                      </TooltipTrigger>
-                      <TooltipContent>
-                        {allFolded ? "Expand all" : "Collapse all"}
-                        <Keys keys="Z" />
-                      </TooltipContent>
-                    </Tooltip>
-                  )}
-                  <Popover>
-                    <Tooltip>
-                      <TooltipTrigger
-                        render={
-                          <PopoverTrigger
-                            render={<Button variant="ghost" size={active ? "sm" : "icon-sm"} data-kbd="filter" className={cn("text-muted-foreground", active && "bg-accent text-accent-foreground hover:bg-accent")} aria-label={active ? `Filters: ${active} on` : "Filters"} />}
-                          />
-                        }
-                      >
-                        <Icon icon={FilterHorizontalIcon} size={18} />
-                        {active > 0 && <FilterCount n={active} />}
-                      </TooltipTrigger>
-                      <TooltipContent>
-                        Filter and group
-                        <Keys keys="F" />
-                      </TooltipContent>
-                    </Tooltip>
-                    <PopoverContent align="end" className="w-80 gap-3">
-                      <CardFilterFields value={filters} set={set} />
-                      {active > 0 && (
-                        <Button variant="ghost" size="sm" className="self-start text-muted-foreground" onClick={clear}>
-                          Clear
-                        </Button>
-                      )}
-                    </PopoverContent>
-                  </Popover>
-                  </div>
-                }
-              >
-                {projectName ? (
-                  <>
-                    <span className="truncate">{projectName}</span>
-                    <button type="button" aria-label="Show every project" onClick={() => set("project", null)} className="rounded-md p-1 text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50">
-                      <Icon icon={Cancel01Icon} size={14} />
-                    </button>
-                  </>
-                ) : (
-                  "Cards"
-                )}
-              </PaneTitle>
+              {project ? (
+                <ProjectHeader id={project} project={projects.data?.find((p) => p.id === project)} view="cards" action={tools} onClear={() => set("project", null)} />
+              ) : (
+                <PaneTitle action={tools}>Cards</PaneTitle>
+              )}
               <Tabs value={tab} onValueChange={(v) => set("tab", v === "waiting" ? null : String(v))}>
                 <TabsList className="w-full">
                   {Object.entries(STATUS_TABS).map(([k, t]) => (
