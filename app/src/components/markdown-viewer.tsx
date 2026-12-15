@@ -3,6 +3,7 @@ import { Dialog as DialogPrimitive } from "@base-ui/react/dialog"
 import { Add01Icon, Cancel01Icon, MinusSignIcon } from "@hugeicons/core-free-icons"
 import { Button } from "@/components/ui/button"
 import { Icon } from "@/components/icons"
+import { swipeOffset, swipeTarget } from "@/lib/viewer-swipe"
 
 export type ViewerItem = { src: string; alt: string }
 
@@ -25,8 +26,28 @@ const CHECKER: React.CSSProperties = {
   backgroundSize: "20px 20px",
 }
 
-/** Full-screen viewer for an image or diagram: pinch, wheel or +/- to zoom, drag to pan, double-tap to toggle, swipe down (not zoomed), Close, Escape or Back to leave. */
-export function Viewer({ item, onClose }: { item: ViewerItem | null; onClose: () => void }) {
+/** Full-screen viewer for an image or diagram: pinch, wheel or +/- to zoom, drag to pan, double-tap to toggle, swipe down (not zoomed), Close, Escape or Back to leave. With several `items`, swipe sideways (not zoomed) or use the arrow keys to move between them; it stops at the ends. */
+export function Viewer({
+  item: single,
+  items,
+  index = 0,
+  onIndex,
+  onClose,
+}: {
+  item?: ViewerItem | null
+  items?: ViewerItem[]
+  index?: number
+  onIndex?: (i: number) => void
+  onClose: () => void
+}) {
+  const list = items ?? (single ? [single] : [])
+  const item = list[index] ?? null
+  const count = list.length
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (count < 2 || !onIndex) return
+    const to = e.key === "ArrowLeft" ? index - 1 : e.key === "ArrowRight" ? index + 1 : -1
+    if (to >= 0 && to < count) onIndex(to)
+  }
   // The back gesture closes the viewer instead of leaving the page. React Strict Mode mounts effects twice, so the cleanup waits a tick to see whether a viewer is still open before it pops the entry we pushed.
   useEffect(() => {
     if (!item) return
@@ -59,8 +80,9 @@ export function Viewer({ item, onClose }: { item: ViewerItem | null; onClose: ()
           onTouchStart={stop}
           onTouchMove={stop}
           onClick={stop}
+          onKeyDown={onKeyDown}
         >
-          {item && <ZoomStage item={item} />}
+          {item && <ZoomStage key={item.src + index} item={item} index={index} count={count} onIndex={onIndex} />}
           <DialogPrimitive.Close
             render={
               <Button
@@ -79,9 +101,12 @@ export function Viewer({ item, onClose }: { item: ViewerItem | null; onClose: ()
   )
 }
 
-function ZoomStage({ item }: { item: ViewerItem }) {
+function ZoomStage({ item, index, count, onIndex }: { item: ViewerItem; index: number; count: number; onIndex?: (i: number) => void }) {
   const [t, setT] = useState<T>(RESET)
   const [dragY, setDragY] = useState(0)
+  const [dragX, setDragX] = useState(0)
+  const axis = useRef<"x" | "y" | null>(null)
+  const canSwipe = count > 1 && !!onIndex
   const [busy, setBusy] = useState(false)
   const box = useRef<HTMLDivElement>(null)
   const pts = useRef(new Map<number, Pt>())
@@ -115,6 +140,7 @@ function ZoomStage({ item }: { item: ViewerItem }) {
     e.currentTarget.setPointerCapture(e.pointerId)
     pts.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
     last.current.dist = 0
+    axis.current = null
     setBusy(true)
     const now = Date.now()
     if (pts.current.size === 1) {
@@ -141,13 +167,18 @@ function ZoomStage({ item }: { item: ViewerItem }) {
       }
       last.current.dist = dist
       setDragY(0)
+      setDragX(0)
+      axis.current = "y"
     } else if (t.s > 1) {
       setT((p) => norm({ ...p, x: p.x + cur.x - prev.x, y: p.y + cur.y - prev.y }))
     } else {
       // Not zoomed: a downward drag moves the picture and, far enough, closes the viewer.
+      const dx = cur.x - last.current.start.x
       const dy = cur.y - last.current.start.y
-      setDragY(Math.max(0, dy))
-      if (Math.abs(cur.x - last.current.start.x) > 8 || dy > 8) last.current.tap = 0
+      if (!axis.current && Math.max(Math.abs(dx), Math.abs(dy)) > 8) axis.current = canSwipe && Math.abs(dx) > Math.abs(dy) ? "x" : "y"
+      if (axis.current === "x") setDragX(swipeOffset(index, count, dx))
+      else setDragY(Math.max(0, dy))
+      if (Math.abs(dx) > 8 || dy > 8) last.current.tap = 0
     }
   }
   function up(e: React.PointerEvent) {
@@ -155,8 +186,13 @@ function ZoomStage({ item }: { item: ViewerItem }) {
     last.current.dist = 0
     if (pts.current.size === 0) {
       setBusy(false)
-      if (dragY > CLOSE_DRAG) closeBtn.current?.click()
+      if (axis.current === "x") {
+        const to = swipeTarget(index, count, (last.current.start.x - e.clientX) * -1)
+        if (to !== index) onIndex?.(to)
+      } else if (dragY > CLOSE_DRAG) closeBtn.current?.click()
+      axis.current = null
       setDragY(0)
+      setDragX(0)
     }
   }
 
@@ -183,12 +219,21 @@ function ZoomStage({ item }: { item: ViewerItem }) {
         referrerPolicy="no-referrer"
         className={`max-h-full max-w-full rounded-lg object-contain will-change-transform ${busy ? "" : "motion-safe:transition-transform motion-safe:duration-150"}`}
         style={{
-          transform: `translate(${t.x}px, ${t.y + dragY}px) scale(${t.s})`,
+          transform: `translate(${t.x + dragX}px, ${t.y + dragY}px) scale(${t.s})`,
           opacity: dragY ? Math.max(0.4, 1 - dragY / 400) : 1,
           // Diagrams are drawn for a white page; everything else gets the checkerboard.
           ...(item.src.startsWith("data:") ? { backgroundColor: "white" } : CHECKER),
         }}
       />
+      {count > 1 && (
+        <div
+          className="absolute top-[max(1.25rem,calc(env(safe-area-inset-top)+0.5rem))] left-1/2 -translate-x-1/2 rounded-full border border-border bg-card px-3 py-1 text-sm tabular-nums shadow-sm"
+          aria-live="polite"
+          aria-label={`Image ${index + 1} of ${count}`}
+        >
+          {index + 1} / {count}
+        </div>
+      )}
       <div className="absolute inset-x-0 bottom-[max(1rem,env(safe-area-inset-bottom))] flex justify-center">
         <div className="flex items-center gap-1 rounded-full border border-border bg-card p-1 shadow-sm" onPointerDown={stop}>
           <Button variant="ghost" size="icon" className="size-11 rounded-full" aria-label="Zoom out" disabled={t.s <= MIN} onClick={() => zoomAt(t.s / 1.5)}>
