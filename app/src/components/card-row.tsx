@@ -65,7 +65,7 @@ export function cardRowBits(card: Card) {
 }
 
 /**
- * The same line, always rendered so rows are one height (#186). No age: Miguel finds "16 hours ago" adds nothing (note 59),
+ * The same line, always rendered so rows are one height (#186). No age: The user finds "16 hours ago" adds nothing (note 59),
  * so an empty line holds its height with a non-breaking space.
  */
 export function cardRowMeta(card: Card) {

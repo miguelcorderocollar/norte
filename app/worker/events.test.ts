@@ -172,7 +172,7 @@ describe("every card mutation writes exactly one event", () => {
 })
 
 describe("every note mutation writes exactly one event", () => {
-  it("Miguel's note actions", async () => {
+  it("The user's note actions", async () => {
     const { db, env } = setup()
     let thread = 0
     expect(await written(db, async () => (thread = (await createThread(env, { title: "T", project: "p" })).thread.id))).toEqual(one("thread.created", thread, "me"))
@@ -254,7 +254,7 @@ describe("every note mutation writes exactly one event", () => {
     }) as typeof env.DB.batch
     expect(await written(db, () => setItemStatuses(env, [{ id: b, status: "wont_do" }]))).toEqual([])
     expect(await written(db, () => setItemStatus(env, b, "addressed", "agent"))).toEqual([])
-    // Only Miguel's own notes can be edited: an agent's note stays as it is, with no event.
+    // Only the user's own notes can be edited: an agent's note stays as it is, with no event.
     const mine = await addItem(env, thread, "x", "agent", "a")
     expect(await written(db, () => editItem(env, mine, "edit"))).toEqual([])
   })
@@ -464,9 +464,9 @@ describe("MCP check since", () => {
     await addItem(env, thread, "Login is slow", "me")
     const r = await check({ project: "p", since: 0 })
     expect(r).toContain("## Changes since 0 (4)")
-    expect(r).toContain(`card #1 [p] answered by Miguel: "Card 1?"`)
+    expect(r).toContain(`card #1 [p] answered by the user: "Card 1?"`)
     expect(r).toContain(`card #2 [p] withdrawn by an agent: "Card 2?"`)
-    expect(r).toContain(`[p] added by Miguel: "Login is slow"`)
+    expect(r).toContain(`[p] added by the user: "Login is slow"`)
     expect(r).not.toContain("card #3") // another project
     expect(r).not.toContain("delivered") // this check's own pickup isn't news
     const next = cursorOf(r)

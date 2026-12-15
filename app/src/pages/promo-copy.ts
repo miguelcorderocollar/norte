@@ -1,4 +1,4 @@
-/** The promo page's words (#201). The draft Miguel reviews is docs/promo-page.md: change both together. */
+/** The promo page's words (#201). The draft the user reviews is docs/promo-page.md: change both together. */
 export const COPY = {
   signIn: "Sign in",
   openApp: "Open app",

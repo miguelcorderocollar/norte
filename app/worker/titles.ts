@@ -5,7 +5,7 @@ import { now } from "./util"
 /** The one place to change the model. Chosen for price and quality from OpenRouter's catalog (see docs/DECISIONS.md). */
 export const TITLE_MODEL = "anthropic/claude-haiku-5.5"
 
-export const TITLE_PROMPT = `You write short titles for Norte, a phone app where Miguel leaves feedback for coding agents.
+export const TITLE_PROMPT = `You write short titles for Norte, a phone app where the user leaves feedback for coding agents.
 You get the thread title and one feedback note (often a voice note that was typed out, so it can ramble).
 Reply with the title only: at most 8 words, plain words, sentence case, no quotes, no trailing full stop.
 Say what the note is about or asks for. Use the note's own language.`

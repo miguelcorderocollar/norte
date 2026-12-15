@@ -25,7 +25,7 @@ import { SAMPLE } from "./test/images"
 // The cost guard (#91): each cap keeps R2 inside its free tier. If one of these numbers changes, the
 // change has to be argued in docs/RUNNING.md ("Cost guard") first.
 describe("cost guard caps", () => {
-  it("are the numbers Miguel agreed to, all inside R2's free tier", () => {
+  it("are the numbers the user agreed to, all inside R2's free tier", () => {
     expect(STORAGE_CAP_BYTES).toBe(5 * GB) // free: 10 GB-month
     expect(MONTHLY_UPLOADS_CAP).toBe(20_000) // free: 1M Class A a month
     expect(ADMIN_DAILY_UPLOADS).toBe(200)

@@ -23,7 +23,7 @@ const model = (route: string | (() => Response), title = "A short title") =>
   }) as unknown as typeof fetch
 
 async function world(env: Env) {
-  await upsertProject(env, { project: "norte", name: "Norte", description: "Phone app where agents' questions wait for Miguel" })
+  await upsertProject(env, { project: "norte", name: "Norte", description: "Phone app where agents' questions wait for the user" })
   await upsertProject(env, { project: "cancha", name: "Cancha", description: "Amateur tournaments" })
   const old = await createThread(env, { title: "Old thread", project: "norte" })
   const latest = await createThread(env, { title: "Week two", project: "norte" })
@@ -231,7 +231,7 @@ describe("quick feedback routing (#32)", () => {
       const { env } = setup()
       await upsertProject(env, { project: "cancha", name: "Cancha" })
       const { itemId } = await addQuickItem(env, "Brackets need seeds")
-      const manual = await moveItem(env, itemId, { projectId: "cancha" }) // Miguel moves it first
+      const manual = await moveItem(env, itemId, { projectId: "cancha" }) // the user moves it first
       expect(manual).toBeTruthy()
       await upsertProject(env, { project: "norte", name: "Norte" })
       expect(await moveItem(env, itemId, { projectId: "norte" }, fetch, { onlyIfPending: true })).toBeNull()

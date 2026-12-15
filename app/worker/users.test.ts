@@ -281,7 +281,7 @@ describe("two people, one Norte (#88)", () => {
     expect(await signIn("friend@example.com")).toBeNull()
   })
 
-  it("shared work: links, reopen, snooze and note moves stay inside what a member can see; a member's answer is theirs, not Miguel's", async () => {
+  it("shared work: links, reopen, snooze and note moves stay inside what a member can see; a member's answer is theirs, not the user's", async () => {
     const { db, signIn, api, mcp } = setup()
     const owner = api((await signIn(OWNER))!)
     const ownerAgent = mcp(((await owner("POST", "/tokens", { name: "laptop" })).json as { token: string }).token)
@@ -314,7 +314,7 @@ describe("two people, one Norte (#88)", () => {
     await owner("POST", "/projects/alpha/members", { email: GUEST })
     expect((await guest("POST", `/cards/${cardId}/answer`, { choice: "Ship it" })).status).toBe(200)
     expect((await ownerAgent("get_card", { card_id: cardId })).text).toContain(`Answered by ${GUEST}`)
-    expect((await ownerAgent("get_card", { card_id: cardId })).text).not.toContain("Miguel's answer")
+    expect((await ownerAgent("get_card", { card_id: cardId })).text).not.toContain("The user's answer")
     expect((await ownerAgent("check", { project: "alpha", compact: true })).text).toContain(`(by ${GUEST})`)
     expect((await ownerAgent("check", { project: "alpha", since: 0 })).text).toMatch(new RegExp(`card #${cardId} \\[alpha\\] answered by ${GUEST}`))
     const history = async (who: typeof owner) =>
@@ -324,11 +324,11 @@ describe("two people, one Norte (#88)", () => {
 
     // The owner's own answer reads as before.
     expect((await owner("POST", `/cards/${cardId}/answer`, { choice: "Wait" })).status).toBe(200)
-    expect((await ownerAgent("get_card", { card_id: cardId })).text).toContain("Miguel's answer")
+    expect((await ownerAgent("get_card", { card_id: cardId })).text).toContain("The user's answer")
 
     // ---- reopen puts it back, and it can push again ----
     db.prepare(`INSERT OR REPLACE INTO card_notified (person, card_id, at) VALUES ('me', ?, 1)`).run(cardId)
-    expect((await ownerAgent("reopen", { card_id: cardId, reason: "New facts" })).text).toContain("back with Miguel")
+    expect((await ownerAgent("reopen", { card_id: cardId, reason: "New facts" })).text).toContain("back with the user")
     expect(db.prepare(`SELECT COUNT(*) AS n FROM card_notified WHERE card_id = ?`).get(cardId)).toEqual({ n: 0 })
     expect(db.prepare(`SELECT answered_by FROM cards WHERE id = ?`).get(cardId)).toEqual({ answered_by: null })
 

@@ -285,7 +285,7 @@ export function useVoiceCall() {
           setSeconds(s)
           if (!r.warned && r.remaining - s <= 60 && r.remaining > 90) {
             r.warned = true
-            send({ type: "response.create", response: { instructions: "Tell Miguel in one short sentence that about a minute of today's call time is left, then carry on." } })
+            send({ type: "response.create", response: { instructions: "Tell the user in one short sentence that about a minute of today's call time is left, then carry on." } })
           }
           if (s >= r.remaining) void finish("Call ended at the daily limit.")
         }, 1000)

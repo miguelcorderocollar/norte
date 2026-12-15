@@ -30,7 +30,7 @@ export type ToolContext = {
   changed: () => void
   /** Something ran. `undo` takes it back, when that is cheap and safe. */
   log: (a: VoiceAction, undo?: () => Promise<unknown>) => void
-  /** A short sound on the phone so he knows it landed. */
+  /** A short sound on the phone so the user knows it landed. */
   chime: (kind: SoundKind) => void
 }
 
@@ -210,7 +210,7 @@ export class CallTools {
     const open = threads.filter((t) => t.status === "open").sort((x, y) => y.updatedAt - x.updatedAt)
     const inProject = (t: FeedbackThread) => (t.projectId?.toLowerCase() === p ? 0 : t.projectName?.toLowerCase().includes(p) ? 1 : 2)
     const found = p ? open.filter((t) => inProject(t) < 2).sort((x, y) => inProject(x) - inProject(y) || Number(y.isGeneral) - Number(x.isGeneral))[0] : open[0]
-    if (!found) throw new Error(p ? `There is no open feedback thread for ${project}. Tell Miguel that, and don't make one.` : "There is no open feedback thread. Tell Miguel that, and don't make one.")
+    if (!found) throw new Error(p ? `There is no open feedback thread for ${project}. Tell the user that, and don't make one.` : "There is no open feedback thread. Tell the user that, and don't make one.")
     return found
   }
 

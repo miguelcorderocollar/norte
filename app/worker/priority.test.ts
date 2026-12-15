@@ -46,7 +46,7 @@ describe("card priority", () => {
     expect(cardText(plain)).not.toContain("priority")
   })
 
-  it("lets Miguel change it and logs it", async () => {
+  it("lets the user change it and logs it", async () => {
     const { db, env } = setup()
     const c = await ask(env, "A card")
     expect((await setPriority(env, c.id, "high"))?.priority).toBe("high")

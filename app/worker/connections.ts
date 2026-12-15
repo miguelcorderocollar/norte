@@ -79,7 +79,7 @@ export async function revokeConnection(env: Env, clientId: string): Promise<bool
 
 /**
  * What a call may do: only scopes that are both in the token and in the consent as it stands now.
- * A token minted before Miguel reconnected with fewer scopes keeps its old claim, so the claim alone isn't enough.
+ * A token minted before the user reconnected with fewer scopes keeps its old claim, so the claim alone isn't enough.
  */
 export function effectiveScopes(tokenScope: unknown, consentScopes: readonly string[]): Set<string> {
   const granted = new Set(consentScopes)
@@ -87,8 +87,8 @@ export function effectiveScopes(tokenScope: unknown, consentScopes: readonly str
 }
 
 /**
- * Is this token's app still connected? Returns the app's name and the scopes Miguel granted it now,
- * or null once he revoked it (or the user is gone). Also records "last used", at most once a minute.
+ * Is this token's app still connected? Returns the app's name and the scopes the user granted it now,
+ * or null once they revoked it (or the user is gone). Also records "last used", at most once a minute.
  */
 export async function verifyConnection(env: Env, clientId: string, userId: string): Promise<{ name: string; scopes: string[]; person: string } | null> {
   const r = await env.DB.prepare(
@@ -111,7 +111,7 @@ export async function verifyConnection(env: Env, clientId: string, userId: strin
   return { name: r.name?.trim() || "An app", scopes: list(r.scopes), person: r.person }
 }
 
-/** Ever approved: Miguel consented, it holds a refresh token, or it has a `mcp_client_use` row (first call or revoke). */
+/** Ever approved: The user consented, it holds a refresh token, or it has a `mcp_client_use` row (first call or revoke). */
 const APPROVED = `(EXISTS (SELECT 1 FROM oauthConsent WHERE clientId = o.clientId)
   OR EXISTS (SELECT 1 FROM oauthRefreshToken WHERE clientId = o.clientId)
   OR EXISTS (SELECT 1 FROM mcp_client_use WHERE client_id = o.clientId))`

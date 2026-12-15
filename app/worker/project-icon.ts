@@ -25,7 +25,7 @@ export function sniffIcon(b: Uint8Array): IconType | null {
 
 const ALIAS: Record<string, IconType> = { "image/jpg": "image/jpeg", "image/svg": "image/svg+xml" }
 
-/** Check an uploaded image. Returns the real type, or a message Miguel or an agent can act on. */
+/** Check an uploaded image. Returns the real type, or a message the user or an agent can act on. */
 export function checkIcon(bytes: Uint8Array, declared?: string | null): { ok: true; type: IconType } | { ok: false; error: string } {
   if (!bytes.length) return { ok: false, error: "The image is empty." }
   if (bytes.length > ICON_MAX_BYTES) return { ok: false, error: `The image is ${Math.ceil(bytes.length / 1024)} KB; the limit is ${ICON_MAX_BYTES / 1024} KB. Use a smaller square image.` }
@@ -81,7 +81,7 @@ const put = (env: Env, id: string, bytes: Uint8Array, type: IconType, t: number)
      ON CONFLICT(project_id) DO UPDATE SET data = excluded.data, content_type = excluded.content_type, updated_at = excluded.updated_at`,
   ).bind(id, bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), type, t, id, me(env), t)
 
-/** App: Miguel's upload. From now on agents can't change the image. Returns the new `v`, or null for an unknown project. */
+/** App: The user's upload. From now on agents can't change the image. Returns the new `v`, or null for an unknown project. */
 export async function setIconFromApp(env: Env, id: string, bytes: Uint8Array, type: IconType): Promise<number | null> {
   const t = stamp()
   // One batch (one transaction): the owner flag, the new `v` and the bytes land together or not at all.
@@ -92,7 +92,7 @@ export async function setIconFromApp(env: Env, id: string, bytes: Uint8Array, ty
   return r.meta.changes ? t : null
 }
 
-/** App: Miguel removes the image. Agents still can't set one afterwards. */
+/** App: The user removes the image. Agents still can't set one afterwards. */
 export async function removeIconFromApp(env: Env, id: string): Promise<boolean> {
   const t = stamp()
   const r = await env.DB.prepare(`UPDATE projects SET icon_image_at = NULL, icon_owner_at = ? WHERE id = ? AND person = ?`).bind(t, id, me(env)).run()
@@ -101,9 +101,9 @@ export async function removeIconFromApp(env: Env, id: string): Promise<boolean> 
   return true
 }
 
-export const ICON_OWNER_REFUSAL = "Miguel has set or removed this project's image in the app; ask with a card to change it."
+export const ICON_OWNER_REFUSAL = "The user has set or removed this project's image in the app; ask with a card to change it."
 
-/** MCP: set or replace the image while Miguel hasn't uploaded or removed one. One guarded UPDATE, so his save wins. */
+/** MCP: set or replace the image while the user hasn't uploaded or removed one. One guarded UPDATE, so their save wins. */
 export async function setIconFromAgent(env: Env, id: string, bytes: Uint8Array, type: IconType): Promise<"set" | "refused" | "not_found"> {
   const t = stamp()
   // One batch (one transaction), and the bytes are written only if this save's `v` is still current,

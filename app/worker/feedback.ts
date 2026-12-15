@@ -267,7 +267,7 @@ export async function setItemStatuses(
   return out
 }
 
-/** New text: a title Miguel typed stays; any other title goes back to the fallback until the model retitles it. */
+/** New text: a title the user typed stays; any other title goes back to the fallback until the model retitles it. */
 export async function editItem(env: Env, itemId: number, body: string) {
   const t = now()
   await env.DB.batch([
@@ -281,7 +281,7 @@ export async function editItem(env: Env, itemId: number, body: string) {
   ])
 }
 
-/** Miguel sets a title by hand and it sticks. An empty title hands it back to the model. Returns true if the model should retitle. */
+/** The user sets a title by hand and it sticks. An empty title hands it back to the model. Returns true if the model should retitle. */
 export async function setItemTitle(env: Env, itemId: number, title: string) {
   const t = title.trim()
   if (t) {
@@ -300,7 +300,7 @@ export async function setItemTitle(env: Env, itemId: number, title: string) {
   return true
 }
 
-/** Adds a comment. False when the note doesn't exist or was deleted, so nothing lands on a note Miguel removed. */
+/** Adds a comment. False when the note doesn't exist or was deleted, so nothing lands on a note the user removed. */
 /** Adds a comment and returns its id, or null when the note isn't there (or isn't the person's to see). */
 export async function addComment(env: Env, itemId: number, body: string, author: "me" | "agent", authorName?: string): Promise<number | null> {
   const t = now()
@@ -340,7 +340,7 @@ export async function setItemStatus(env: Env, itemId: number, status: FeedbackSt
     ])
     return res.meta.changes > 0
   }
-  // Miguel's note goes on as a comment, in the same batch. Each statement after the update runs only if the
+  // The user's note goes on as a comment, in the same batch. Each statement after the update runs only if the
   // one before it wrote a row, so a deleted note gets neither. One event: the status change. As before #153,
   // only a comment moves the thread up the list; a bare status change doesn't.
   const stmts = [
@@ -359,7 +359,7 @@ export async function setItemStatus(env: Env, itemId: number, status: FeedbackSt
 
 /**
  * Mark the other side's items and comments in a thread as seen, with one `thread.seen` event if anything changed.
- * `seenCol`/`author` pick the side: the agent marks Miguel's (`me`) notes, Miguel marks the agents'.
+ * `seenCol`/`author` pick the side: the agent marks the user's (`me`) notes, the user marks the agents'.
  */
 async function markSeen(env: Env, threadId: number, by: Actor, itemIds?: number[]) {
   const t = now()
@@ -368,7 +368,7 @@ async function markSeen(env: Env, threadId: number, by: Actor, itemIds?: number[
   const ids = itemIds ?? []
   const filter = ids.length ? `AND id IN (${ids.map(() => "?").join(",")})` : ""
   const itemFilter = ids.length ? `AND item_id IN (${ids.map(() => "?").join(",")})` : ""
-  // Only the agent's read moves Miguel's items from "new" to "seen".
+  // Only the agent's read moves the user's items from "new" to "seen".
   const status = by === "me" ? "" : `, status = CASE WHEN status = 'new' THEN 'seen' ELSE status END`
   const seen = (when?: EventOpts["when"]) => eventStmt(env, "thread.seen", threadId, { actor: by, at: t, ifChanged: true, when })
   await env.DB.batch([
@@ -384,7 +384,7 @@ async function markSeen(env: Env, threadId: number, by: Actor, itemIds?: number[
   ])
 }
 
-/** Agent marks Miguel's items and comments as seen. Items move from "new" to "seen". */
+/** Agent marks the user's items and comments as seen. Items move from "new" to "seen". */
 export async function markSeenByAgent(env: Env, threadId: number, itemIds?: number[]) {
   return markSeen(env, threadId, "agent", itemIds)
 }
@@ -400,7 +400,7 @@ export async function feedbackPendingForAgent(env: Env, projectId?: string) {
 
 /**
  * Delete a note from the app (soft: it keeps its row, comments and links, hidden everywhere, so Undo can bring it back).
- * Scoped to Miguel's threads. Only the app calls this; there is no MCP tool.
+ * Scoped to the user's threads. Only the app calls this; there is no MCP tool.
  */
 export async function deleteItem(env: Env, itemId: number) {
   return setDeleted(env, itemId, true)
@@ -424,7 +424,7 @@ async function setDeleted(env: Env, itemId: number, deleted: boolean) {
   return true
 }
 
-/** Miguel sets or clears a note's tag. Either way it is "manual": the model never overwrites it (a clear stays cleared). */
+/** The user sets or clears a note's tag. Either way it is "manual": the model never overwrites it (a clear stays cleared). */
 export async function setItemTag(env: Env, itemId: number, tag: NoteTag | null, actor: "me" | "agent" = "me") {
   const [res] = await env.DB.batch([
     env.DB.prepare(`UPDATE feedback_items SET tag = ?, tag_source = 'manual' WHERE id = ? AND deleted_at IS NULL AND id IN ${VISIBLE_ITEMS}`).bind(tag, itemId, me(env)),

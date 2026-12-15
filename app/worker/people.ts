@@ -267,7 +267,7 @@ export async function removePerson(env: Env, userId: string): Promise<{ ok: true
   if (p.you) return { ok: false, status: 400, error: "You can't remove yourself." }
   if (p.admin) return { ok: false, status: 400, error: "An admin can't be removed here. Take them off ADMINS first." }
   const person = (await env.DB.prepare(`SELECT person FROM persons WHERE user_id = ?`).bind(userId).first<{ person: string }>())!.person
-  // The original owner holds every row from before #88 (and agents still write for them as Miguel).
+  // The original owner holds every row from before #88 (and agents still write for them as the user).
   if (person === OWNER_PERSON) return { ok: false, status: 400, error: "The original owner can't be removed." }
   if (person === me(env)) return { ok: false, status: 400, error: "You can't remove yourself." }
   const t = now()

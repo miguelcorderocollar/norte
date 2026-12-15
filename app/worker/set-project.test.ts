@@ -39,22 +39,22 @@ describe("set_project stage and guidelines", () => {
     expect(r.text).toContain("Set stage and guidelines")
     const p = (await getProject(env, "fresh"))!
     expect(p).toMatchObject({ name: "Fresh", stage: "live", guidelines: "Ask before schema changes.", settingsOwnerAt: null })
-    // An agent can still adjust them, as long as Miguel hasn't.
+    // An agent can still adjust them, as long as the user hasn't.
     await call("set_project", { project: "fresh", stage: "building" })
     expect((await getProject(env, "fresh"))!.stage).toBe("building")
   })
 
-  it("refuses them once Miguel saves stage or guidelines in the app, but other fields still work", async () => {
+  it("refuses them once the user saves stage or guidelines in the app, but other fields still work", async () => {
     const { env, call } = await setup()
     await call("set_project", { project: "p", stage: "building", guidelines: "Agent draft." })
-    await appSave(env, "p", { guidelines: "Miguel's rules." })
+    await appSave(env, "p", { guidelines: "The user's rules." })
     expect((await getProject(env, "p"))!.settingsOwnerAt).toBeTypeOf("number")
 
     const r = await call("set_project", { project: "p", stage: "live", guidelines: "Overwritten?", description: "New description" })
     expect(r.isError).toBe(false)
-    expect(r.text).toContain("Miguel has set this project's stage and guidelines in the app; ask with a card to change them.")
+    expect(r.text).toContain("The user has set this project's stage and guidelines in the app; ask with a card to change them.")
     const p = (await getProject(env, "p"))!
-    expect(p).toMatchObject({ stage: "building", guidelines: "Miguel's rules.", description: "New description" })
+    expect(p).toMatchObject({ stage: "building", guidelines: "The user's rules.", description: "New description" })
   })
 
   it("saving only the stage in the app also locks both", async () => {

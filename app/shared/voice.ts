@@ -130,7 +130,7 @@ export const VOICE_TOOLS = [
   {
     name: "list_waiting_cards",
     write: false,
-    description: "List cards waiting for Miguel, most pressing first. Use to walk him through what's waiting or to find a card by topic.",
+    description: "List cards waiting for the user, most pressing first. Use to walk them through what's waiting or to find a card by topic.",
     parameters: {
       type: "object",
       properties: {
@@ -155,7 +155,7 @@ export const VOICE_TOOLS = [
       properties: {
         id: { type: "integer" },
         choice: { type: "string", description: "Exactly one of the card's choices." },
-        text: { type: "string", description: "Free-text answer, in Miguel's words." }
+        text: { type: "string", description: "Free-text answer, in the user's words." }
       },
       required: ["id"],
     },
@@ -163,7 +163,7 @@ export const VOICE_TOOLS = [
   {
     name: "ask_for_more",
     write: true,
-    description: "Ask the agent for more context on a card. The card goes back to Miguel's list until an agent answers.",
+    description: "Ask the agent for more context on a card. The card goes back to the user's list until an agent answers.",
     parameters: {
       type: "object",
       properties: { id: { type: "integer" }, question: { type: "string" } },
@@ -173,7 +173,7 @@ export const VOICE_TOOLS = [
   {
     name: "snooze_card",
     write: true,
-    description: "Snooze a card: hide it for a while, and it comes back after the time. Use when Miguel says snooze, later or tomorrow.",
+    description: "Snooze a card: hide it for a while, and it comes back after the time. Use when the user says snooze, later or tomorrow.",
     parameters: {
       type: "object",
       properties: { id: { type: "integer" }, hours: { type: "number", description: "Hours from now, 1 to 336." } },
@@ -183,7 +183,7 @@ export const VOICE_TOOLS = [
   {
     name: "decline_card",
     write: true,
-    description: "Decline a card: Miguel says no. Goes on the project's no-list, so use it only when he clearly means no.",
+    description: "Decline a card: the user says no. Goes on the project's no-list, so use it only when they clearly mean no.",
     parameters: {
       type: "object",
       properties: { id: { type: "integer" }, reason: { type: "string" } },
@@ -193,7 +193,7 @@ export const VOICE_TOOLS = [
   {
     name: "add_note",
     write: true,
-    description: "Add a note from Miguel to a card, for the agent to read.",
+    description: "Add a note from the user to a card, for the agent to read.",
     parameters: {
       type: "object",
       properties: { id: { type: "integer" }, body: { type: "string" } },
@@ -203,7 +203,7 @@ export const VOICE_TOOLS = [
   {
     name: "list_feedback",
     write: false,
-    description: "List Miguel's feedback threads, with how many items agents haven't seen and how many replies he hasn't read.",
+    description: "List the user's feedback threads, with how many items agents haven't seen and how many replies they haven't read.",
     parameters: { type: "object", properties: {} },
   },
   {
@@ -216,12 +216,12 @@ export const VOICE_TOOLS = [
     name: "add_feedback",
     write: true,
     description:
-      "Save a feedback item from Miguel. It goes into the project's most recent open feedback thread, or into the thread you name. It never creates a thread. It runs at once: then say a few words and carry on.",
+      "Save a feedback item from the user. It goes into the project's most recent open feedback thread, or into the thread you name. It never creates a thread. It runs at once: then say a few words and carry on.",
     parameters: {
       type: "object",
       properties: {
-        body: { type: "string", description: "What Miguel wants to say, in his words, cleaned up lightly." },
-        project: { type: "string", description: "Project name or id, when Miguel names one. Without it, the most recent open thread of any project." },
+        body: { type: "string", description: "What the user wants to say, in their words, cleaned up lightly." },
+        project: { type: "string", description: "Project name or id, when the user names one. Without it, the most recent open thread of any project." },
         thread_id: { type: "integer", description: "Only when you know the exact thread." },
       },
       required: ["body"],
@@ -230,7 +230,7 @@ export const VOICE_TOOLS = [
   {
     name: "end_call",
     write: false,
-    description: "Hang up when Miguel says goodbye or is done. Pass a one or two sentence summary of the call: what was answered, asked or noted.",
+    description: "Hang up when the user says goodbye or is done. Pass a one or two sentence summary of the call: what was answered, asked or noted.",
     parameters: { type: "object", properties: { summary: { type: "string" } }, required: ["summary"] },
   },
 ] as const

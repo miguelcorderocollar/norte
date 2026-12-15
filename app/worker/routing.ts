@@ -9,11 +9,11 @@ import { isPending, now } from "./util"
 
 /** Same cheap model as the titles. One place to change it if routing needs a better one. */
 export const ROUTE_MODEL = "anthropic/claude-haiku-5.5"
-/** Below this the model isn't sure: the note stays in the Inbox where Miguel can see it. */
+/** Below this the model isn't sure: the note stays in the Inbox where the user can see it. */
 export const MIN_CONFIDENCE = 0.6
 
-export const ROUTE_PROMPT = `You file feedback notes for Norte, a phone app where Miguel leaves feedback for coding agents.
-You get one note (often a voice note typed out, so it can ramble) and Miguel's projects, each with a description and its open feedback threads.
+export const ROUTE_PROMPT = `You file feedback notes for Norte, a phone app where the user leaves feedback for coding agents.
+You get one note (often a voice note typed out, so it can ramble) and the user's projects, each with a description and its open feedback threads.
 Pick the project the note is about. If one of that project's threads clearly fits the note, pick it too; otherwise leave the thread out and the note goes to the project's General thread.
 Reply with JSON only: {"project": "<project id>", "thread": <thread id or null>, "confidence": <0 to 1>}
 If the note doesn't clearly belong to one project, or is about Norte in general with no project that fits, use {"project": null, "thread": null, "confidence": 0}.
@@ -179,7 +179,7 @@ export async function moveItem(
   _doFetch: typeof fetch = fetch,
   opts: { onlyIfPending?: boolean; byAgent?: boolean } = {},
 ) {
-  // The router moves only pending notes; a move without that guard is Miguel's.
+  // The router moves only pending notes; a move without that guard is the user's.
   const actor = opts.onlyIfPending ? "norte" : opts.byAgent ? "agent" : "me"
   const person = me(env)
   const item = await env.DB.prepare(

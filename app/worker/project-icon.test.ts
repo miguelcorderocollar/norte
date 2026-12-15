@@ -95,7 +95,7 @@ describe("project image storage", () => {
 })
 
 describe("set_project icon", () => {
-  it("sets and replaces the image until Miguel uploads", async () => {
+  it("sets and replaces the image until the user uploads", async () => {
     const { env, call } = await setup()
     const r = await call({ project: "p", name: "P", icon: { data: b64(PNG), content_type: "image/png" } })
     expect(r.text).toContain("Set the project image")
@@ -104,18 +104,18 @@ describe("set_project icon", () => {
     expect((await getProjectIcon(env, "p"))!.contentType).toBe("image/svg+xml")
   })
 
-  it("refuses after Miguel uploaded, and after he removed", async () => {
+  it("refuses after the user uploaded, and after they removed", async () => {
     const { env, call } = await setup()
     await call({ project: "p", icon: { data: b64(PNG), content_type: "image/png" } })
     await setIconFromApp(env, "p", SVG, "image/svg+xml")
     const r = await call({ project: "p", description: "d", icon: { data: b64(PNG), content_type: "image/png" } })
-    expect(r.text).toContain("Miguel has set or removed this project's image in the app")
+    expect(r.text).toContain("The user has set or removed this project's image in the app")
     expect(r.text).toContain("Other fields were saved")
     expect((await getProjectIcon(env, "p"))!.contentType).toBe("image/svg+xml")
     await removeIconFromApp(env, "p")
     expect((await getProject(env, "p"))!.iconUrl).toBeNull()
     const r2 = await call({ project: "p", icon: { data: b64(PNG), content_type: "image/png" } })
-    expect(r2.text).toContain("Miguel has set or removed")
+    expect(r2.text).toContain("The user has set or removed")
     expect(await getProjectIcon(env, "p")).toBeNull()
   })
 
