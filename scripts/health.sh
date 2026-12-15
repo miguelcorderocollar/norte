@@ -7,7 +7,8 @@
 # Thresholds (any one prints "Needs attention" and exits 2):
 #   - error rate above 1% (invocations that failed, or HTTP 5xx)
 #   - any invocation that exceeded CPU or resources
-#   - CPU p99 above 10 ms (free plan limit per request)
+#   CPU p99 above 10 ms (free plan limit per request) is only a note: sign-ins and AI calls run longer, and the
+#   free plan hasn't cut any off. A cut-off request shows as "exceeded", which is a problem (#83, 2026-12-15).
 #   - D1 rows read above 4,500,000 (free limit 5M a day)
 #   - D1 rows written above 90,000 (free limit 100k a day)
 # Exit codes: 0 fine, 2 needs attention, 1 the check itself failed.
@@ -83,9 +84,16 @@ echo "  queries:       $QRY"
 PROBLEMS=()
 awk -v r="$RATE" -v m="$ERR_RATE_MAX" 'BEGIN{exit !(r>m)}' && PROBLEMS+=("error rate $RATE% is above $ERR_RATE_MAX%")
 [ "$EXC" -gt 0 ] && PROBLEMS+=("$EXC requests exceeded CPU or resources")
-[ "$P99" -gt "$CPU_LIMIT_US" ] && PROBLEMS+=("CPU p99 $(ms "$P99") ms is above the $(ms $CPU_LIMIT_US) ms limit")
+NOTES=()
+[ "$P99" -gt "$CPU_LIMIT_US" ] && NOTES+=("CPU p99 $(ms "$P99") ms is above the $(ms $CPU_LIMIT_US) ms limit, but nothing was cut off")
 [ "$READ" -gt "$READS_MAX" ] && PROBLEMS+=("D1 rows read $READ is near the 5M free limit")
 [ "$WROTE" -gt "$WRITES_MAX" ] && PROBLEMS+=("D1 rows written $WROTE is near the 100k free limit")
+
+if [ "${#NOTES[@]}" -gt 0 ]; then
+  echo
+  echo "Note:"
+  printf '  - %s\n' "${NOTES[@]}"
+fi
 
 if [ "${#PROBLEMS[@]}" -gt 0 ]; then
   echo
