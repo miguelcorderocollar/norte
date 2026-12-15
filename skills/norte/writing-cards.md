@@ -1,30 +1,30 @@
 # Writing Norte cards
 
-Miguel reads cards on his phone, often hours later, with no memory of your session. A good card lets him decide in seconds. Cards and the issues behind them work together (see the last section).
+The user reads cards on their phone, often hours later, with no memory of your session. A good card lets them decide in seconds. Cards and the issues behind them work together (see the last section).
 
 ## The rules
 
 1. **`ask`: one sentence, one question mark.** Plain words. Say the decision, not the topic.
-2. **`why`: two lines at most.** Why it matters now, and what the choices mean. This is the first level he reads.
+2. **`why`: two lines at most.** Why it matters now, and what the choices mean. This is the first level they read.
 3. **`details`: the second level.** Behind "More context". What you looked at, trade-offs per choice, numbers, what happens next. Write it whenever the decision isn't trivial.
-4. **2–4 choices, and each says who acts.** "Miguel merges" / "Agent merges". Never "I", "I'll", "you". He reads choices out of context, and "I" and "you" swap meaning depending on who is reading. Say the person and the verb.
-5. **Always give a pick** (`recommended`), so he can answer with one tap.
+4. **2–4 choices, and each says who acts.** "User merges" / "Agent merges". Never "I", "I'll", "you". The user reads choices out of context, and "I" and "you" swap meaning depending on who is reading. Say the person and the verb.
+5. **Always give a pick** (`recommended`), so they can answer with one tap.
 6. **Always give a default** (`default_action` + `default_in_days`). A real, safe plan that starts if nobody answers. Say what it is and when it applies.
 7. **Set `effort`** honestly: `tap` (seconds), `minute` (short answer), `think` (needs a calm moment).
-8. **Set `kind` and `type`.** Kind: `direction`, `architecture`, `design`, `review`, `ideas`, `only_you` (accounts, keys, money, DNS: things only Miguel can do). Type: `question` (pick or say), `offer` (extra work you could do), `approval` (ready, OK?), `task` (a to-do only he can do; put the steps in `details`).
-9. **`blocking: true` only if work is truly stopped.** It may interrupt him. Never use it to get a faster answer. (`priority` is separate: see "Priority" below.)
+8. **Set `kind` and `type`.** Kind: `direction`, `architecture`, `design`, `review`, `ideas`, `only_you` (accounts, keys, money, DNS: things only the user can do). Type: `question` (pick or say), `offer` (extra work you could do), `approval` (ready, OK?), `task` (a to-do only the user can do; put the steps in `details`).
+9. **`blocking: true` only if work is truly stopped.** It may interrupt them. Never use it to get a faster answer. (`priority` is separate: see "Priority" below.)
 10. **Link the work** with `links` (issue, PR, preview). Links are extras: the card must be answerable without opening them.
-11. **No jargon, no secrets, no big code.** Short sentences. Spell out names he hasn't seen. Summarise and link.
+11. **No jargon, no secrets, no big code.** Short sentences. Spell out names they haven't seen. Summarise and link.
 12. **Don't ask what is already answered.** Check `decisions` and `list_cards` first. If the code or docs answer it, or a cheap default exists, decide and note it.
 
 ## Who acts
 
-Every choice is a short sentence with a subject. Use "Miguel" for him and "Agent" for any agent.
+Every choice is a short sentence with a subject. Use "User" for the person who answers and "Agent" for any agent.
 
 | Instead of | Write |
 |---|---|
 | I'll merge it | Agent merges |
-| You merge it | Miguel merges |
+| You merge it | User merges |
 | Go ahead | Agent starts the rename |
 | Not yet | Not yet (nobody merges) |
 
@@ -38,12 +38,12 @@ Before:
 > **ask** Merge PR #1 so main matches what's live, or let me merge it?
 > **choices** I'll merge it on GitHub · You merge it · Not yet
 
-Miguel's answer: "It is not clear who is who." Also, the ask asks the same thing twice.
+The answer: "It is not clear who is who." Also, the ask asks the same thing twice.
 
 After:
 > **ask** Who merges PR #1 into main?
 > **why** PR #1 holds everything so far. The rules say the author doesn't merge their own PR, so it needs a decision.
-> **choices** Agent merges after a final check · Miguel merges on GitHub · Not yet · **pick** Agent merges after a final check
+> **choices** Agent merges after a final check · User merges on GitHub · Not yet · **pick** Agent merges after a final check
 > **default** Agent merges after typecheck and build pass. In 2 days.
 
 ### 2. A branding round
@@ -61,7 +61,7 @@ After:
 > **details** What each looks like, how they read in light and dark, files in the preview link.
 > **kind** design · **effort** tap
 
-### 3. A DNS step only Miguel can do
+### 3. A DNS step only the user can do
 
 Before:
 > **ask** Can you set up the DNS?
@@ -85,7 +85,7 @@ After:
 > **type** approval
 > **ask** Deploy `main` (3 PRs) to production?
 > **why** Voice notes send in one tap, snooze is faster, scheduler uses fewer queries. All merged, gate green.
-> **choices** Agent deploys now · Wait, Miguel tests first · **pick** Agent deploys now
+> **choices** Agent deploys now · Wait, user tests first · **pick** Agent deploys now
 > **default** Agent deploys tomorrow morning. In 1 day.
 > **links** the three PRs
 
@@ -117,23 +117,23 @@ After:
 
 ## Visuals in details
 
-`details` (and `why`, feedback replies and comments) render as Markdown: lists, tables, code blocks, links, `![alt](https://…)` images and Mermaid diagrams. Raw HTML does not run. Tapping an image or diagram opens it full screen, where he can zoom and pan.
+`details` (and `why`, feedback replies and comments) render as Markdown: lists, tables, code blocks, links, `![alt](https://…)` images and Mermaid diagrams. Raw HTML does not run. Tapping an image or diagram opens it full screen, where they can zoom and pan.
 
 - **Use a table** to compare options: one row per choice, columns for cost, time, risk.
 - **Use a diagram** when the decision is about flow or structure. Put it in a fenced block: ` ```mermaid ` then `flowchart LR` and the nodes. Keep it small, about 10 nodes.
-- **Use a screenshot** for UI or design asks. Upload it, then attach it by id: run `~/.agents/skills/norte/scripts/norte-upload.sh shot.png` (it resizes to about 1600 px WebP and prints an id), then pass `attachment_ids: ["<id>"]` to `ask` (or `update_card`, for a card already waiting). PNG, JPEG, WebP or GIF; up to 10, 3 MB each. Base64 in `attachments` is for tiny images only. A short GIF works for showing an interaction. It shows on the card, and he taps it to zoom. Uploads have daily and monthly limits, so attach what helps him decide, not every frame. A public `https` URL in Markdown still works for images already online.
-- **Images load from their host when Miguel opens the card**, so use trusted hosts (GitHub, the repo), not unknown sites.
-- **The text still has to answer on its own.** The `why` and the choices must work if the image never loads. Visuals help him decide faster; they never carry the question.
+- **Use a screenshot** for UI or design asks. Upload it, then attach it by id: run `~/.agents/skills/norte/scripts/norte-upload.sh shot.png` (it resizes to about 1600 px WebP and prints an id), then pass `attachment_ids: ["<id>"]` to `ask` (or `update_card`, for a card already waiting). PNG, JPEG, WebP or GIF; up to 10, 3 MB each. Base64 in `attachments` is for tiny images only. A short GIF works for showing an interaction. It shows on the card, and the user taps it to zoom. Uploads have daily and monthly limits, so attach what helps them decide, not every frame. A public `https` URL in Markdown still works for images already online.
+- **Images load from their host when the user opens the card**, so use trusted hosts (GitHub, the repo), not unknown sites.
+- **The text still has to answer on its own.** The `why` and the choices must work if the image never loads. Visuals help them decide faster; they never carry the question.
 
 ## Priority
 
-`priority` is `high`, `normal` (the default) or `low`. It orders Miguel's queue after `blocking`, and he can change it with one tap.
+`priority` is `high`, `normal` (the default) or `low`. It orders the user's queue after `blocking`, and they can change it with one tap.
 
 - **Leave it at `normal`** unless there's a reason. Most cards are normal.
 - **`high`**: waiting has a real cost. A deadline, a release, or several agents waiting on the same answer. Not "I'd like this sooner".
 - **`low`**: nice to have. Ideas, offers, polish. Fine to sit for days.
-- **It is not `blocking`.** `blocking` means work is stopped and can interrupt him. A high card never does.
-- Change it later with `update_card` if things shift. `check`, `list_cards` and `get_card` show it, and he may have changed it.
+- **It is not `blocking`.** `blocking` means work is stopped and can interrupt them. A high card never does.
+- Change it later with `update_card` if things shift. `check`, `list_cards` and `get_card` show it, and the user may have changed it.
 
 ## Stage and guidelines: when not to ask
 
@@ -147,10 +147,10 @@ Norte warns, but never rejects, when a Building project gets a design or ideas c
 
 ## Cards and issues
 
-The issue holds the long context. The card is where Miguel decides.
+The issue holds the long context. The card is where the user decides.
 
 - A card that decides or starts work **links its issue** (`links`). Its `details` still carry enough to decide on the phone without opening GitHub.
-- After he answers: **quote his answer on the issue** (with the card number), update labels or close it, then `ack` the card with the issue number.
+- After the user answers: **quote the answer on the issue** (with the card number), update labels or close it, then `ack` the card with the issue number.
 - **Quick cards that start no work** (a yes/no on an approval tracked elsewhere, an owner step on an existing issue) link that issue instead of creating a new one. Don't make issues just to have one.
 - When the work becomes a PR, `link` it on the card too, and again when it merges.
 
