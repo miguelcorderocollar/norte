@@ -35,19 +35,41 @@ export const setNoteNavigator = (fn: typeof go) => {
   go = fn
 }
 
+// The notes being processed, each with its current step. The pill in QuickFeedback shows the newest.
+export type NoteStep = "Transcribing" | "Filing"
+type Working = { id: string; step: NoteStep }
+let working: Working[] = []
+const setStep = (id: string, step: NoteStep | null) => {
+  working = step ? (working.some((w) => w.id === id) ? working.map((w) => (w.id === id ? { id, step } : w)) : [...working, { id, step }]) : working.filter((w) => w.id !== id)
+  listeners.forEach((l) => l())
+}
+export const useWorking = () =>
+  useSyncExternalStore(
+    (cb) => (listeners.add(cb), () => listeners.delete(cb)),
+    () => working,
+  )
+
 const refresh = (qc: QueryClient) => ["threads", "thread", "home"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }))
 
 /**
- * One-tap feedback. Returns at once: the screen shows "Filing…" in a toast while the voice note is
+ * One-tap feedback. Returns at once: a small pill shows the step (Transcribing, Filing) while the note is
  * turned into text, filed, and routed to a project. The note then appears once, in the thread it was filed to
  * (the Inbox only when no place was found), and the toast says where: tap it to open the note, or Move it.
  * Nothing is lost: a failure keeps the words or the recording and offers Retry.
  */
 function quickSend(qc: QueryClient, input: Input, clientId: string = crypto.randomUUID()) {
-  const id = toast.add({ title: "Filing…", description: "voice" in input ? "Turning your note into text" : input.text.slice(0, 80), type: "loading", timeout: 0 })
+  // While it works, only a small pill shows the step (no text from the note). A toast comes only when it's done or went wrong.
+  const id = crypto.randomUUID()
+  setStep(id, "voice" in input ? "Transcribing" : "Filing")
+  let toastId: string | undefined
+  const say = (o: Parameters<typeof toast.add>[0]) => {
+    setStep(id, null)
+    if (toastId) toast.update(toastId, o)
+    else toastId = toast.add(o)
+  }
   // The same id on a Retry: if the first try did reach the server, it's filed once, not twice.
   const retry = (what: Input, sameId = false) => {
-    toast.close(id)
+    if (toastId) toast.close(toastId)
     quickSend(qc, what, sameId ? clientId : undefined)
   }
   void (async () => {
@@ -58,21 +80,21 @@ function quickSend(qc: QueryClient, input: Input, clientId: string = crypto.rand
       body = "voice" in input ? await input.voice.text : input.text
     } catch (e) {
       const voice = (input as { voice: VoiceNote }).voice
-      toast.update(id, {
-        title: "Couldn't turn your note into text",
-        description: `${(e as Error).message.replace(/\.?$/, ".")} Your recording is kept.`,
+      say({
+        title: "Couldn't transcribe your note",
+        description: `${(e as Error).message.replace(/\.?$/, ".")}`,
         type: "error",
         timeout: 0,
         actionProps: { children: "Retry", onClick: () => retry({ voice: transcribeNote(voice.blob, voice.prefix) }) },
       })
       return
     }
-    if ("voice" in input) toast.update(id, { description: body.slice(0, 80) })
+    if ("voice" in input) setStep(id, "Filing")
     let itemId: number
     // No connection: keep the note on the phone; it goes out (once, by clientId) when we're back.
     const keep = () => {
       queueNote({ clientId, body, ...fields })
-      toast.update(id, { title: "Saved on this phone", description: "It goes out when you're back online.", type: "success", timeout: 6000 })
+      say({ title: "Saved on this phone", description: "It goes out when you're back online.", type: "success", timeout: 6000 })
     }
     if (!onlineManager.isOnline()) return keep()
     try {
@@ -80,7 +102,7 @@ function quickSend(qc: QueryClient, input: Input, clientId: string = crypto.rand
     } catch (e) {
       if (isNetworkError(e)) return keep()
       refresh(qc)
-      toast.update(id, {
+      say({
         title: "Your note didn't go through",
         description: (e as Error).message,
         type: "error",
@@ -96,7 +118,7 @@ function quickSend(qc: QueryClient, input: Input, clientId: string = crypto.rand
     const filed = !!place && !place.inbox && !place.pending
     // Routing that never answered: the server shows the note in the Inbox once it gives up waiting.
     if (place?.pending) setTimeout(() => refresh(qc), 30_000)
-    toast.update(id, {
+    say({
       title: filed ? `Filed in ${place.projectName ?? place.threadTitle}` : "Saved to your Inbox",
       description: filed ? place.threadTitle : "Couldn't tell which project it's for.",
       type: "success",
@@ -105,7 +127,7 @@ function quickSend(qc: QueryClient, input: Input, clientId: string = crypto.rand
       data: place
         ? {
             onOpen: () => {
-              toast.close(id)
+              if (toastId) toast.close(toastId)
               go?.(`/notes/${place.threadId}#i${itemId}`)
             },
           }

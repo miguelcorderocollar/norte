@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react"
 import { useLocation } from "react-router"
 import { Cancel01Icon, Edit02Icon, Mic01Icon, SentIcon } from "@hugeicons/core-free-icons"
 import { Button } from "@/components/ui/button"
+import { Spinner } from "@/components/ui/spinner"
 import { Kbd } from "@/components/ui/kbd"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { Dialog, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -11,7 +12,7 @@ import { transcribeNote, type VoiceNote } from "@/lib/voice-note"
 import { KeyboardDialogContent } from "./keyboard-dialog"
 import { useByKey } from "@/lib/motion"
 import { useKeyboardInset } from "@/lib/use-keyboard-inset"
-import { useQuickFeedback, type NoteSource } from "@/lib/quick-feedback"
+import { useQuickFeedback, useWorking, type NoteSource } from "@/lib/quick-feedback"
 import { cn } from "@/lib/utils"
 import { Icon } from "./icons"
 import { Waveform } from "./waveform"
@@ -41,6 +42,8 @@ export function QuickFeedback({ aboveTabBar, desktop = false }: { aboveTabBar: b
   const voice = useVoiceNote(onText, onError, onSend)
   const recording = voice.state === "recording"
   const [small, setSmall] = useState(false)
+  const working = useWorking()
+  const step = working.at(-1)?.step
   const collapsed = recording && small
   // With the keyboard up, the bottom of the screen belongs to it and to the box being typed in: the pill moves into the top bar, beside search.
   const kb = useKeyboardInset(collapsed)
@@ -120,11 +123,23 @@ export function QuickFeedback({ aboveTabBar, desktop = false }: { aboveTabBar: b
         className={cn(
           // Under sheets and dialogs (z-50), like the buttons it replaces: they dim it while open and it is back when they close.
           "pointer-events-none fixed inset-x-0 z-40 flex justify-end pl-4 md:right-6 md:left-auto md:px-0",
+          "flex-col items-end gap-2",
           atTop ? "top-(--pill-top) pr-14" : "pr-4 md:bottom-6",
           !atTop && (aboveTabBar ? "bottom-[calc(4.25rem+env(safe-area-inset-bottom))]" : "bottom-[calc(1rem+env(safe-area-inset-bottom))]"),
         )}
         style={atTop ? ({ "--pill-top": `calc(${kb.top}px + 0.125rem + env(safe-area-inset-top))` } as React.CSSProperties) : undefined}
       >
+        {step && !recording && (
+          <div
+            role="status"
+            aria-label={`${step} your note`}
+            className="pointer-events-auto flex h-9 items-center gap-2 rounded-full border bg-popover px-3.5 text-sm font-medium text-popover-foreground shadow-lg animate-in fade-in zoom-in-90 duration-150"
+          >
+            <Spinner className="size-3.5" />
+            {step}
+            {working.length > 1 && <span className="text-muted-foreground tabular-nums">{working.length}</span>}
+          </div>
+        )}
         {collapsed ? (
           <div
             role="group"
