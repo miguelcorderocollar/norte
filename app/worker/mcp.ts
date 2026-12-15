@@ -141,7 +141,7 @@ export function cardText(c: Card, detail = false) {
 
 /** How an agent reads an image: shown once next to each list of them. */
 const IMAGES_HOW = "fetch with the bearer token you use for Norte, or call get_attachment with the id"
-const TARGET_LABEL: Record<string, string> = { card: "on the card", card_answer: "with the answer", feedback_item: "on the note", feedback_comment: "on the comment" }
+const TARGET_LABEL: Record<string, string> = { card: "on the card", card_answer: "with the answer", card_comment: "on a card comment", feedback_item: "on the note", feedback_comment: "on the comment" }
 
 /** `[with the answer] id 3f2… https://…/api/attachments/3f2… (image/webp, 1600×1200, 210 KB, from the user)` */
 export function attachmentText(a: Attachment) {
@@ -582,7 +582,11 @@ If the user already declined or answered something similar, you get that back in
       await withAttachments(env, [c])
       // Without the feedback scope, drop history lines about feedback items too.
       const events = (await getEvents(env, c.id)).filter((e) => canFeedback || !/feedback item/i.test(e.body ?? ""))
-      const hist = events.map((e) => `- ${fmtDate(e.at)} ${e.actorName ?? e.actor}: ${e.type}${e.body ? ` — ${e.body}` : ""}`).join("\n")
+      const hist = events.map((e) => {
+        const line = `- ${fmtDate(e.at)} ${e.actorName ?? e.actor}: ${e.type}${e.body ? ` — ${e.body}` : ""}`
+        const images = absolute(client.origin, e.attachments ?? [])
+        return images.length ? [line, ...images.map((image) => `  - ${attachmentText(image)}`)].join("\n") : line
+      }).join("\n")
       return text(`${show(c, true)}\n\nHistory:\n${hist}`)
     },
   )

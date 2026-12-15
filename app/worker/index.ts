@@ -259,7 +259,7 @@ app.get("/api/attachments/:aid", attachmentCaller, async (c) => {
   if (!a) return c.json({ error: "Not found" }, 404)
   // An OAuth app sees card images with "read" and note images with "feedback", like the tools.
   const scopes = c.get("scopes")
-  if (scopes && !scopes.has(a.target === "card" || a.target === "card_answer" ? "read" : "feedback")) return c.json({ error: "Not found" }, 404)
+  if (scopes && !scopes.has(a.target === "card" || a.target === "card_answer" || a.target === "card_comment" ? "read" : "feedback")) return c.json({ error: "Not found" }, 404)
   return serveAttachment(c.env, a, c.req.raw, c.executionCtx)
 })
 
@@ -458,13 +458,20 @@ api.post("/cards/:id/more-info", async (c) => {
   }
 })
 api.post("/cards/:id/note", async (c) => {
-  const { body, clientId } = await c.req.json<{ body: string; clientId?: string }>()
-  return c.json(
-    await once(c.env, clientId && `card-note:${clientId}`, async () => {
-      const note = await addMyNote(c.env, id(c), body)
+  const { body, clientId, attachments } = await c.req.json<{ body: string; clientId?: string; attachments?: unknown }>()
+  const images = attachmentIds(attachments)
+  if (!images) return c.json({ error: "attachments must be a list of image ids." }, 400)
+  try {
+    return c.json(await once(c.env, clientId && `card-note:${clientId}`, async () => {
+      const bad = await checkPending(c.env, images)
+      if (bad) throw new HTTPError(400, bad)
+      const note = await addMyNote(c.env, id(c), body || (images.length ? photoText(images.length) : ""), images)
       return note ? { ...note.card, eventId: note.eventId } : null
-    }),
-  )
+    }))
+  } catch (e) {
+    if (e instanceof HTTPError) return c.json({ error: e.message }, e.status)
+    throw e
+  }
 })
 api.delete("/cards/:id/notes/:eventId", async (c) => c.json({ ok: await removeMyNote(c.env, id(c), Number(c.req.param("eventId"))) }))
 
@@ -559,13 +566,24 @@ api.post("/feedback", async (c) => {
 })
 // One-tap feedback (#32): file the note in the Inbox at once, route it with a cheap model in the background.
 api.post("/feedback/quick", async (c) => {
-  const { body, clientId, sourceUrl, sourceTitle } = await c.req.json<{ body?: string; clientId?: string; sourceUrl?: string; sourceTitle?: string }>()
-  if (!body?.trim()) return c.json({ error: "Nothing to file" }, 400)
-  const { itemId, threadId, created } = await addQuickItem(c.env, body, clientId, { url: sourceUrl, title: sourceTitle })
-  // A repeat of a request that already worked (a Retry after a lost answer) is not filed or routed twice.
-  // Over the daily model allowance, the note stays in the Inbox untitled until someone files it.
-  if (created) background(c, () => Promise.all([routeQuickItem(c.env, itemId), autoTagItem(c.env, itemId).catch(() => {})]), () => clearPendingRoute(c.env, itemId))
-  return c.json({ itemId, threadId })
+  const { body, clientId, sourceUrl, sourceTitle, attachments } = await c.req.json<{ body?: string; clientId?: string; sourceUrl?: string; sourceTitle?: string; attachments?: unknown }>()
+  const images = attachmentIds(attachments)
+  if (!images) return c.json({ error: "attachments must be a list of image ids." }, 400)
+  const text = body?.trim() || (images.length ? photoText(images.length) : "")
+  if (!text) return c.json({ error: "Nothing to file" }, 400)
+  try {
+    return c.json(await once(c.env, images.length && clientId ? `quick-photo:${clientId}` : undefined, async () => {
+      const bad = await checkPending(c.env, images)
+      if (bad) throw new HTTPError(400, bad)
+      const { itemId, threadId, created } = await addQuickItem(c.env, text, clientId, { url: sourceUrl, title: sourceTitle }, images)
+      // A repeat of a request that already worked is not filed or routed twice.
+      if (created) background(c, () => Promise.all([routeQuickItem(c.env, itemId), autoTagItem(c.env, itemId).catch(() => {})]), () => clearPendingRoute(c.env, itemId))
+      return { itemId, threadId }
+    }))
+  } catch (e) {
+    if (e instanceof HTTPError) return c.json({ error: e.message }, e.status)
+    throw e
+  }
 })
 api.get("/feedback/items/:id/placement", async (c) => {
   const p = await itemPlacement(c.env, id(c))

@@ -143,7 +143,7 @@ export type Card = {
 }
 
 /** What an image belongs to (#91). */
-export const ATTACHMENT_TARGETS = ["feedback_item", "feedback_comment", "card", "card_answer"] as const
+export const ATTACHMENT_TARGETS = ["feedback_item", "feedback_comment", "card", "card_answer", "card_comment"] as const
 export type AttachmentTarget = (typeof ATTACHMENT_TARGETS)[number]
 /** The image types Norte keeps. The phone resizes to WebP (JPEG where it can't). */
 export const ATTACHMENT_TYPES = ["image/webp", "image/jpeg", "image/png", "image/gif"] as const
@@ -171,6 +171,7 @@ export type CardEvent = {
   actorName: string | null
   type: string
   body: string | null
+  attachments?: Attachment[]
 }
 
 /**

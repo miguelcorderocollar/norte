@@ -8,11 +8,11 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { Dialog, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { toast } from "@/components/ui/toast"
 import { useVoiceNote } from "@/lib/voice"
-import { transcribeNote, type VoiceNote } from "@/lib/voice-note"
+import { transcribeNote } from "@/lib/voice-note"
 import { KeyboardDialogContent } from "./keyboard-dialog"
 import { useByKey } from "@/lib/motion"
 import { useKeyboardInset } from "@/lib/use-keyboard-inset"
-import { useQuickFeedback, useWorking, type NoteSource } from "@/lib/quick-feedback"
+import { useQuickFeedback, useWorking, type NoteSource, type QuickNoteInput } from "@/lib/quick-feedback"
 import { cn } from "@/lib/utils"
 import { Icon } from "./icons"
 import { Waveform } from "./waveform"
@@ -231,7 +231,7 @@ export function TypedNoteDialog({
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
-  onSend: (input: { text: string; source?: NoteSource } | { voice: VoiceNote }) => void
+  onSend: (input: QuickNoteInput) => void
   initialText?: string
   /** The page this text was shared from. Sent with the note as fields. */
   source?: NoteSource
@@ -256,9 +256,10 @@ export function TypedNoteDialog({
           seed={initialText ? { n: 1, text: initialText } : undefined}
           placeholder={placeholder}
           submitLabel="File it"
-          onSubmit={(text, _via, v) => {
+          attach
+          onSubmit={(text, _via, v, images) => {
             onOpenChange(false)
-            onSend(v ? { voice: v } : { text, source })
+            onSend(v ? { voice: v, images } : { text, source, images })
           }}
         />
       </KeyboardDialogContent>

@@ -2,8 +2,8 @@ import { useRef, useState } from "react"
 import { Cancel01Icon, Image01Icon } from "@hugeicons/core-free-icons"
 import type { Attachment } from "@shared/model"
 import { InputGroupButton } from "@/components/ui/input-group"
-import { toast } from "@/components/ui/toast"
-import { MAX_IMAGES, prepareImage, type PendingImage } from "@/lib/attachments"
+import { addImageFiles } from "@/lib/image-input"
+import type { PendingImage } from "@/lib/attachments"
 import { cn } from "@/lib/utils"
 import { Icon } from "./icons"
 import { Viewer } from "./markdown-viewer"
@@ -74,11 +74,9 @@ export function AttachButton({ count, onAdd, disabled }: { count: number; onAdd:
         multiple
         hidden
         onChange={(e) => {
-          const files = [...(e.target.files ?? [])].filter((f) => f.type.startsWith("image/"))
+          const files = [...(e.target.files ?? [])]
           e.target.value = ""
-          const room = MAX_IMAGES - count
-          if (files.length > room) toast.add({ title: `Up to ${MAX_IMAGES} images`, description: room ? `Added the first ${room}.` : "Remove one to add another.", type: "error" })
-          if (room > 0 && files.length) onAdd(files.slice(0, room).map(prepareImage))
+          addImageFiles(files, count, onAdd)
         }}
       />
     </>

@@ -9,7 +9,7 @@ import { devSignedOut } from "./entry"
 import { transcribeNote, VoiceFailed, type VoiceNote } from "./voice-note"
 import type { VoiceCall, VoiceUsageToday } from "@shared/voice"
 import type { Stats } from "@shared/stats"
-import { localAttachment, uploadImages, type PendingImage } from "./attachments"
+import { localAttachment, photoText, uploadImages, type PendingImage } from "./attachments"
 
 /** Searching starts at this many characters: one letter matches too much to help. */
 export const MIN_SEARCH_CHARS = 2
@@ -338,7 +338,7 @@ export function useOptimistic<V, R = unknown>(o: OptimisticOptions<V, R>) {
         title: o.failTitle,
         description: e.message,
         type: "error",
-        ...((voice || images) && !o.failAction && { timeout: 0 }),
+        ...(action?.label === "Retry" && { timeout: 0 }),
         ...(action && { actionProps: { children: action.label, onClick: action.onClick } }),
       })
       o.onFail?.(e, v, sent)
@@ -372,7 +372,7 @@ function belongs(card: Card, q: CardQuery) {
 }
 
 /** Change one card everywhere it's shown: its page, every list (leaving the ones it no longer fits), the home counts. */
-function patchCard(qc: QueryClient, id: number, fn: (c: Card) => Card, event?: { type: string; body: string | null }): Undo {
+function patchCard(qc: QueryClient, id: number, fn: (c: Card) => Card, event?: Pick<CardEvent, "type" | "body" | "attachments">): Undo {
   let before: Card | undefined
   let after: Card | undefined
   let eventId: number | undefined
@@ -474,7 +474,7 @@ export const CARD_BODIES: Record<string, (v: any) => unknown> = {
   defer: (v) => ({ until: v.until }),
   "more-info": (v) => ({ question: v.question, via: v.via }),
   priority: (v) => ({ priority: v.priority }),
-  note: (v) => ({ body: v.body, clientId: v.clientId }),
+  note: (v) => ({ body: v.body, clientId: v.clientId, attachments: v.attachments }),
 }
 
 /** Notes and status changes that wait offline the same way, replayed by lib/offline.ts after a reload. */
@@ -503,12 +503,12 @@ const unsaved = () => new ApiError(404, "The note it belongs to wasn't saved.")
 const startedAt = new WeakMap<object, number>()
 const succeededAt = new Map<number, number>()
 
-function useCardMutation<V extends { id: number }>(
+function useCardMutation<V extends { id: number; images?: PendingImage[] }>(
   failTitle: string,
   path: string,
   body: (v: V) => unknown,
   patch: (c: Card, v: V) => Card,
-  event?: (v: V) => { type: string; body: string | null },
+  event?: (v: V) => Pick<CardEvent, "type" | "body" | "attachments">,
   draft?: (v: V) => Draft | undefined,
   fill?: (v: V, text: string) => V,
   props?: (v: V) => Props
@@ -536,7 +536,7 @@ function useCardMutation<V extends { id: number }>(
     onFail: (_e, v, sent) => {
       if ((succeededAt.get(v.id) ?? 0) < (startedAt.get(sent) ?? 0)) setDraft(v.id, draft?.(v) ?? {}, path !== "note")
     },
-    failAction: (v) => ({ label: "Open", onClick: () => navigate(`/cards/${v.id}`) }),
+    failAction: (v) => path === "note" && v.images?.length ? undefined : { label: "Open", onClick: () => navigate(`/cards/${v.id}`) },
   })
 }
 
@@ -617,12 +617,12 @@ export function useCardActions() {
       (c, v) => ({ ...c, priority: v.priority }),
       (v) => ({ type: "priority", body: `→ ${v.priority}` })
     ),
-    note: useCardMutation<{ id: number; body: string; voice?: VoiceNote }>(
+    note: useCardMutation<{ id: number; body: string; voice?: VoiceNote; images?: PendingImage[]; attachments?: string[] }>(
       "Your note didn't go through",
       "note",
       CARD_BODIES["note"],
       (c) => c,
-      (v) => ({ type: "note", body: v.body }),
+      (v) => ({ type: "note", body: v.body || photoText(v.images), attachments: v.images?.map((image) => localAttachment(image, "card_comment")) }),
       (v) => ({ mode: "note", text: v.body }),
       (v, text) => ({ ...v, body: text })
     ),

@@ -175,7 +175,7 @@ function CardForm({ card, onDone, draft, hideContext }: Props & { draft?: Stored
       sent("more", "Asked")
       onDone?.("asked")
     } else if (mode === "note") {
-      actions.note.mutate({ id: card.id, body: text, voice })
+      actions.note.mutate({ id: card.id, body: text, voice, images })
       setMode("reply")
       sent("note", "Note added")
       toast.add({
@@ -361,7 +361,7 @@ function CardForm({ card, onDone, draft, hideContext }: Props & { draft?: Stored
                 submitLabel={mode === "reply" && picked ? "Send with note" : m.send}
                 seed={draft && { n: draft.n, text: draft.text }}
                 onTyped={setTyped}
-                attach={mode === "reply"}
+                attach={mode === "reply" || mode === "note"}
                 onSubmit={send}
               />
               {m.hint && <p className="text-xs text-muted-foreground">{m.hint}</p>}

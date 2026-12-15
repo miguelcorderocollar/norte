@@ -3,13 +3,14 @@ import { onlineManager, useQueryClient, type QueryClient } from "@tanstack/react
 import { toast } from "@/components/ui/toast"
 import { track } from "./analytics"
 import { api } from "./api"
+import { uploadImages, type PendingImage } from "./attachments"
 import { isNetworkError, queueNote, whenPlaced } from "./note-outbox"
 import { playSound } from "./sounds"
 import { transcribeNote, type VoiceNote } from "./voice-note"
 
 /** The page a shared note came from. */
 export type NoteSource = { url: string; title?: string }
-type Input = { text: string; source?: NoteSource } | { voice: VoiceNote }
+export type QuickNoteInput = ({ text: string; source?: NoteSource } | { voice: VoiceNote }) & { images?: PendingImage[] }
 
 // Which note the Move sheet is open for. A tiny store so a toast button anywhere can open it.
 type MoveTarget = { itemId: number; threadId: number } | null
@@ -57,7 +58,7 @@ const refresh = (qc: QueryClient) => ["threads", "thread", "home"].forEach((k) =
  * (the Inbox only when no place was found), and the toast says where: tap it to open the note, or Move it.
  * Nothing is lost: a failure keeps the words or the recording and offers Retry.
  */
-function quickSend(qc: QueryClient, input: Input, clientId: string = crypto.randomUUID()) {
+function quickSend(qc: QueryClient, input: QuickNoteInput, clientId: string = crypto.randomUUID(), uploaded?: string[]) {
   // While it works, only a small pill shows the step (no text from the note). A toast comes only when it's done or went wrong.
   const id = crypto.randomUUID()
   setStep(id, "voice" in input ? "Transcribing" : "Filing")
@@ -68,9 +69,9 @@ function quickSend(qc: QueryClient, input: Input, clientId: string = crypto.rand
     else toastId = toast.add(o)
   }
   // The same id on a Retry: if the first try did reach the server, it's filed once, not twice.
-  const retry = (what: Input, sameId = false) => {
+  const retry = (what: QuickNoteInput, sameId = false, attachments?: string[]) => {
     if (toastId) toast.close(toastId)
-    quickSend(qc, what, sameId ? clientId : undefined)
+    quickSend(qc, what, sameId ? clientId : undefined, attachments)
   }
   void (async () => {
     let body: string
@@ -85,7 +86,7 @@ function quickSend(qc: QueryClient, input: Input, clientId: string = crypto.rand
         description: `${(e as Error).message.replace(/\.?$/, ".")}`,
         type: "error",
         timeout: 0,
-        actionProps: { children: "Retry", onClick: () => retry({ voice: transcribeNote(voice.blob, voice.prefix) }) },
+        actionProps: { children: "Retry", onClick: () => retry({ voice: transcribeNote(voice.blob, voice.prefix), images: input.images }) },
       })
       return
     }
@@ -96,18 +97,21 @@ function quickSend(qc: QueryClient, input: Input, clientId: string = crypto.rand
       queueNote({ clientId, body, ...fields })
       say({ title: "Saved on this phone", description: "It goes out when you're back online.", type: "success", timeout: 6000 })
     }
-    if (!onlineManager.isOnline()) return keep()
+    const hasImages = !!input.images?.length
+    if (!hasImages && !onlineManager.isOnline()) return keep()
+    let attachments = uploaded
     try {
-      ;({ itemId } = await api<{ itemId: number; threadId: number }>("/feedback/quick", { method: "POST", json: { body, clientId, ...fields } }))
+      if (!attachments && input.images?.length) attachments = await uploadImages(input.images)
+      ;({ itemId } = await api<{ itemId: number; threadId: number }>("/feedback/quick", { method: "POST", json: { body, clientId, attachments, ...fields } }))
     } catch (e) {
-      if (isNetworkError(e)) return keep()
+      if (!hasImages && isNetworkError(e)) return keep()
       refresh(qc)
       say({
         title: "Your note didn't go through",
         description: (e as Error).message,
         type: "error",
         timeout: 0,
-        actionProps: { children: "Retry", onClick: () => retry({ text: body, source }, true) },
+        actionProps: { children: "Retry", onClick: () => retry({ text: body, source, images: input.images }, true, attachments) },
       })
       return
     }
@@ -139,7 +143,7 @@ function quickSend(qc: QueryClient, input: Input, clientId: string = crypto.rand
 export function useQuickFeedback() {
   const qc = useQueryClient()
   return useCallback(
-    (input: Input) => {
+    (input: QuickNoteInput) => {
       track("quick_note", { via: "voice" in input ? "voice" : "text" })
       quickSend(qc, input)
     },

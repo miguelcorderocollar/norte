@@ -4,6 +4,7 @@ import { ArrowLeft01Icon } from "@hugeicons/core-free-icons"
 import type { Card, CardEvent } from "@shared/model"
 import { CardView } from "@/components/card-view"
 import { Icon } from "@/components/icons"
+import { AttachmentGrid } from "@/components/attachments"
 import { VoiceInput } from "@/components/voice-input"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
@@ -52,6 +53,7 @@ export function CardHistory({ card, events }: { card: Card; events: CardEvent[] 
               </span>
             </span>
             {e.body && e.type !== "deferred" && <span className="whitespace-pre-wrap text-muted-foreground">{e.body}</span>}
+            {!!e.attachments?.length && <AttachmentGrid items={e.attachments} label="Comment image" />}
           </li>
         ))}
       </ol>
@@ -61,7 +63,8 @@ export function CardHistory({ card, events }: { card: Card; events: CardEvent[] 
           placeholder="Add a note for the agents (doesn't change the answer)"
           submitLabel="Add note"
           rows={1}
-          onSubmit={(body, _via, voice) => actions.note.mutateAsync({ id: card.id, body, voice })}
+          attach
+          onSubmit={(body, _via, voice, images) => actions.note.mutateAsync({ id: card.id, body, voice, images })}
         />
       )}
     </section>
