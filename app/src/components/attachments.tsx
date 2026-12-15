@@ -6,11 +6,11 @@ import { toast } from "@/components/ui/toast"
 import { MAX_IMAGES, prepareImage, type PendingImage } from "@/lib/attachments"
 import { cn } from "@/lib/utils"
 import { Icon } from "./icons"
-import { Viewer, type ViewerItem } from "./markdown-viewer"
+import { Viewer } from "./markdown-viewer"
 
 /** Images on a note, comment, card or answer: small square thumbnails in a row, so they don't take over the screen. Tap opens the viewer. */
 export function AttachmentGrid({ items, className, label = "Image" }: { items: Attachment[]; className?: string; label?: string }) {
-  const [open, setOpen] = useState<ViewerItem | null>(null)
+  const [open, setOpen] = useState<number | null>(null)
   if (!items.length) return null
   const one = items.length === 1
   return (
@@ -24,14 +24,14 @@ export function AttachmentGrid({ items, className, label = "Image" }: { items: A
             aria-label={one ? `View ${label.toLowerCase()} full screen` : `View ${label.toLowerCase()} ${i + 1} of ${items.length} full screen`}
             onClick={(e) => {
               e.stopPropagation()
-              setOpen({ src: a.url, alt: one ? label : `${label} ${i + 1}` })
+              setOpen(i)
             }}
           >
             <img src={a.url} alt={one ? label : `${label} ${i + 1}`} loading="lazy" className="size-full object-cover" />
           </button>
         ))}
       </div>
-      {open && <Viewer item={open} onClose={() => setOpen(null)} />}
+      {open !== null && <Viewer items={items.map((a, i) => ({ src: a.url, alt: one ? label : `${label} ${i + 1}` }))} index={Math.min(open, items.length - 1)} onIndex={setOpen} onClose={() => setOpen(null)} />}
     </>
   )
 }
