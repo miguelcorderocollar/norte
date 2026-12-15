@@ -52,7 +52,7 @@ export const useWorking = () =>
 const refresh = (qc: QueryClient) => ["threads", "thread", "home"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }))
 
 /**
- * One-tap feedback. Returns at once: the screen shows "Filing…" in a toast while the voice note is
+ * One-tap feedback. Returns at once: a small pill shows the step (Transcribing, Filing) while the note is
  * turned into text, filed, and routed to a project. The note then appears once, in the thread it was filed to
  * (the Inbox only when no place was found), and the toast says where: tap it to open the note, or Move it.
  * Nothing is lost: a failure keeps the words or the recording and offers Retry.
