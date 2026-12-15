@@ -37,15 +37,17 @@ export function useImagePasteDrop({ count, onAdd, enabled }: { count: number; on
         if (enabled && hasFiles(event)) setDepth((current) => current + 1)
       },
       onDragOver: (event: DragEvent) => {
-        if (!enabled || !hasFiles(event)) return
+        if (!hasFiles(event)) return
+        // Always claim file drags, so a drop while busy never navigates away from an unsent draft.
         event.preventDefault()
-        event.dataTransfer.dropEffect = "copy"
+        event.dataTransfer.dropEffect = enabled ? "copy" : "none"
       },
       onDragLeave: () => setDepth((current) => Math.max(0, current - 1)),
       onDrop: (event: DragEvent) => {
         setDepth(0)
-        if (!enabled || !hasFiles(event)) return
+        if (!hasFiles(event)) return
         event.preventDefault()
+        if (!enabled) return
         const files = Array.from(event.dataTransfer.files)
         if (files.some((file) => !isImage(file))) {
           toast.add({ title: "Images only", description: "Skipped files that aren't images.", type: "error" })
