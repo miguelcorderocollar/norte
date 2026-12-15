@@ -243,7 +243,7 @@ export function NewThread({ compact, projectId }: { compact?: boolean; projectId
           <Button
             disabled={!title.trim()}
             onClick={() => {
-              // The thread shows up in the list at once; we open it as soon as the server has given it its id.
+              // The thread appears immediately. The global list opens it when the server assigns its ID.
               createThread.mutate(
                 {
                   title,

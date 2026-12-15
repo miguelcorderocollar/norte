@@ -36,7 +36,7 @@ export function DesktopNotes() {
   const explicit = threads.find((t) => t.id === idParam)
   const show = projectId ? explicit?.status ?? statusFilter : statusFilter
   const groups = useMemo(() => groupThreads(threads.filter((t) => t.status === show)), [threads, show])
-  const order = groups.flatMap((g) => g.threads)
+  const order = groups.flatMap((g) => g.threads).filter((t) => t.id > 0)
   // Project Notes starts in General. Across projects, open where something is new, then where there's anything at all.
   const general = projectId && show === "open" ? order.find((t) => t.isGeneral) : undefined
   const fallback = order.find((t) => t.unseenByMe > 0) ?? order.find((t) => t.itemCount > 0) ?? order[0]
@@ -123,8 +123,8 @@ export function DesktopNotes() {
 }
 
 function ThreadRow({ thread: t, href, selected }: { thread: FeedbackThread; href: string; selected: boolean }) {
-  return (
-    <Link to={href} replace aria-current={selected ? "true" : undefined} className={rowClass(selected)}>
+  const contents = (
+    <>
       <Icon icon={t.isInbox ? InboxIcon : t.isGeneral ? Note01Icon : BubbleChatIcon} size={18} className={cn("shrink-0", selected ? "text-accent-foreground" : "text-muted-foreground")} />
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="flex items-center justify-between gap-3">
@@ -133,6 +133,13 @@ function ThreadRow({ thread: t, href, selected }: { thread: FeedbackThread; href
         </span>
         <ThreadChips thread={t} className={cn(selected && "[&>.bg-accent]:bg-card/70 [&>.bg-secondary]:bg-card/70 [&>.text-muted-foreground]:text-accent-foreground/80")} />
       </span>
+    </>
+  )
+  // A new thread is visible optimistically. Its link works once it has a server ID.
+  if (t.id < 0) return <div className={rowClass(false)}>{contents}</div>
+  return (
+    <Link to={href} replace aria-current={selected ? "true" : undefined} className={rowClass(selected)}>
+      {contents}
     </Link>
   )
 }
