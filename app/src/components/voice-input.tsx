@@ -8,6 +8,7 @@ import { pendingText, transcribeNote, type VoiceNote } from "@/lib/voice-note"
 import { Icon } from "./icons"
 import { AttachButton, PendingThumbs } from "./attachments"
 import { useMe } from "@/lib/api"
+import { useImagePasteDrop } from "@/lib/image-input"
 import type { PendingImage } from "@/lib/attachments"
 
 type Props = {
@@ -76,9 +77,15 @@ export function VoiceInput({ placeholder = "Type, or tap the mic and talk", subm
 
   const recording = voice.state === "recording"
   const transcribing = voice.state === "transcribing"
+  const addImages = (add: PendingImage[]) => setImages((current) => [...current, ...add])
+  const { dropHandlers, onPaste, dragging } = useImagePasteDrop({
+    count: images.length,
+    onAdd: addImages,
+    enabled: canAttach && !recording && !transcribing && !busy,
+  })
 
   return (
-    <InputGroup>
+    <InputGroup {...dropHandlers} className={dragging ? "bg-brand-soft outline-2 outline-brand" : undefined}>
       {images.length > 0 && (
         <InputGroupAddon align="block-start" className="p-0">
           <PendingThumbs
@@ -95,6 +102,7 @@ export function VoiceInput({ placeholder = "Type, or tap the mic and talk", subm
       )}
       <InputGroupTextarea
         value={text}
+        onPaste={onPaste}
         onChange={(e) => setText(e.target.value)}
         placeholder={recording ? `Listening… tap ${submitLabel} to send, or Stop to edit first` : transcribing ? "Turning your note into text…" : placeholder}
         rows={rows}
@@ -116,7 +124,7 @@ export function VoiceInput({ placeholder = "Type, or tap the mic and talk", subm
             {transcribing ? "Transcribing" : "Talk"}
           </InputGroupButton>
         )}
-        {canAttach && !recording && <AttachButton count={images.length} disabled={transcribing || busy} onAdd={(add) => setImages((cur) => [...cur, ...add])} />}
+        {canAttach && !recording && <AttachButton count={images.length} disabled={transcribing || busy} onAdd={addImages} />}
         {recording && (
           <InputGroupText className="text-xs">
             <button type="button" className="underline-offset-2 hover:underline" onClick={voice.cancel}>

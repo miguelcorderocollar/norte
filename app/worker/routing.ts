@@ -126,7 +126,7 @@ export async function inboxThreadId(env: Env) {
  * Quick note: into the Inbox at once, marked pending until routed. Returns ids so the screen can follow it.
  * With a clientId a repeat (a retry after a lost response) returns the note already filed: `created` is false.
  */
-export async function addQuickItem(env: Env, body: string, clientId?: string, source: { url?: unknown; title?: unknown } = {}) {
+export async function addQuickItem(env: Env, body: string, clientId?: string, source: { url?: unknown; title?: unknown } = {}, attachments?: string[]) {
   const cid = clientId?.trim().slice(0, 64) || null
   // Client ids are random per device, but only ever match the person's own notes.
   const byClient = () =>
@@ -138,7 +138,7 @@ export async function addQuickItem(env: Env, body: string, clientId?: string, so
   const threadId = await inboxThreadId(env)
   try {
     // Marked pending and keyed by clientId in the insert itself, so a duplicate fails before anything (or any event) is written.
-    const itemId = await addItem(env, threadId, body, "me", undefined, { routing: "pending", clientId: cid, sourceUrl: normalizeSourceUrl(source.url), sourceTitle: cleanSourceTitle(source.title) })
+    const itemId = await addItem(env, threadId, body, "me", undefined, { routing: "pending", clientId: cid, sourceUrl: normalizeSourceUrl(source.url), sourceTitle: cleanSourceTitle(source.title), attachments })
     return { itemId, threadId, created: true }
   } catch (e) {
     // Two copies of the same request raced past the check: keep the first.

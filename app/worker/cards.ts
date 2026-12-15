@@ -1,3 +1,4 @@
+import { attachToInsertedTarget, loadAttachments } from "./attachments"
 import type {
   Answer,
   AskedBy,
@@ -91,6 +92,7 @@ export async function getCard(env: Env, id: number) {
 export async function getEvents(env: Env, cardId: number): Promise<CardEvent[]> {
   const person = me(env)
   const { results } = await env.DB.prepare(`SELECT * FROM card_events WHERE card_id = ? ORDER BY at, id`).bind(cardId).all()
+  const files = await loadAttachments(env, [{ type: "card_comment", ids: results.filter((r) => r.type === "note").map((r) => r.id as number) }])
   return results.map((r) => ({
     id: r.id as number,
     cardId: r.card_id as number,
@@ -100,6 +102,7 @@ export async function getEvents(env: Env, cardId: number): Promise<CardEvent[]> 
     actorName: r.actor === "me" ? (r.actor_person && r.actor_person !== person ? ((r.actor_name as string) ?? "Someone") : null) : ((r.actor_name as string) ?? null),
     type: r.type as string,
     body: (r.body as string) ?? null,
+    attachments: files.get(`card_comment:${r.id}`),
   }))
 }
 
@@ -756,12 +759,13 @@ export async function setPriority(env: Env, id: number, priority: Priority) {
   return reread(env, card)
 }
 
-export async function addMyNote(env: Env, id: number, body: string) {
+export async function addMyNote(env: Env, id: number, body: string, attachments: string[] = []) {
   const card = await getCard(env, id)
   if (!card) return null
   const t = now()
   const [res] = await env.DB.batch([
     cardEventStmt(env, id, "me", "note", body, { at: t }),
+    ...attachToInsertedTarget(env, attachments, "card_comment"),
     env.DB.prepare(`UPDATE cards SET updated_at = ? WHERE id = ?`).bind(t, id),
     eventStmt(env, "card.note", id, { actor: "me", project: card.projectId, at: t }),
   ])
@@ -771,7 +775,11 @@ export async function addMyNote(env: Env, id: number, body: string) {
 /** Take back a note the user just added. Only their own notes. */
 export async function removeMyNote(env: Env, cardId: number, eventId: number) {
   const [res] = await env.DB.batch([
-    env.DB.prepare(`DELETE FROM card_events WHERE id = ? AND card_id = ? AND type = 'note' AND actor = 'me' AND card_id IN (SELECT id FROM cards WHERE project_id IN ${VISIBLE_PROJECTS})`).bind(eventId, cardId, me(env)),
+    env.DB.prepare(
+      `DELETE FROM card_events WHERE id = ? AND card_id = ? AND type = 'note' AND actor = 'me'
+       AND (actor_person IS NULL OR actor_person = ?)
+       AND card_id IN (SELECT id FROM cards WHERE project_id IN ${VISIBLE_PROJECTS})`,
+    ).bind(eventId, cardId, me(env), me(env)),
     eventStmt(env, "card.note_removed", cardId, { actor: "me", ifChanged: true }),
   ])
   return res.meta.changes > 0

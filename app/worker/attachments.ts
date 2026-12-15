@@ -189,6 +189,14 @@ export async function attachPending(env: Env, ids: string[], target: { type: Att
   return r.meta.changes ?? 0
 }
 
+/** Use immediately after inserting a new target in the same D1 batch. Call checkPending before the batch. */
+export function attachToInsertedTarget(env: Env, ids: string[], type: AttachmentTarget) {
+  return ids.length ? [env.DB.prepare(
+    `UPDATE attachments SET target_type = ?, target_id = last_insert_rowid()
+     WHERE id IN (SELECT value FROM json_each(?)) AND person = ? AND target_type IS NULL`,
+  ).bind(type, JSON.stringify(ids), me(env))] : []
+}
+
 /** Delete attachments (rows and objects). R2 deletes are free. Ids only; callers decide what may go. */
 export async function deleteAttachments(env: Env, rows: { id: string; r2_key: string }[]) {
   if (!rows.length) return 0
@@ -207,6 +215,7 @@ export async function sweepAttachments(env: Env, t = now()) {
     `SELECT id, r2_key FROM attachments WHERE target_type IS NULL AND created_at < ?1
      UNION ALL SELECT a.id, a.r2_key FROM attachments a JOIN feedback_items i ON i.id = a.target_id WHERE a.target_type = 'feedback_item' AND i.deleted_at < ?2
      UNION ALL SELECT a.id, a.r2_key FROM attachments a JOIN feedback_comments m ON m.id = a.target_id JOIN feedback_items i ON i.id = m.item_id WHERE a.target_type = 'feedback_comment' AND i.deleted_at < ?2
+     UNION ALL SELECT a.id, a.r2_key FROM attachments a WHERE a.target_type = 'card_comment' AND NOT EXISTS (SELECT 1 FROM card_events e WHERE e.id = a.target_id)
      LIMIT 500`,
   )
     .bind(t - PENDING_KEEP_MS, t - DELETED_NOTE_KEEP_MS)
@@ -223,6 +232,7 @@ export async function visibleAttachment(env: Env, id: string): Promise<(Attachme
     `SELECT a.* FROM attachments a WHERE a.id = ?1 AND (
        (a.target_type IS NULL AND a.person = ?2)
        OR (a.target_type IN ('card', 'card_answer') AND EXISTS (SELECT 1 FROM cards c WHERE c.id = a.target_id AND c.project_id IN (SELECT project_id FROM project_access WHERE person = ?2)))
+       OR (a.target_type = 'card_comment' AND EXISTS (SELECT 1 FROM card_events e JOIN cards c ON c.id = e.card_id WHERE e.id = a.target_id AND c.project_id IN (SELECT project_id FROM project_access WHERE person = ?2)))
        OR (a.target_type = 'feedback_item' AND EXISTS (SELECT 1 FROM feedback_items i WHERE i.id = a.target_id AND i.thread_id IN (SELECT thread_id FROM thread_access WHERE person = ?2)))
        OR (a.target_type = 'feedback_comment' AND EXISTS (SELECT 1 FROM feedback_comments m JOIN feedback_items i ON i.id = m.item_id WHERE m.id = a.target_id AND i.thread_id IN (SELECT thread_id FROM thread_access WHERE person = ?2)))
      )`,

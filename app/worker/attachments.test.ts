@@ -271,6 +271,50 @@ describe("images: who can see them (#91)", () => {
     expect((await s.view(photo.id, { cookie: s.ownerCookie })).status).toBe(404)
   })
 
+  it("files an image-only quick note once and keeps its attachment private", async () => {
+    const s = await twoPeople()
+    const photo = (await s.upload(s.ownerCookie, SAMPLE.png(), "image/png")).json as { id: string }
+    const input = { clientId: "quick-photo", attachments: [photo.id] }
+    expect((await s.guest("POST", "/feedback/quick", input)).status).toBe(400)
+    const saved = await s.owner("POST", "/feedback/quick", input)
+    expect(saved.status).toBe(200)
+    expect((await s.owner("POST", "/feedback/quick", input)).json).toEqual(saved.json)
+    const { itemId } = saved.json as { itemId: number }
+    expect(s.db.prepare("SELECT body FROM feedback_items WHERE id = ?").get(itemId)).toEqual({ body: "Photo" })
+    expect(s.db.prepare("SELECT target_type, target_id FROM attachments WHERE id = ?").get(photo.id)).toEqual({
+      target_type: "feedback_item", target_id: itemId,
+    })
+    expect((await s.view(photo.id, { cookie: s.guestCookie })).status).toBe(404)
+  })
+
+  it("keeps card comment images on their own history entry and hides them after undo", async () => {
+    const s = await twoPeople()
+    const agent = s.mcp(s.ownerKey)
+    const cardId = Number((await agent("ask", ASK)).text.match(/#(\d+)/)![1])
+    const photo = (await s.upload(s.ownerCookie, SAMPLE.png(), "image/png")).json as { id: string }
+    const path = `/cards/${cardId}/note`
+    const input = { clientId: "card-photo", attachments: [photo.id] }
+    expect((await s.owner("POST", path, { attachments: ["missing"] })).status).toBe(400)
+    const saved = await s.owner("POST", path, input)
+    expect(saved.status).toBe(200)
+    expect((await s.owner("POST", path, input)).json).toEqual(saved.json)
+    const { eventId } = saved.json as { eventId: number }
+    const { events } = (await s.owner("GET", `/cards/${cardId}`)).json as { events: { id: number }[] }
+    expect(events.find((event) => event.id === eventId)).toMatchObject({
+      type: "note", body: "Photo", attachments: [{ id: photo.id, target: "card_comment" }],
+    })
+    expect((await agent("get_card", { card_id: cardId })).text).toContain(`[on a card comment] id ${photo.id}`)
+    expect((await s.view(photo.id, { cookie: s.guestCookie })).status).toBe(404)
+    expect((await s.view(photo.id, { cookie: s.ownerCookie })).status).toBe(200)
+    await s.owner("POST", "/projects/alpha/members", { email: GUEST })
+    expect((await s.view(photo.id, { cookie: s.guestCookie })).status).toBe(200)
+    expect((await s.guest("DELETE", `/cards/${cardId}/notes/${eventId}`)).json).toEqual({ ok: false })
+    expect((await s.owner("DELETE", `/cards/${cardId}/notes/${eventId}`)).json).toEqual({ ok: true })
+    expect((await s.view(photo.id, { cookie: s.ownerCookie })).status).toBe(404)
+    await sweepAttachments(s.env)
+    expect(s.r2.store.size).toBe(0)
+  })
+
   it("update_card adds images to a waiting card, keeps the old ones, and refuses other people's or answered cards", async () => {
     const s = await twoPeople()
     const agent = s.mcp(s.ownerKey)

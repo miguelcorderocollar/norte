@@ -1,4 +1,4 @@
-import { loadAttachments } from "./attachments"
+import { attachToInsertedTarget, loadAttachments } from "./attachments"
 import { isNoteTag, type FeedbackComment, type FeedbackItem, type FeedbackStatus, type FeedbackThread, type NoteTag } from "@shared/model"
 import { linkIdentity, mergeLinks, readLinks, type Link } from "@shared/links"
 import { upsertProject } from "./cards"
@@ -173,7 +173,7 @@ export async function addItem(
   body: string,
   author: "me" | "agent",
   authorName?: string,
-  quick: { routing?: "pending"; clientId?: string | null; sourceUrl?: string | null; sourceTitle?: string | null } = {},
+  quick: { routing?: "pending"; clientId?: string | null; sourceUrl?: string | null; sourceTitle?: string | null; attachments?: string[] } = {},
 ) {
   const t = now()
   const [res] = await env.DB.batch([
@@ -195,6 +195,7 @@ export async function addItem(
       t,
       t,
     ),
+    ...attachToInsertedTarget(env, quick.attachments ?? [], "feedback_item"),
     eventStmt(env, "note.added", "last", { actor: author, at: t }),
     touchThreadStmt(env, threadId, t),
   ])
