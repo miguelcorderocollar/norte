@@ -215,7 +215,11 @@ const GROUPS: { title: string; keys: [string[], string, React.ReactNode?][] }[] 
   },
   {
     title: "Projects",
-    keys: [[["Enter"], "Answer the project's cards"]],
+    keys: [
+      [["Enter"], "Answer the project's cards"],
+      [["H"], "Project cards"],
+      [["L"], "Project notes"],
+    ],
   },
 ]
 

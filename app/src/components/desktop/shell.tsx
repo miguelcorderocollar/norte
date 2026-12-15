@@ -17,7 +17,8 @@ import { ProjectMark } from "../project-icon"
 import { TypedNoteDialog } from "../quick-feedback"
 import { useSearchDialog } from "../search"
 import { onShellCommand } from "./commands"
-import { focusReply, Keys, ShortcutsOverlay, useKeys } from "./keys"
+import { projectHref } from "./project-scope"
+import { focusReply, Keys, press, ShortcutsOverlay, useKeys } from "./keys"
 
 const NAV = [
   { to: "/", label: "Home", icon: Home01Icon, end: true, keys: "G H" },
@@ -65,14 +66,22 @@ export function DesktopShell() {
   const quick = useQuickFeedback()
   const notesDot = (home.data?.feedbackUnseenByMe ?? 0) > 0
   const onCards = pathname.startsWith("/cards")
-  const project = onCards ? params.get("project") : null
+  const onNotes = pathname.startsWith("/notes")
+  const project = onCards || onNotes ? params.get("project") : null
   const twoPane = TWO_PANE.test(pathname)
-  // In a thread, N goes to its composer. Anywhere else it opens a quick note that Norte files.
-  const newNote = () => (pathname.startsWith("/notes") ? focusReply() : setNoteOpen(true))
+  const newNote = () => {
+    if (project) press("project-note")
+    else if (onNotes) focusReply()
+    else setNoteOpen(true)
+  }
 
   useKeys({
     "?": () => setKeysOpen(true),
     n: newNote,
+    ...(project ? {
+      h: () => { if (!onCards) navigate(projectHref("cards", project)) },
+      l: () => { if (!onNotes) navigate(projectHref("notes", project)) },
+    } : {}),
     // Go to: G, then the page's letter.
     "g h": () => navigate("/"),
     "g f": () => navigate("/focus"),
@@ -87,10 +96,13 @@ export function DesktopShell() {
   useEffect(
     () =>
       onShellCommand((c) => {
-        if (c === "new-note") setNoteOpen(true)
+        if (c === "new-note") {
+          if (project) press("project-note")
+          else setNoteOpen(true)
+        }
         else if (c === "shortcuts") setKeysOpen(true)
       }),
-    [],
+    [project],
   )
 
   return (
@@ -111,7 +123,7 @@ export function DesktopShell() {
 
         {NAV.map((n) => (
           <Tip key={n.to} label={n.label} keys={n.keys}>
-            <NavLink to={n.to} end={n.end} className={({ isActive }) => cn(ROW, isActive && !(n.to === "/cards" && project) && ROW_ON)}>
+            <NavLink to={n.to} end={n.end} aria-current={project ? false : "page"} className={({ isActive }) => cn(ROW, isActive && !project && ROW_ON)}>
               <RowIcon icon={n.icon} />
               <span className="max-xl:hidden">{n.label}</span>
               {n.to === "/notes" && notesDot && <span aria-label="New replies" className="ml-auto size-2 rounded-full bg-brand max-xl:absolute max-xl:top-1.5 max-xl:right-1.5" />}
@@ -135,8 +147,8 @@ export function DesktopShell() {
             const on = project === p.id
             return (
               <Tip key={p.id} label={p.name}>
-                {/* A project is a filter on Cards. Click it again to see every project. */}
-                <Link to={on ? "/cards" : `/cards?project=${p.id}`} aria-current={on ? "true" : undefined} className={cn(ROW, on && ROW_ON)}>
+                {/* Click the selected project again to return to the unscoped list. */}
+                <Link to={on ? (onNotes ? "/notes" : "/cards") : projectHref("cards", p.id)} aria-current={on ? "true" : undefined} className={cn(ROW, on && ROW_ON)}>
                   <ProjectMark name={p.name} icon={p.icon} accent={p.accent} imageUrl={p.iconUrl} className="size-5 rounded-md text-[10px]" />
                   <span className="truncate max-xl:hidden">{p.name}</span>
                   {p.waiting > 0 && (
@@ -162,7 +174,7 @@ export function DesktopShell() {
           })}
         </div>
 
-        <Tip label="New note" keys="N">
+        <Tip label={project ? "New project note" : "New note"} keys="N">
           <button type="button" onClick={newNote} className={ROW}>
             <RowIcon icon={PencilEdit02Icon} />
             <span className="max-xl:hidden">New note</span>

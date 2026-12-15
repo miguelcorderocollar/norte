@@ -23,7 +23,7 @@ import { STATUS_STYLE } from "./status-badge"
 import { VoiceInput } from "./voice-input"
 
 /** A thread is a list of notes; one note opens at `/notes/<thread>#i<note>`. A link to a comment (`#c<id>`) opens its note. */
-export const noteHref = (item: Pick<FeedbackItem, "id" | "threadId">) => `/notes/${item.threadId}#i${item.id}`
+export const noteHref = (item: Pick<FeedbackItem, "id" | "threadId">, search = "") => `/notes/${item.threadId}${search}#i${item.id}`
 
 /** The note the address points at, if it is in this thread. */
 export function useOpenNote(items: FeedbackItem[] | undefined): FeedbackItem | null {
@@ -40,8 +40,10 @@ export function useOpenNote(items: FeedbackItem[] | undefined): FeedbackItem | n
  */
 export function useCloseNote(threadId: number) {
   const navigate = useNavigate()
-  const fromList = !!(useLocation().state as { fromList?: boolean } | null)?.fromList
-  return () => (fromList ? navigate(-1) : navigate(`/notes/${threadId}`, { replace: true }))
+  // The search part stays: on a desktop it says which project's notes are listed.
+  const { state, search } = useLocation()
+  const fromList = !!(state as { fromList?: boolean } | null)?.fromList
+  return () => (fromList ? navigate(-1) : navigate({ pathname: `/notes/${threadId}`, search }, { replace: true }))
 }
 
 const isDone = (item: FeedbackItem) => item.status === "addressed" || item.status === "wont_do"
@@ -51,6 +53,7 @@ const isDone = (item: FeedbackItem) => item.status === "addressed" || item.statu
  * comments, links and actions are one tap away. A dot marks a reply you haven't read.
  */
 export function NoteRow({ item, isNew, selected, replace, className }: { item: FeedbackItem; isNew: (key: string) => boolean; selected?: boolean; replace?: boolean; className?: string }) {
+  const { search } = useLocation()
   const done = isDone(item)
   const fresh = isNew(`i${item.id}`) || item.comments.some((c) => isNew(`c${c.id}`))
   const s = STATUS_STYLE[item.status]
@@ -82,7 +85,7 @@ export function NoteRow({ item, isNew, selected, replace, className }: { item: F
       </div>
     )
   return (
-    <Link to={noteHref(item)} state={replace ? undefined : { fromList: true }} replace={replace} data-flip-key={flipKey} aria-current={selected ? "true" : undefined} className={className}>
+    <Link to={noteHref(item, search)} state={replace ? undefined : { fromList: true }} replace={replace} data-flip-key={flipKey} aria-current={selected ? "true" : undefined} className={className}>
       {inner}
     </Link>
   )
@@ -91,6 +94,7 @@ export function NoteRow({ item, isNew, selected, replace, className }: { item: F
 /** The way back from an open note to its thread's list. */
 export function NoteBack({ threadId, label }: { threadId: number; label: string }) {
   const close = useCloseNote(threadId)
+  const { search } = useLocation()
   return (
     <Button
       variant="ghost"
@@ -99,7 +103,7 @@ export function NoteBack({ threadId, label }: { threadId: number; label: string 
       nativeButton={false}
       render={
         <Link
-          to={`/notes/${threadId}`}
+          to={{ pathname: `/notes/${threadId}`, search }}
           onClick={(e) => {
             if (e.metaKey || e.ctrlKey || e.shiftKey) return
             e.preventDefault()

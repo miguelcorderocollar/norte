@@ -177,7 +177,7 @@ export function NotesPage() {
 }
 
 /** `compact`: only a plus button, for the desktop list header. */
-export function NewThread({ compact }: { compact?: boolean } = {}) {
+export function NewThread({ compact, projectId }: { compact?: boolean; projectId?: string } = {}) {
   const [open, setOpen] = useState(false)
   const [title, setTitle] = useState("")
   const [description, setDescription] = useState("")
@@ -219,37 +219,39 @@ export function NewThread({ compact }: { compact?: boolean } = {}) {
             <FieldLabel htmlFor="t-desc">Anything agents should know (optional)</FieldLabel>
             <Textarea id="t-desc" value={description} onChange={(e) => setDescription(e.target.value)} rows={2} />
           </Field>
-          <Field>
-            <FieldLabel>Project</FieldLabel>
-            <Select items={items} value={project} onValueChange={(v) => setProject((v as string) ?? "")}>
-              <SelectTrigger className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectGroup>
-                  {items.map((i) => (
-                    <SelectItem key={i.value} value={i.value}>
-                      {i.label}
-                    </SelectItem>
-                  ))}
-                </SelectGroup>
-              </SelectContent>
-            </Select>
-          </Field>
+          {!projectId && (
+            <Field>
+              <FieldLabel>Project</FieldLabel>
+              <Select items={items} value={project} onValueChange={(v) => setProject((v as string) ?? "")}>
+                <SelectTrigger className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    {items.map((i) => (
+                      <SelectItem key={i.value} value={i.value}>
+                        {i.label}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+            </Field>
+          )}
         </FieldGroup>
         <DialogFooter>
           <Button
             disabled={!title.trim()}
             onClick={() => {
-              // The thread shows up in the list at once; we open it as soon as the server has given it its id.
+              // The thread appears immediately. The global list opens it when the server assigns its ID.
               createThread.mutate(
                 {
                   title,
                   description: description || undefined,
-                  project: project || undefined,
+                  project: projectId ?? (project || undefined),
                 },
                 {
-                  onSuccess: (res) => location.pathname === "/notes" && navigate(`/notes/${res.thread.id}`),
+                  onSuccess: (res) => !projectId && location.pathname === "/notes" && navigate(`/notes/${res.thread.id}`),
                 }
               )
               setOpen(false)
