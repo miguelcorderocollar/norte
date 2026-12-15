@@ -194,9 +194,10 @@ It prints requests, errors, CPU p50 and p99 against the free plan's 10 ms limit,
 
 - the error rate is above 1%,
 - any request exceeded CPU or resources,
-- CPU p99 is above 10 ms,
 - D1 rows read are above 4.5M a day (free limit 5M),
 - D1 rows written are above 90k a day (free limit 100k).
+
+A CPU p99 above 10 ms is only printed as a note. Sign-ins and AI calls run longer than that, and the free plan hasn't cut any off. A request that is cut off shows as "exceeded", which does count (#83, 2026-12-15).
 
 When it exits 2, the coordinator makes a Norte card for Miguel (`only_you`) with the numbers and the options (slim the hot path, or Workers Paid at $5/month). Thresholds live at the top of the script. Numbers come from `cf sql query` (`events.workersInvocations`) and `cf d1 insights`.
 
