@@ -186,7 +186,10 @@ function ZoomStage({ item, index, count, onIndex }: { item: ViewerItem; index: n
     last.current.dist = 0
     if (pts.current.size === 0) {
       setBusy(false)
-      if (axis.current === "x") {
+      // A cancelled gesture (the system took it) snaps back instead of committing.
+      if (e.type === "pointercancel") {
+        // nothing to commit
+      } else if (axis.current === "x") {
         const to = swipeTarget(index, count, (last.current.start.x - e.clientX) * -1)
         if (to !== index) onIndex?.(to)
       } else if (dragY > CLOSE_DRAG) closeBtn.current?.click()
@@ -228,7 +231,7 @@ function ZoomStage({ item, index, count, onIndex }: { item: ViewerItem; index: n
       {count > 1 && (
         <div
           className="absolute top-[max(1.25rem,calc(env(safe-area-inset-top)+0.5rem))] left-1/2 -translate-x-1/2 rounded-full border border-border bg-card px-3 py-1 text-sm tabular-nums shadow-sm"
-          aria-live="polite"
+          role="status"
           aria-label={`Image ${index + 1} of ${count}`}
         >
           {index + 1} / {count}
