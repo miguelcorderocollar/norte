@@ -7,7 +7,7 @@ describe("actorWarning", () => {
     expect(actorWarning(["I'll merge it", "Not yet"])).toContain("doesn't say who acts")
   })
   it("accepts choices that name the actor", () => {
-    expect(actorWarning(["Miguel merges", "Agent merges", "Not yet"])).toBe("")
+    expect(actorWarning(["User merges", "Agent merges", "Not yet"])).toBe("")
     expect(actorWarning(["Issue first", "Item two", "Ignore it"])).toBe("")
     expect(actorWarning(undefined)).toBe("")
   })

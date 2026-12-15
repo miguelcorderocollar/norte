@@ -80,27 +80,27 @@ import { MAX_FILE_BYTES, MAX_PER_TARGET, fmtBytes, quotaRefusalFor, readQuota, u
 import { isAdminPerson } from "./admin"
 import { LINK_KINDS, LINK_PROVIDERS, LINK_STATES, linkIdentity, linkLabel, normalizeLink, type Link } from "@shared/links"
 
-const INSTRUCTIONS = `Norte is where things that need Miguel wait for him. He answers from his phone, often hours or days later.
+const INSTRUCTIONS = `Norte is where things that need the user wait for them. They answer from their phone, often hours or days later.
 - Never block on Norte. Ask, then carry on with other work or use your default.
 - Every card needs a clear default: what you'll do if nobody answers.
-- Give two levels of context: a short \`why\` he reads first, and \`details\` he opens only if he needs them. Details are cheap for you to write now and expensive to reconstruct later.
-- If Miguel asks for more context on a card, \`check\` shows his question. Answer it with \`add_context\`; the card goes back to him.
-- Call \`check\` at coordination points: at the start of a session, before planning the next chunk, before spawning agents, every so often in long work, and whenever Miguel says "check the answers".
+- Give two levels of context: a short \`why\` they read first, and \`details\` they open only if they need them. Details are cheap for you to write now and expensive to reconstruct later.
+- If the user asks for more context on a card, \`check\` shows their question. Answer it with \`add_context\`; the card goes back to them.
+- Call \`check\` at coordination points: at the start of a session, before planning the next chunk, before spawning agents, every so often in long work, and whenever the user says "check the answers".
 - After acting on an answer, call \`ack\` with one line on what you did. To ack several cards, or set several note statuses, send them in one call (\`cards\` on \`ack\`, \`items\` on \`feedback_status\`, up to 15): each one gets its own result and a bad id doesn't stop the rest. \`check\` and \`list_cards\` take \`compact: true\` for one line per card; \`get_card\` has the full text.
-- Notes (called feedback in the tools, \`feedback_*\`) are Miguel's notes to agents, in threads. In the app they're the Notes tab, and the Cards tab lists cards. Every project has a General thread; quick notes land there. Read them with \`feedback_read\`, mark what you've seen, reply, and set statuses as you address items. When an item leads to an issue or PR, pass \`link\` to \`feedback_status\` (in_progress when you start, addressed when it ships) so Miguel sees where it went. Threads are Miguel's space: agents don't add items there; to ask him something, use \`ask\`. \`feedback_update\` fixes a note's tag or moves it; it never edits his text.
-- Cards are questions, offers, approvals or tasks. A task is a to-do only Miguel can do ("Test push on your phone"): he taps Done or Can't do (with an optional note) or snoozes it. Read the outcome with \`check\` like any answer.
-- In choices, name who acts ("Miguel merges" / "Agent merges"), never "I" or "you": he reads them out of context.
+- Notes (called feedback in the tools, \`feedback_*\`) are the user's notes to agents, in threads. In the app they're the Notes tab, and the Cards tab lists cards. Every project has a General thread; quick notes land there. Read them with \`feedback_read\`, mark what you've seen, reply, and set statuses as you address items. When an item leads to an issue or PR, pass \`link\` to \`feedback_status\` (in_progress when you start, addressed when it ships) so the user sees where it went. Threads are the user's space: agents don't add items there; to ask them something, use \`ask\`. \`feedback_update\` fixes a note's tag or moves it; it never edits the user's text.
+- Cards are questions, offers, approvals or tasks. A task is a to-do only the user can do ("Test push on your phone"): they tap Done or Can't do (with an optional note) or snoozes it. Read the outcome with \`check\` like any answer.
+- In choices, name who acts ("User merges" / "Agent merges"), never "I" or "you": they read them out of context.
 - Follow the project's stage, guidelines and "agents may" toggles. \`check\` shows them once, and \`projects\` lists them. A toggle that is off means ask with a card first. Building: decide anything easy to change later yourself. Live: ask before user-facing changes, data migrations and anything risky. Cards are for money, secrets, data, taste and hard-to-undo choices.
 - Don't put secrets or large code in cards. Summarise and link.`
 
-/** Status words for agents: STATUS_LABEL is written for Miguel ("Waiting on you"). */
+/** Status words for agents: STATUS_LABEL is written for the user ("Waiting on you"). */
 const AGENT_STATUS: Record<CardStatus, string> = {
   ...STATUS_LABEL,
-  waiting: "Waiting on Miguel",
-  needs_info: "Miguel wants more context",
+  waiting: "Waiting on the user",
+  needs_info: "The user wants more context",
 }
 
-const PRIORITY_HELP = `How much it matters to Miguel, which orders his queue after blocking. ${PRIORITIES.map((p) => `${p.id}: ${p.hint}`).join(". ")}. Default ${DEFAULT_PRIORITY}: leave it unless there's a reason. High is for decisions with real cost if they wait (a deadline, a release, many agents waiting on the same answer); low for nice-to-haves and ideas. It is not "blocking": that means work is stopped.`
+const PRIORITY_HELP = `How much it matters to the user, which orders their queue after blocking. ${PRIORITIES.map((p) => `${p.id}: ${p.hint}`).join(". ")}. Default ${DEFAULT_PRIORITY}: leave it unless there's a reason. High is for decisions with real cost if they wait (a deadline, a release, many agents waiting on the same answer); low for nice-to-haves and ideas. It is not "blocking": that means work is stopped.`
 
 function fmtDate(ms: number) {
   return new Date(ms).toISOString().slice(0, 16).replace("T", " ") + " UTC"
@@ -114,16 +114,16 @@ export function cardText(c: Card, detail = false) {
   if (detail || c.status === "waiting" || c.status === "needs_info") lines.push(`Why: ${c.why}`)
   if (detail && c.details) lines.push(`Details: ${c.details}`)
   for (const f of detail || c.status === "needs_info" ? c.followups : []) {
-    lines.push(`Miguel asked for more: "${f.q}"${f.a ? `\n  Answered by ${f.by ?? "an agent"}: ${f.a}` : " (not answered yet: use add_context)"}`)
+    lines.push(`The user asked for more: "${f.q}"${f.a ? `\n  Answered by ${f.by ?? "an agent"}: ${f.a}` : " (not answered yet: use add_context)"}`)
   }
   if (detail && c.choices.length) lines.push(`Choices: ${c.choices.join(" | ")}${c.recommended ? ` (agent's pick: ${c.recommended})` : ""}`)
   if (c.answer) {
     const a = [c.answer.choice && `chose "${c.answer.choice}"`, c.answer.text && `said: "${c.answer.text}"`].filter(Boolean).join(" and ")
-    lines.push(`${c.answeredBy ? `Answered by ${c.answeredBy} (a member of this shared project, not Miguel)` : "Miguel's answer"}: ${a} (via ${c.answer.via}, ${fmtDate(c.answeredAt!)})`)
+    lines.push(`${c.answeredBy ? `Answered by ${c.answeredBy} (a member of this shared project, not the owner)` : "The user's answer"}: ${a} (via ${c.answer.via}, ${fmtDate(c.answeredAt!)})`)
   }
-  if (c.type === "task" && c.answer?.choice === TASK_DONE) lines.push(`Task outcome: ${c.answeredBy ?? "Miguel"} did it.`)
-  if (c.type === "task" && c.answer?.choice === TASK_CANT) lines.push(`Task outcome: ${c.answeredBy ?? "Miguel"} can't do it. Read the note, then adjust or pick another route.`)
-  if (c.status === "declined") lines.push(`${c.answeredBy ? `${c.answeredBy} (a member of this shared project, not Miguel)` : "Miguel"} said no${c.declineReason ? `: "${c.declineReason}"` : "."} Don't ask this again; it is remembered.`)
+  if (c.type === "task" && c.answer?.choice === TASK_DONE) lines.push(`Task outcome: ${c.answeredBy ?? "The user"} did it.`)
+  if (c.type === "task" && c.answer?.choice === TASK_CANT) lines.push(`Task outcome: ${c.answeredBy ?? "The user"} can't do it. Read the note, then adjust or pick another route.`)
+  if (c.status === "declined") lines.push(`${c.answeredBy ? `${c.answeredBy} (a member of this shared project, not the owner)` : "The user"} said no${c.declineReason ? `: "${c.declineReason}"` : "."} Don't ask this again; it is remembered.`)
   if (c.status === "defaulted") lines.push(`No answer by the date. Go ahead with the default: ${c.defaultAction}`)
   if (c.status === "waiting") lines.push(`If no answer by ${fmtDate(c.defaultAt)}: ${c.defaultAction}`)
   if (detail || c.status === "answered" || c.status === "defaulted") {
@@ -143,7 +143,7 @@ export function cardText(c: Card, detail = false) {
 const IMAGES_HOW = "fetch with the bearer token you use for Norte, or call get_attachment with the id"
 const TARGET_LABEL: Record<string, string> = { card: "on the card", card_answer: "with the answer", feedback_item: "on the note", feedback_comment: "on the comment" }
 
-/** `[with the answer] id 3f2… https://…/api/attachments/3f2… (image/webp, 1600×1200, 210 KB, from Miguel)` */
+/** `[with the answer] id 3f2… https://…/api/attachments/3f2… (image/webp, 1600×1200, 210 KB, from the user)` */
 export function attachmentText(a: Attachment) {
   const size = [a.contentType, a.width && a.height ? `${a.width}×${a.height}` : null, fmtBytes(a.size), a.createdBy === "agent" ? `from ${a.createdByName ?? "an agent"}` : null].filter(Boolean).join(", ")
   return `${a.target ? `[${TARGET_LABEL[a.target]}] ` : ""}id ${a.id} ${a.url} (${size})`
@@ -158,7 +158,7 @@ async function footer(env: Env, project?: string, withFeedback = true) {
   const bits: string[] = []
   if (counts.answered) bits.push(`${counts.answered} answer${counts.answered === 1 ? "" : "s"} to act on`)
   if (counts.outcomes) bits.push(`${counts.outcomes} outcome${counts.outcomes === 1 ? "" : "s"} (declined/defaulted) to read`)
-  if (counts.needsInfo) bits.push(`${counts.needsInfo} card${counts.needsInfo === 1 ? "" : "s"} where Miguel wants more context`)
+  if (counts.needsInfo) bits.push(`${counts.needsInfo} card${counts.needsInfo === 1 ? "" : "s"} where the user wants more context`)
   if (fb.length) bits.push(`new feedback in ${fb.map((t) => `"${t.title}" (#${t.id})`).join(", ")}`)
   if (!bits.length) return ""
   return `\n\n📬 Norte${project ? ` (${slugify(project)})` : ""}: ${bits.join("; ")}. Call \`check\`${fb.length ? " and `feedback_read`" : ""}.`
@@ -210,7 +210,7 @@ const attachmentIdsInput = z
 /** Quick notes land in the Inbox until they are filed to a project. Agents see them, marked, since the feedback is for them. */
 const INBOX_NOTE = " (Inbox: not filed to a project yet)"
 
-/** One line for a card: id, project, title and what Miguel said. For `compact` replies; `get_card` has the rest. */
+/** One line for a card: id, project, title and what the user said. For `compact` replies; `get_card` has the rest. */
 export function cardLine(c: Card) {
   const a = c.answer
   let tail: string
@@ -224,9 +224,9 @@ export function cardLine(c: Card) {
   return `#${c.id} [${c.projectId}] ${c.ask} → ${tail.replace(/\s+/g, " ")}${c.answeredBy && (c.status === "answered" || c.status === "picked_up" || c.status === "declined") ? ` (by ${c.answeredBy})` : ""}`
 }
 
-const ACTOR_NAME: Record<AgentChange["actor"], string> = { me: "Miguel", agent: "an agent", norte: "Norte" }
+const ACTOR_NAME: Record<AgentChange["actor"], string> = { me: "the user", agent: "an agent", norte: "Norte" }
 
-/** `- #41 card #12 [norte] answered by Miguel: "Ship it?"` · `- #42 note 7 [norte] added by Miguel: "Login is slow"` */
+/** `- #41 card #12 [norte] answered by the user: "Ship it?"` · `- #42 note 7 [norte] added by the user: "Login is slow"` */
 export function changeLine(e: AgentChange) {
   const [type, verb] = e.kind.split(".")
   const what = type === "card" ? `card #${e.subjectId}` : type === "note" ? `note ${e.subjectId}` : `thread #${e.subjectId}`
@@ -289,12 +289,12 @@ function cacheToolList(server: McpServer) {
   server.server.setRequestHandler(ListToolsRequestSchema, async (req, extra) => (toolList ??= await sdkList(req, extra)))
 }
 
-/** Who is calling: a machine with a bearer key (every scope) or an app signed in with OAuth (the scopes Miguel approved). */
+/** Who is calling: a machine with a bearer key (every scope) or an app signed in with OAuth (the scopes the user approved). */
 export type McpClient = { name: string; scopes: ReadonlySet<string>; /** This Norte's address, for absolute attachment URLs. */ origin?: string }
 
 /** What an app gets back for a tool it has no scope for. Names the scope so the person knows what to grant. */
 export const missingScopeText = (tool: string, scope: McpScope) =>
-  `This connection can't use ${tool}: it needs the "${scope}" scope, and Miguel didn't grant it. Disconnect Norte in your app and connect it again, and tick "${scope}" when asked. Nothing was changed.`
+  `This connection can't use ${tool}: it needs the "${scope}" scope, and the user didn't grant it. Disconnect Norte in your app and connect it again, and tick "${scope}" when asked. Nothing was changed.`
 
 /**
  * One MCP server for one request. `only` names the one tool a `tools/call` request needs: the others
@@ -310,7 +310,7 @@ export function buildServer(env: Env, client: McpClient, ctx: ExecutionContext, 
   const foot = (project?: string) => footer(env, project, canFeedback)
   const show = (c: Card, detail = false) =>
     cardText({ ...c, attachments: absolute(client.origin, c.attachments ?? []), relations: canFeedback ? c.relations : (c.relations ?? []).filter((r) => r.other.type === "card") }, detail)
-  const needsFeedback = (what: string) => `This connection can't ${what}: it needs the "feedback" scope, and Miguel didn't grant it. Disconnect Norte in your app and connect it again, and tick "feedback" when asked. Nothing was changed.`
+  const needsFeedback = (what: string) => `This connection can't ${what}: it needs the "feedback" scope, and the user didn't grant it. Disconnect Norte in your app and connect it again, and tick "feedback" when asked. Nothing was changed.`
   const server = new McpServer(
     { name: "norte", version: "0.1.0" },
     { instructions: INSTRUCTIONS, jsonSchemaValidator: new CfWorkerJsonSchemaValidator() },
@@ -387,30 +387,30 @@ export function buildServer(env: Env, client: McpClient, ctx: ExecutionContext, 
   tool(
     "ask",
     () => ({
-      title: "Ask Miguel something",
-      description: `Put a card in front of Miguel: a question, an offer of work, an approval, or a task (a to-do for Miguel). Returns immediately; never wait for the answer. He answers from his phone later, and any agent working on this project picks the answer up via \`check\`.
+      title: "Ask the user something",
+      description: `Put a card in front of the user: a question, an offer of work, an approval, or a task (a to-do for the user). Returns immediately; never wait for the answer. They answer from their phone later, and any agent working on this project picks the answer up via \`check\`.
 Write it so it can be answered in seconds without opening links: one-sentence ask, ≤2 lines of why, 2–4 choices with your pick, and a default you'll apply if nobody answers.
-Key rules (full guide: skills/norte/writing-cards.md): every choice names who acts ("Miguel merges" / "Agent merges"), never "I" or "you", because he reads choices out of context. Put long context in an issue and link it in \`links\`; keep enough in \`details\` to decide on the phone. No jargon. Use blocking only when work is stopped. Leave priority at normal unless there's a reason (see the priority field).
+Key rules (full guide: skills/norte/writing-cards.md): every choice names who acts ("User merges" / "Agent merges"), never "I" or "you", because they read choices out of context. Put long context in an issue and link it in \`links\`; keep enough in \`details\` to decide on the phone. No jargon. Use blocking only when work is stopped. Leave priority at normal unless there's a reason (see the priority field).
 Kinds: ${KINDS.map((k) => `${k.id} (${k.hint})`).join("; ")}.
-If Miguel already declined or answered something similar, you get that back instead of a new card. Set force=true only if it's genuinely different.`,
+If the user already declined or answered something similar, you get that back instead of a new card. Set force=true only if it's genuinely different.`,
       inputSchema: {
         project: z.string().describe("Project slug or name, usually the repo name. Created automatically if new."),
         project_name: z.string().optional().describe("Human name for a new project"),
         repo_url: z.string().optional(),
-        type: z.enum(CARD_TYPES).default("question").describe("question = pick or say; offer = 'I could do X, want it?'; approval = 'ready, OK?'; task = a to-do only Miguel can do, answered Done or Can't do (with an optional note). Give a task a concrete ask like 'Test push on your phone' and put the steps in details."),
+        type: z.enum(CARD_TYPES).default("question").describe("question = pick or say; offer = 'I could do X, want it?'; approval = 'ready, OK?'; task = a to-do only the user can do, answered Done or Can't do (with an optional note). Give a task a concrete ask like 'Test push on your phone' and put the steps in details."),
         ask: z.string().min(3).max(240).describe("One sentence. The card's title."),
-        why: z.string().min(3).max(500).describe("At most two lines: why it matters, what each choice means. The first level he reads."),
+        why: z.string().min(3).max(500).describe("At most two lines: why it matters, what each choice means. The first level they read."),
         details: z
           .string()
           .max(6000)
           .optional()
           .describe(
-            "Second level, shown only when Miguel taps 'More context'. Include it whenever the decision isn't trivial: what you looked at, trade-offs per choice, relevant files or numbers, what you'd do next. Plain text or light markdown.",
+            "Second level, shown only when the user taps 'More context'. Include it whenever the decision isn't trivial: what you looked at, trade-offs per choice, relevant files or numbers, what you'd do next. Plain text or light markdown.",
           ),
         choices: z.array(z.string().max(80)).max(6).optional().describe("2–4 options if it's a choice. Offers default to Yes/Not now/No; tasks to Done/Can't do."),
-        recommended: z.string().optional().describe("Your pick, ideally one of the choices. Lets Miguel answer with one tap."),
+        recommended: z.string().optional().describe("Your pick, ideally one of the choices. Lets the user answer with one tap."),
         default_action: z.string().min(3).max(300).describe("What you'll do if nobody answers in time."),
-        default_in_days: z.number().min(0.01).max(60).optional().describe("Days until the default applies (Miguel's default if omitted)."),
+        default_in_days: z.number().min(0.01).max(60).optional().describe("Days until the default applies (the project's default if omitted)."),
         reply_to: z
           .object({
             branch: z.string().optional(),
@@ -420,8 +420,8 @@ If Miguel already declined or answered something similar, you get that back inst
           })
           .optional(),
         links: z.array(linkInput).max(6).optional().describe(`PRs, issues, docs this card is about. ${LINKS_HELP}`),
-        follows: z.number().int().optional().describe("Card id this is a second round of. Use it when Miguel asked for another round or more options after answering: a new card that follows the old one, not a new unrelated card. Both cards then show the chain."),
-        from_feedback: z.array(z.number().int()).max(6).optional().describe("Feedback item ids this card comes from. Miguel sees the card on the item, so he knows it was created."),
+        follows: z.number().int().optional().describe("Card id this is a second round of. Use it when the user asked for another round or more options after answering: a new card that follows the old one, not a new unrelated card. Both cards then show the chain."),
+        from_feedback: z.array(z.number().int()).max(6).optional().describe("Feedback item ids this card comes from. The user sees the card on the item, so they know it was created."),
         kind: z
           .preprocess((v) => (typeof v === "string" ? normalizeKind(v) : v), z.enum(KIND_IDS))
           .describe("Old names `code` and `practical` still work (mapped to architecture and only_you)."),
@@ -430,7 +430,7 @@ If Miguel already declined or answered something similar, you get that back inst
         priority: z.enum(PRIORITY_IDS).default(DEFAULT_PRIORITY).describe(PRIORITY_HELP),
         asked_by: askedBy,
         force: z.boolean().default(false),
-        attachment_ids: attachmentIdsInput.describe(`Images for Miguel to see on the card (screenshots, mockups), by the ids your uploads returned. ${UPLOAD_HOW} ${IMAGES_HELP}`),
+        attachment_ids: attachmentIdsInput.describe(`Images for the user to see on the card (screenshots, mockups), by the ids your uploads returned. ${UPLOAD_HOW} ${IMAGES_HELP}`),
         attachments: imagesInput.describe(`Images as base64 in the call, for tiny images only; prefer attachment_ids. ${IMAGES_HELP}`),
       },
       annotations: { readOnlyHint: false, idempotentHint: false },
@@ -471,22 +471,22 @@ If Miguel already declined or answered something similar, you get that back inst
         case "created": {
           const project = r.project
           stage = project.stage
-          // Upload, then attach, before Miguel is told: the push and the card show the images.
+          // Upload, then attach, before the user is told: the push and the card show the images.
           imageNote = await storeImages(pre, { type: "card", id: r.card.id }, who(a.asked_by?.agent))
           if (!project.muted) ctx.waitUntil(notifyOnAsk(env, r.card, !!project.interrupt).then(() => undefined))
-          msg = `Card #${r.card.id} is waiting for Miguel. Carry on: don't wait. Note the ID in your plan. If nobody answers by ${fmtDate(r.card.defaultAt)}, the default applies: ${r.card.defaultAction}`
+          msg = `Card #${r.card.id} is waiting for the user. Carry on: don't wait. Note the ID in your plan. If nobody answers by ${fmtDate(r.card.defaultAt)}, the default applies: ${r.card.defaultAction}`
           break
         }
         case "archived":
-          return text(`Project "${r.project.id}" is archived, so no card was created. Carry on with your default. If it should be open again, tell Miguel in chat: only he can restore it in Norte.`)
+          return text(`Project "${r.project.id}" is archived, so no card was created. Carry on with your default. If it should be open again, tell the user in chat: only they can restore it in Norte.`)
         case "merged":
           msg = `A similar card is already waiting: #${r.card.id} "${r.card.ask}". Your ask was added to it. Carry on.`
           break
         case "declined_before":
-          msg = `${r.card.answeredBy ? `${r.card.answeredBy} (a member of this shared project, not Miguel)` : "Miguel"} already said no to something similar:\n${canRead ? show(r.card, true) : `#${r.card.id} (reading it needs the "read" scope)`}\nDon't ask again. Use your judgement or the default. If it's genuinely different, ask again with force=true.`
+          msg = `${r.card.answeredBy ? `${r.card.answeredBy} (a member of this shared project, not the owner)` : "The user"} already said no to something similar:\n${canRead ? show(r.card, true) : `#${r.card.id} (reading it needs the "read" scope)`}\nDon't ask again. Use your judgement or the default. If it's genuinely different, ask again with force=true.`
           break
         case "answered_before":
-          msg = `${r.card.answeredBy ? `${r.card.answeredBy} (a member of this shared project, not Miguel)` : "Miguel"} already answered something similar:\n${canRead ? show(r.card, true) : `#${r.card.id} (reading it needs the "read" scope)`}\nUse that answer. If it's genuinely different, ask again with force=true.`
+          msg = `${r.card.answeredBy ? `${r.card.answeredBy} (a member of this shared project, not the owner)` : "The user"} already answered something similar:\n${canRead ? show(r.card, true) : `#${r.card.id} (reading it needs the "read" scope)`}\nUse that answer. If it's genuinely different, ask again with force=true.`
           break
       }
       if ((pre.images.length || pre.ids.length) && r.outcome !== "created")
@@ -498,13 +498,13 @@ If Miguel already declined or answered something similar, you get that back inst
   tool(
     "check",
     () => ({
-      title: "Check for Miguel's answers",
+      title: "Check for the user's answers",
       description:
-        "Get answers to act on, plus declined/defaulted outcomes and new notes (feedback). Call at the start of a session, before planning, before spawning agents, every so often in long work, and when Miguel says 'check the answers'. Answered cards stay listed until you `ack` them. The reply ends with a cursor: pass it back as `since` next time to also see everything that changed in between (cards asked, answered, withdrawn, notes added or moved), except your own pickups.",
+        "Get answers to act on, plus declined/defaulted outcomes and new notes (feedback). Call at the start of a session, before planning, before spawning agents, every so often in long work, and when the user says 'check the answers'. Answered cards stay listed until you `ack` them. The reply ends with a cursor: pass it back as `since` next time to also see everything that changed in between (cards asked, answered, withdrawn, notes added or moved), except your own pickups.",
       inputSchema: {
         project: z.string().optional().describe("Limit to one project (recommended). Omit to see everything."),
         agent: z.string().optional().describe("Your harness/agent name, for the history"),
-        compact: z.boolean().default(false).describe("One line per card (id, title, what Miguel said) instead of the full text. Use `get_card` for the details of one."),
+        compact: z.boolean().default(false).describe("One line per card (id, title, what the user said) instead of the full text. Use `get_card` for the details of one."),
         since: z.number().int().min(0).optional().describe("The cursor from your last `check`. Lists what changed after it (oldest first, up to 30; call again with the new cursor for more). Omit it the first time."),
       },
       annotations: { readOnlyHint: false, idempotentHint: true },
@@ -520,17 +520,17 @@ If Miguel already declined or answered something similar, you get that back inst
       if (r.outcomes.length) parts.push(`## Outcomes (${r.outcomes.length})\n\n${r.outcomes.map((c) => (compact ? cardLine(c) : show(c, true))).join(compact ? "\n" : "\n\n")}`)
       if (r.needsInfo.length)
         parts.push(
-          `## Miguel needs more context (${r.needsInfo.length})\n\nAnswer his question with \`add_context\` if the card is about your work. The card goes back to him.\n\n${r.needsInfo.map((c) => (compact ? cardLine(c) : show(c))).join(compact ? "\n" : "\n\n")}`,
+          `## The user needs more context (${r.needsInfo.length})\n\nAnswer their question with \`add_context\` if the card is about your work. The card goes back to them.\n\n${r.needsInfo.map((c) => (compact ? cardLine(c) : show(c))).join(compact ? "\n" : "\n\n")}`,
         )
       if (fb.length)
         parts.push(`## New notes (feedback)\n\n${fb.map((t) => `Thread #${t.id} "${t.title}"${t.isInbox ? INBOX_NOTE : ""}: ${t.unseenByAgent} new item(s)/comment(s). Read with feedback_read.`).join("\n")}`)
-      if (!parts.length) parts.push("Nothing new from Miguel.")
+      if (!parts.length) parts.push("Nothing new from the user.")
       // After checkForAgent, so the cursor is already past the deliveries this call just logged.
       const ch = await changesForAgent(env, { after: since ?? null, project: project ? slugify(project) : undefined, notes: canFeedback })
       if (ch.reset) parts.push(`Cursor is out of date; use the new one. Changes since ${since} can't be listed (too old, or from another Norte). Re-read what you need with \`list_cards\` or \`feedback_read\`.`)
       else if (since !== undefined) parts.push(ch.changes.length ? `## Changes since ${since} (${ch.changes.length}${ch.more ? "+" : ""})\n\n${ch.changes.map(changeLine).join("\n")}` : `No changes since ${since}.`)
       parts.push(
-        `Still waiting on Miguel: ${r.waiting} card(s).${r.answered.length ? "\nAfter acting on an answer, call `ack` with one line on what you did. If an answer isn't for your work (different branch/thread), leave it for the right agent." : ""}`,
+        `Still waiting on the user: ${r.waiting} card(s).${r.answered.length ? "\nAfter acting on an answer, call `ack` with one line on what you did. If an answer isn't for your work (different branch/thread), leave it for the right agent." : ""}`,
       )
       parts.push(`Cursor: ${ch.cursor}. ${ch.more ? `More changes are waiting: call \`check\` with since=${ch.cursor}.` : `Pass since=${ch.cursor} next time to see only what changed after this.`}`)
       return text(parts.join("\n\n"))
@@ -542,7 +542,7 @@ If Miguel already declined or answered something similar, you get that back inst
     () => ({
       title: "Say you acted on an answer",
       description:
-        "Mark an answered or defaulted card as picked up, with one line on what you did. Miguel sees it on the card. One card: `card_id` + `what_i_did`. Several: `cards: [{ card_id, what_i_did? }]`, where an item without its own `what_i_did` uses the top-level one. Each card gets its own result line; a card that isn't found doesn't stop the others. At most 15 per call.",
+        "Mark an answered or defaulted card as picked up, with one line on what you did. The user sees it on the card. One card: `card_id` + `what_i_did`. Several: `cards: [{ card_id, what_i_did? }]`, where an item without its own `what_i_did` uses the top-level one. Each card gets its own result line; a card that isn't found doesn't stop the others. At most 15 per call.",
       inputSchema: {
         card_id: z.number().int().optional(),
         what_i_did: z.string().min(3).max(500).optional().describe("One line on what you did. With `cards`, the default for items that don't have their own."),
@@ -686,7 +686,7 @@ If Miguel already declined or answered something similar, you get that back inst
   tool(
     "decisions",
     () => ({
-      title: "What Miguel already decided",
+      title: "What the user already decided",
       description:
         "Past answers and declines for a project: Norte's memory. Read before asking, and when starting work on a project.",
       inputSchema: { project: z.string(), query: z.string().optional(), limit: z.number().int().min(1).max(100).default(20) },
@@ -709,7 +709,7 @@ If Miguel already declined or answered something similar, you get that back inst
     "link",
     () => ({
       title: "Link a card or feedback item to an issue, PR, card or feedback item",
-      description: `Attach one link to a card or a feedback item, in any status, without rewriting it. Use it when work leads to an issue or PR (\`link card_id=12 url=<PR url> state=open\`), and again to update the state (same target, even by a different URL form: it updates, nothing is duplicated). Re-linking keeps what you don't send: the key, title and state stay, and the reply shows the result. State can't be cleared, only changed. Miguel sees a small chip with the key and state; agents later see it in \`check\`, \`get_card\` and \`feedback_read\`. Pass exactly one of card_id or feedback_item_id.
+      description: `Attach one link to a card or a feedback item, in any status, without rewriting it. Use it when work leads to an issue or PR (\`link card_id=12 url=<PR url> state=open\`), and again to update the state (same target, even by a different URL form: it updates, nothing is duplicated). Re-linking keeps what you don't send: the key, title and state stay, and the reply shows the result. State can't be cleared, only changed. The user sees a small chip with the key and state; agents later see it in \`check\`, \`get_card\` and \`feedback_read\`. Pass exactly one of card_id or feedback_item_id.
 Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another card or feedback item, with \`relation\` = ${RELATION_KINDS.join(" | ")} (default related). follows: this card is a second round of card:N. from_feedback: this card came from feedback:N (or pass the feedback item and card:N). Both sides show it. ${LINKS_HELP}`,
       inputSchema: {
         card_id: z.number().int().optional(),
@@ -749,7 +749,7 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
     "update_card",
     () => ({
       title: "Add to a waiting card",
-      description: "Fix or add to a card that's still waiting: correct its `ask` (title), `why` or `details`, add links, images or a note, or change your default, blocking flag or priority, or snooze it (`snooze_until`: an ISO time, \"tomorrow\" for 24 hours from now, or \"none\" to take the snooze off; it only hides the card from his queue, the default still applies). A changed ask is logged in the card's history. Once Miguel has answered, the ask, why, details, priority and snooze can't change: to put an answered card back with him, use `reopen`.",
+      description: "Fix or add to a card that's still waiting: correct its `ask` (title), `why` or `details`, add links, images or a note, or change your default, blocking flag or priority, or snooze it (`snooze_until`: an ISO time, \"tomorrow\" for 24 hours from now, or \"none\" to take the snooze off; it only hides the card from their queue, the default still applies). A changed ask is logged in the card's history. Once the user has answered, the ask, why, details, priority and snooze can't change: to put an answered card back with the user, use `reopen`.",
       inputSchema: {
         card_id: z.number().int(),
         ask: z.string().min(3).max(240).optional().describe("Replaces the card's title. Only while the card is waiting."),
@@ -760,8 +760,8 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
         default_in_days: z.number().min(0.01).max(60).optional(),
         blocking: z.boolean().optional(),
         priority: z.enum(PRIORITY_IDS).optional().describe(PRIORITY_HELP),
-        note: z.string().optional().describe("A short update Miguel sees in the card's history"),
-        snooze_until: z.string().optional().describe('Hide the waiting card from Miguel until then: an ISO date-time, "tomorrow" (24 hours from now) or "none" to take the snooze off.'),
+        note: z.string().optional().describe("A short update the user sees in the card's history"),
+        snooze_until: z.string().optional().describe('Hide the waiting card from the user until then: an ISO date-time, "tomorrow" (24 hours from now) or "none" to take the snooze off.'),
         attachment_ids: attachmentIdsInput.describe(`Images added to the card (kept alongside any it has), by the ids your uploads returned. Only while the card is waiting. ${UPLOAD_HOW} ${IMAGES_HELP}`),
         attachments: imagesInput.describe(`Images as base64 in the call, for tiny images only; prefer attachment_ids. Only while the card is waiting. ${IMAGES_HELP}`),
         agent: z.string().optional(),
@@ -788,7 +788,7 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
         if (snooze !== null && (!Number.isFinite(snooze) || snooze <= Date.now() || snooze > Date.now() + 90 * 86_400_000))
           return { ...text('Nothing changed. `snooze_until` must be an ISO date-time up to 90 days ahead, "tomorrow" or "none".'), isError: true }
         const cur = await getCard(env, card_id)
-        if (cur && cur.status !== "waiting" && cur.status !== "needs_info") return { ...text(`Nothing changed. Card #${card_id} is ${cur.status.replace("_", " ")}, so it can't be snoozed. Use \`reopen\` to put it back with Miguel.`), isError: true }
+        if (cur && cur.status !== "waiting" && cur.status !== "needs_info") return { ...text(`Nothing changed. Card #${card_id} is ${cur.status.replace("_", " ")}, so it can't be snoozed. Use \`reopen\` to put it back with the user.`), isError: true }
       }
       let c = await updateCardByAgent(
         env,
@@ -818,13 +818,13 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
   tool(
     "reopen",
     () => ({
-      title: "Put an answered card back with Miguel",
+      title: "Put an answered card back with the user",
       description:
-        "Reopen a card you asked that he answered, declined, or that defaulted (or that you already acked) because the work needs a second look: the card goes back to waiting with your `reason` in its history, and his earlier answer stays there too. Use it when the same question needs a new answer (his answer didn't work out, new facts). If it's a different question or a follow-up round, ask a new card with `follows` instead: it keeps his first answer as the record. Reopening is for the same question, and the card gets a new default date (`default_in_days`, default 3).",
+        "Reopen a card you asked that the user answered, declined, or that defaulted (or that you already acked) because the work needs a second look: the card goes back to waiting with your `reason` in its history, and their earlier answer stays there too. Use it when the same question needs a new answer (their answer didn't work out, new facts). If it's a different question or a follow-up round, ask a new card with `follows` instead: it keeps their first answer as the record. Reopening is for the same question, and the card gets a new default date (`default_in_days`, default 3).",
       inputSchema: {
         card_id: z.number().int(),
-        reason: z.string().min(3).max(500).describe("Why it's back with him: what changed or what didn't work. He reads this first."),
-        default_in_days: z.number().min(0.01).max(60).default(3).describe("When your default applies if he doesn't answer"),
+        reason: z.string().min(3).max(500).describe("Why it's back with the user: what changed or what didn't work. They read this first."),
+        default_in_days: z.number().min(0.01).max(60).default(3).describe("When your default applies if they don't answer"),
         agent: z.string().optional(),
       },
     }),
@@ -832,19 +832,19 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
       const r = await reopenCardByAgent(env, card_id, reason, default_in_days, who(agent) || "agent")
       if (!r) return text(`Card #${card_id} not found.`)
       if (!r.ok) return { ...text(`Not reopened: ${r.error}`), isError: true }
-      return text(`#${card_id} is back with Miguel (waiting). Carry on; don't wait.${await foot(r.card.projectId)}`)
+      return text(`#${card_id} is back with the user (waiting). Carry on; don't wait.${await foot(r.card.projectId)}`)
     },
   )
 
   tool(
     "add_context",
     () => ({
-      title: "Answer Miguel's request for more context",
+      title: "Answer the user's request for more context",
       description:
-        "When Miguel taps 'Ask for more' on a card, it shows in `check` with his question. Answer it here: plain words, what he needs to decide. Optionally replace the card's details, and update your pick (`recommended`, `choices`) if your answer changed it. The card goes back to him as waiting.",
+        "When the user taps 'Ask for more' on a card, it shows in `check` with their question. Answer it here: plain words, what they need to decide. Optionally replace the card's details, and update your pick (`recommended`, `choices`) if your answer changed it. The card goes back to them as waiting.",
       inputSchema: {
         card_id: z.number().int(),
-        answer: z.string().min(3).max(4000).describe("Your answer to his question"),
+        answer: z.string().min(3).max(4000).describe("Your answer to their question"),
         details: z.string().max(6000).optional().describe("Replace the second-level context, if it should change"),
         recommended: z.string().max(80).optional().describe("Your pick, if your answer changed it. Replaces the card's 'agent's pick' and shows on the card. Send an empty string to clear it. If you change `choices` and leave this out, the old pick is cleared when it's no longer a choice."),
         choices: z.array(z.string().max(80)).max(6).optional().describe("Replace the choices, if they changed. Send the full list."),
@@ -854,7 +854,7 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
     async ({ card_id, answer, details, recommended, choices, agent }) => {
       const c = await addContext(env, card_id, { answer, details, recommended, choices }, who(agent))
       if (!c) return text(`Card #${card_id} not found.`)
-      return text(`Added. #${c.id} is back with Miguel (${AGENT_STATUS[c.status]}). Carry on; don't wait.${await foot(c.projectId)}`)
+      return text(`Added. #${c.id} is back with the user (${AGENT_STATUS[c.status]}). Carry on; don't wait.${await foot(c.projectId)}`)
     },
   )
 
@@ -886,7 +886,7 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
           ? ps
               .map(
                 (p) =>
-                  `${p.id} — ${p.name} [${p.stage}${p.muted ? ", muted" : ""}]: ${p.waiting} waiting, ${p.answered} answered${p.repoUrl ? ` · ${p.repoUrl}` : ""}\n  ${STAGE_TEXT[p.stage]}\n  ${autonomyText(p)}${p.defaultWaitDays ? `\n  Cards default after ${p.defaultWaitDays} day(s) unless you set default_in_days.` : ""}${p.guidelines ? `\n  Guidelines: ${p.guidelines.replace(/\n/g, "\n  ")}` : ""}${p.settingsOwnerAt == null ? "\n  Miguel hasn't set stage or guidelines yet: propose them with set_project." : ""}`,
+                  `${p.id} — ${p.name} [${p.stage}${p.muted ? ", muted" : ""}]: ${p.waiting} waiting, ${p.answered} answered${p.repoUrl ? ` · ${p.repoUrl}` : ""}\n  ${STAGE_TEXT[p.stage]}\n  ${autonomyText(p)}${p.defaultWaitDays ? `\n  Cards default after ${p.defaultWaitDays} day(s) unless you set default_in_days.` : ""}${p.guidelines ? `\n  Guidelines: ${p.guidelines.replace(/\n/g, "\n  ")}` : ""}${p.settingsOwnerAt == null ? "\n  the user hasn't set stage or guidelines yet: propose them with set_project." : ""}`,
               )
               .join("\n")
           : "No projects yet. They're created by `ask`.",
@@ -899,18 +899,18 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
     () => ({
       title: "Create or describe a project",
       description:
-        "Create a project or set its name, description and repo URL. For a project Miguel hasn't set up in the app yet, you may also propose its stage (building or live) and guidelines (Markdown: how autonomous agents are here, what needs a card). Once Miguel saves stage or guidelines in the app they are his: this tool then refuses those two fields, and you ask with a card instead. You may also set its image (`icon`: base64 plus content type, at most 64 KB; the repo's favicon or app icon) until Miguel uploads or removes one in the app. What agents may do alone (merge, deploy, production data, money) is set only in the app.",
+        "Create a project or set its name, description and repo URL. For a project the user hasn't set up in the app yet, you may also propose its stage (building or live) and guidelines (Markdown: how autonomous agents are here, what needs a card). Once the user saves stage or guidelines in the app they are theirs: this tool then refuses those two fields, and you ask with a card instead. You may also set its image (`icon`: base64 plus content type, at most 64 KB; the repo's favicon or app icon) until the user uploads or removes one in the app. What agents may do alone (merge, deploy, production data, money) is set only in the app.",
       inputSchema: {
         project: z.string(),
         name: z.string().optional(),
         description: z.string().optional(),
         repo_url: z.string().optional(),
-        stage: z.enum(PROJECT_STAGES).optional().describe("building: agents decide anything easy to change later. live: real users, ask before risky changes. Only while Miguel hasn't set it."),
-        guidelines: z.string().optional().describe(`Markdown, at most ${GUIDELINES_MAX} characters; empty clears them. Only while Miguel hasn't set them.`),
+        stage: z.enum(PROJECT_STAGES).optional().describe("building: agents decide anything easy to change later. live: real users, ask before risky changes. Only while the user hasn't set it."),
+        guidelines: z.string().optional().describe(`Markdown, at most ${GUIDELINES_MAX} characters; empty clears them. Only while the user hasn't set them.`),
         icon: z
           .object({ data: z.string().describe("The image file, base64."), content_type: z.enum(ICON_TYPES) })
           .optional()
-          .describe("The project's logo: the repo's favicon or app icon, the smallest square PNG or SVG, at most 64 KB (also WebP, JPEG). Only until Miguel uploads or removes one in the app."),
+          .describe("The project's logo: the repo's favicon or app icon, the smallest square PNG or SVG, at most 64 KB (also WebP, JPEG). Only until the user uploads or removes one in the app."),
       },
     }),
     async ({ project, name, description, repo_url, stage, guidelines, icon }) => {
@@ -930,7 +930,7 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
         const r = await setIconFromAgent(env, p.id, iconBytes, iconType)
         if (r === "set") {
           p = (await getProject(env, p.id)) ?? p
-          note += "\nSet the project image. Miguel can replace or remove it in the app."
+          note += "\nSet the project image. The user can replace or remove it in the app."
         } else if (r === "refused") note += `\nDid not change the image: ${ICON_OWNER_REFUSAL}${name || description || repo_url ? " Other fields were saved." : ""}`
       }
       if (stage !== undefined || guidelines !== undefined) {
@@ -938,7 +938,7 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
         const what = [stage !== undefined && "stage", guidelines !== undefined && "guidelines"].filter(Boolean).join(" and ")
         if (r === "set") {
           p = (await getProject(env, p.id)) ?? p
-          note += `\nSet ${what}. Miguel can change them in the app.`
+          note += `\nSet ${what}. The user can change them in the app.`
         } else if (r === "refused") note += `\nDid not change ${what}: ${OWNER_SETTINGS_REFUSAL}${name || description || repo_url ? " Name, description and repo URL were saved." : ""}`
       }
       return text(`Project ${p.id} — ${p.name} [${p.stage}]${p.repoUrl ? ` · ${p.repoUrl}` : ""}${note}`)
@@ -951,7 +951,7 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
     "feedback_threads",
     () => ({
       title: "List notes threads (feedback)",
-      description: "Miguel's long-running notes threads (feedback; the Notes tab in the app), with how many items/comments you haven't seen.",
+      description: "The user's long-running notes threads (feedback; the Notes tab in the app), with how many items/comments you haven't seen.",
       inputSchema: { project: z.string().optional(), include_closed: z.boolean().default(false) },
       annotations: { readOnlyHint: true },
     }),
@@ -992,7 +992,7 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
     () => ({
       title: "Read a notes thread (feedback)",
       description:
-        "Read a notes (feedback) thread. Items and comments you haven't seen are marked [NEW]. Items carry a tag in brackets (bug, idea, ui, task, question) when there is one: auto means a model chose it, otherwise Miguel did. Set mark_seen=true once you've taken them in (new items move to 'seen').",
+        "Read a notes (feedback) thread. Items and comments you haven't seen are marked [NEW]. Items carry a tag in brackets (bug, idea, ui, task, question) when there is one: auto means a model chose it, otherwise the user did. Set mark_seen=true once you've taken them in (new items move to 'seen').",
       inputSchema: { thread_id: z.number().int(), mark_seen: z.boolean().default(true), only_open: z.boolean().default(false).describe("Hide addressed/won't-do items") },
     }),
     async ({ thread_id, mark_seen, only_open }) => {
@@ -1004,13 +1004,13 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
           const isNew = i.author === "me" && !i.seenByAgentAt
           const images = (list: Attachment[], pad: string) => absolute(client.origin, list).map((x) => `\n${pad}image ${attachmentText(x)}`).join("")
           const comments = i.comments
-            .map((m) => `    ${m.author === "me" && !m.seenByAgentAt ? "[NEW] " : ""}${m.author === "me" ? "Miguel" : (m.authorName ?? "agent")}: ${m.body}${images(m.attachments ?? [], "      ")}`)
+            .map((m) => `    ${m.author === "me" && !m.seenByAgentAt ? "[NEW] " : ""}${m.author === "me" ? "User" : (m.authorName ?? "agent")}: ${m.body}${images(m.attachments ?? [], "      ")}`)
             .join("\n")
           const links = [...i.relations.map((x) => `    ${relationText(x)}`), ...i.links.map((l) => `    link ${linkText(l)}`)].join("\n")
           const tag = i.tag ? ` [${i.tag}${i.tagSource === "auto" ? ", auto" : ""}]` : ""
           const note = i.statusNote ? `\n    status note: ${i.statusNote}` : ""
           const source = i.sourceUrl ? `\n    shared from: ${i.sourceTitle ? `${i.sourceTitle} ` : ""}<${i.sourceUrl}>` : ""
-          return `- ${isNew ? "[NEW] " : ""}item ${i.id} "${i.title}"${tag} (${i.status}) ${i.author === "me" ? "Miguel" : (i.authorName ?? "agent")}: ${i.body}${images(i.attachments ?? [], "    ")}${note}${source}${links ? `\n${links}` : ""}${comments ? `\n${comments}` : ""}`
+          return `- ${isNew ? "[NEW] " : ""}item ${i.id} "${i.title}"${tag} (${i.status}) ${i.author === "me" ? "User" : (i.authorName ?? "agent")}: ${i.body}${images(i.attachments ?? [], "    ")}${note}${source}${links ? `\n${links}` : ""}${comments ? `\n${comments}` : ""}`
         })
         .join("\n")
       if (mark_seen) await markSeenByAgent(env, thread_id)
@@ -1023,7 +1023,7 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
     "feedback_reply",
     () => ({
       title: "Reply on a feedback item",
-      description: `Comment on an item (a question back, or what you did). Miguel sees agent comments highlighted. \`attachment_ids\` adds images you uploaded, e.g. a screenshot of the fix. ${UPLOAD_HOW}`,
+      description: `Comment on an item (a question back, or what you did). The user sees agent comments highlighted. \`attachment_ids\` adds images you uploaded, e.g. a screenshot of the fix. ${UPLOAD_HOW}`,
       inputSchema: {
         item_id: z.number().int(),
         body: z.string().min(1),
@@ -1045,7 +1045,7 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
     "feedback_status",
     () => ({
       title: "Set feedback item statuses",
-      description: "Move an item to seen / in_progress / addressed / wont_do. The optional note shows as one muted line under the status; it does not post a comment (use `feedback_reply` for a real reply), and a change without a note clears the old note. When you make a card from an item, pass `from_feedback` to `ask` so Miguel sees the card on the item. Pass `link` (the issue or PR URL) in the same call when the item leads to one: set it with in_progress, and again with addressed and `link_state` merged/closed. Miguel sees status and linked issues/PRs at a glance. Several items in one call: `items: [{ item_id, status, note?, link?, link_title?, link_state? }]`; each gets its own result and a bad id doesn't stop the rest. At most 15 per call. " + LINKS_HELP,
+      description: "Move an item to seen / in_progress / addressed / wont_do. The optional note shows as one muted line under the status; it does not post a comment (use `feedback_reply` for a real reply), and a change without a note clears the old note. When you make a card from an item, pass `from_feedback` to `ask` so the user sees the card on the item. Pass `link` (the issue or PR URL) in the same call when the item leads to one: set it with in_progress, and again with addressed and `link_state` merged/closed. The user sees status and linked issues/PRs at a glance. Several items in one call: `items: [{ item_id, status, note?, link?, link_title?, link_state? }]`; each gets its own result and a bad id doesn't stop the rest. At most 15 per call. " + LINKS_HELP,
       inputSchema: {
         item_id: z.number().int().optional(),
         status: z.enum(FEEDBACK_STATUSES).optional(),
@@ -1100,7 +1100,7 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
     () => ({
       title: "Retag or move notes (feedback)",
       description:
-        "Fix where a note lives or what it's tagged. `tag`: bug | idea | ui | task | question, or \"none\" to clear it. `thread_id` moves it to another thread; `project` moves it to that project's General thread (e.g. a shared link that landed in the wrong General thread). Miguel's text is never edited, and a tag you set sticks (the auto-tagger won't change it). Several notes in one call: `items: [{ item_id, tag?, thread_id?, project? }]`; each gets its own result and a bad id doesn't stop the rest. At most 15 per call. Agents don't create notes: this only changes existing ones.",
+        "Fix where a note lives or what it's tagged. `tag`: bug | idea | ui | task | question, or \"none\" to clear it. `thread_id` moves it to another thread; `project` moves it to that project's General thread (e.g. a shared link that landed in the wrong General thread). The user's text is never edited, and a tag you set sticks (the auto-tagger won't change it). Several notes in one call: `items: [{ item_id, tag?, thread_id?, project? }]`; each gets its own result and a bad id doesn't stop the rest. At most 15 per call. Agents don't create notes: this only changes existing ones.",
       inputSchema: {
         item_id: z.number().int().optional(),
         tag: z.enum([...NOTE_TAGS, "none"]).optional(),

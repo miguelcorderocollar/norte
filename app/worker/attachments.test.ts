@@ -238,7 +238,7 @@ describe("images: who can see them (#91)", () => {
     expect((await s.view(img.id, { bearer: s.guestKey })).status).toBe(404)
   })
 
-  it("an agent attaches a screenshot to a card, Miguel sees it, answers with a photo, and the agent reads that photo", async () => {
+  it("an agent attaches a screenshot to a card, the user sees it, answers with a photo, and the agent reads that photo", async () => {
     const s = await twoPeople()
     const agent = s.mcp(s.ownerKey)
     const asked = await agent("ask", { ...ASK, attachments: [{ data: b64(SAMPLE.webp(1600, 900)), content_type: "image/webp" }] })
@@ -252,7 +252,7 @@ describe("images: who can see them (#91)", () => {
     expect((await s.view(shot, { cookie: s.ownerCookie })).status).toBe(200)
     expect((await s.view(shot, { cookie: s.guestCookie })).status).toBe(404)
 
-    // Miguel answers with a photo only.
+    // The user answers with a photo only.
     const photo = (await s.upload(s.ownerCookie, SAMPLE.jpeg(1200, 1600), "image/jpeg")).json as { id: string }
     const answered = await s.owner("POST", `/cards/${cardId}/answer`, { via: "text", attachments: [photo.id] })
     expect(answered.status).toBe(200)

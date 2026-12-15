@@ -135,7 +135,7 @@ describe("feedback scope (#85)", () => {
     const { client, env } = await withData(["write"])
     const r = (await client.callTool({ name: "update_card", arguments: { card_id: 2, details: "more" } })) as Res
     expect(text(r)).toBe("Updated #2.")
-    // An answered card that matches: the reply names it but doesn't show Miguel's answer.
+    // An answered card that matches: the reply names it but doesn't show the user's answer.
     const { answerCard } = await import("./cards")
     await answerCard(env, 2, { text: "secret answer", via: "text" })
     const dup = (await client.callTool({ name: "ask", arguments: { project: "p", ask: "Pick a zebra?", why: "needed", default_action: "skip", kind: "ideas", effort: "tap" } })) as Res

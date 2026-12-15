@@ -278,7 +278,7 @@ export type ProjectPatch = {
 }
 
 /**
- * App only (the signed-in session): saves Project settings. Saving stage or guidelines marks them as Miguel's,
+ * App only (the signed-in session): saves Project settings. Saving stage or guidelines marks them as the user's,
  * so `set_project` stops changing them. Never call this from MCP.
  */
 export async function updateProjectSettings(env: Env, id: string, patch: ProjectPatch) {
@@ -317,12 +317,12 @@ export async function updateProjectSettings(env: Env, id: string, patch: Project
   return getProject(env, id)
 }
 
-export const OWNER_SETTINGS_REFUSAL = "Miguel has set this project's stage and guidelines in the app; ask with a card to change them."
+export const OWNER_SETTINGS_REFUSAL = "The user has set this project's stage and guidelines in the app; ask with a card to change them."
 
 /**
- * MCP: an agent proposes stage and guidelines for a project Miguel hasn't set them on yet.
+ * MCP: an agent proposes stage and guidelines for a project the user hasn't set them on yet.
  * One guarded UPDATE, so a save in the app between read and write still wins. Never touches the
- * "agents may" toggles or the owner flag. Returns "refused" once Miguel has set them in the app.
+ * "agents may" toggles or the owner flag. Returns "refused" once the user has set them in the app.
  */
 export async function proposeProjectSettings(
   env: Env,
@@ -537,8 +537,8 @@ export async function updateCardByAgent(
 ) {
   const card = await getCard(env, id)
   if (!card) return null
-  // Priority orders Miguel's queue, and the ask, why and details are what he decides on. Once the card
-  // isn't waiting any more they stay as he saw them. The status check is in the SQL, so an answer that
+  // Priority orders the user's queue, and the ask, why and details are what they decide on. Once the card
+  // isn't waiting any more they stay as they saw them. The status check is in the SQL, so an answer that
   // lands between our read and our write wins.
   const OPEN = `status IN ('waiting', 'needs_info')`
   const nextAsk = patch.ask?.trim() && patch.ask.trim() !== card.ask ? patch.ask.trim() : null
@@ -715,15 +715,15 @@ export async function deferCard(env: Env, id: number, until: number | null, by?:
 }
 
 /**
- * An agent puts a card back with Miguel after he answered, declined or it defaulted (or after it was picked up),
- * because the work needs a second look. His earlier answer stays in the card's history. The state check is in
+ * An agent puts a card back with the user after they answered, declined or it defaulted (or after it was picked up),
+ * because the work needs a second look. Their earlier answer stays in the card's history. The state check is in
  * the SQL, so a card that changed in between is left alone. Returns null if not found, or the error.
  */
 export async function reopenCardByAgent(env: Env, id: number, reason: string, defaultInDays: number, by: string) {
   const card = await getCard(env, id)
   if (!card) return null
   if (!["answered", "declined", "defaulted", "picked_up"].includes(card.status)) {
-    return { ok: false as const, error: card.status === "waiting" || card.status === "needs_info" ? "It is already open with Miguel." : `A ${card.status.replace("_", " ")} card can't be reopened. Ask a new card instead.` }
+    return { ok: false as const, error: card.status === "waiting" || card.status === "needs_info" ? "It is already open with the user." : `A ${card.status.replace("_", " ")} card can't be reopened. Ask a new card instead.` }
   }
   const was =
     card.status === "declined" ? `declined${card.declineReason ? `: ${card.declineReason}` : ""}` : card.status === "defaulted" ? "defaulted" : `answered${card.answer ? `: ${[card.answer.choice, card.answer.text].filter(Boolean).join(" / ")}` : ""}`
@@ -742,7 +742,7 @@ export async function reopenCardByAgent(env: Env, id: number, reason: string, de
   return { ok: true as const, card: (await reread(env, card))! }
 }
 
-/** Miguel changes a card's priority. Logged in the card's history so agents see it in get_card. */
+/** The user changes a card's priority. Logged in the card's history so agents see it in get_card. */
 export async function setPriority(env: Env, id: number, priority: Priority) {
   const card = await getCard(env, id)
   if (!card) return null
@@ -768,7 +768,7 @@ export async function addMyNote(env: Env, id: number, body: string) {
   return { card, eventId: res.meta.last_row_id as number }
 }
 
-/** Take back a note Miguel just added. Only his own notes. */
+/** Take back a note the user just added. Only their own notes. */
 export async function removeMyNote(env: Env, cardId: number, eventId: number) {
   const [res] = await env.DB.batch([
     env.DB.prepare(`DELETE FROM card_events WHERE id = ? AND card_id = ? AND type = 'note' AND actor = 'me' AND card_id IN (SELECT id FROM cards WHERE project_id IN ${VISIBLE_PROJECTS})`).bind(eventId, cardId, me(env)),
@@ -777,7 +777,7 @@ export async function removeMyNote(env: Env, cardId: number, eventId: number) {
   return res.meta.changes > 0
 }
 
-/** "I need more to answer this." The card goes back to the agents with Miguel's question. */
+/** "I need more to answer this." The card goes back to the agents with the user's question. */
 export async function requestMoreInfo(env: Env, id: number, question: string, via: "text" | "voice" = "text") {
   const card = await getCard(env, id)
   if (!card) return null
@@ -794,7 +794,7 @@ export async function requestMoreInfo(env: Env, id: number, question: string, vi
 }
 
 /**
- * The agent answers Miguel's follow-up. The card goes back to waiting, gets at
+ * The agent answers the user's follow-up. The card goes back to waiting, gets at
  * least a day before its default applies, and is included in the next digest.
  */
 export async function addContext(env: Env, id: number, input: { answer: string; details?: string; recommended?: string; choices?: string[] }, by: string) {

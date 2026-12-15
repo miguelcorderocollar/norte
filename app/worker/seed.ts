@@ -314,7 +314,7 @@ const PEAK = "M8 50 26 22 36 36 42 28 56 50Z"
 /**
  * Everything else a screen can be in: projects with image and built-in icons (one live, one archived),
  * cards in every status (answered, picked up, declined, defaulted, withdrawn, needs info, snoozed, tasks done
- * and not), a very long title, a card with Miguel's note and a follow-up, and note threads with tags, every
+ * and not), a very long title, a card with the user's note and a follow-up, and note threads with tags, every
  * status, comments, unread agent replies, a closed thread and an Inbox note. Returns paths worth opening.
  */
 async function seedStates(env: Env, firstThreadId: number, origin?: string) {
@@ -357,7 +357,7 @@ async function seedStates(env: Env, firstThreadId: number, origin?: string) {
   // Withdrawn by the agent.
   const withdrawn = await ask({ ...shop, type: "question", ask: "Stripe or Paddle?", why: "Both handle EU VAT.", choices: ["Stripe", "Paddle"], recommended: "Stripe", defaultAction: "Use Stripe.", kind: "architecture", effort: "minute" })
   await withdrawCard(env, withdrawn, "Found the answer in the repo: Stripe is already set up.", "orders-builder @ laptop")
-  // Waiting on the agent: Miguel asked for more and nobody answered yet.
+  // Waiting on the agent: The user asked for more and nobody answered yet.
   const needsInfo = await ask({ ...shop, type: "question", ask: "Send a receipt email after every order?", why: "The provider is set up. It only needs a yes and the wording.", choices: ["Yes, plain text", "Yes, with the logo", "Not yet"], recommended: "Yes, plain text", defaultAction: "Skip receipts for now.", kind: "direction", effort: "tap" })
   await requestMoreInfo(env, needsInfo, "What does a plain-text receipt look like?")
   // Snoozed until tomorrow.
@@ -368,7 +368,7 @@ async function seedStates(env: Env, firstThreadId: number, origin?: string) {
   await answerCard(env, taskDone, { choice: "Done", via: "text" })
   const taskCant = await ask({ ...trail, type: "task", ask: "Try the offline map on a real walk", why: "GPS drift can't be tested from a desk.", defaultAction: "Ship with simulator tests only.", kind: "only_you", effort: "think" })
   await answerCard(env, taskCant, { choice: "Can't do", text: "Raining all week. Try next weekend.", via: "text" })
-  // A very long title, a blocking card with Miguel's note, and a second round that follows an earlier card.
+  // A very long title, a blocking card with the user's note, and a second round that follows an earlier card.
   const long = await ask({
     ...trail,
     type: "question",
@@ -385,7 +385,7 @@ async function seedStates(env: Env, firstThreadId: number, origin?: string) {
   await addMyNote(env, blocking, "Ask Ana which one the accountant prefers.")
   const second = await ask({ ...trail, type: "question", ask: "Imperial: show miles with one decimal?", why: "Follows your answer on units.", choices: ["One decimal", "Whole miles"], recommended: "One decimal", defaultAction: "One decimal.", kind: "design", effort: "tap", follows: answered, priority: "low" })
 
-  // Notes: Miguel's notes in the first thread, with tags, every status, links and comments.
+  // Notes: The user's notes in the first thread, with tags, every status, links and comments.
   const t = firstThreadId
   const n1 = await addItem(env, t, "The card list jumps when an answer syncs. It should stay where I was.", "me")
   await setItemTag(env, n1, "bug")

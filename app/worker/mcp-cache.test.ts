@@ -107,7 +107,7 @@ describe("one tool per tools/call (#83)", () => {
   it("answers the call, and a later tools/list still lists every tool", async () => {
     const env = db()
     const res = await post(env, call("check", { compact: true }))
-    expect(res.result?.content?.[0].text).toContain("Nothing new from Miguel")
+    expect(res.result?.content?.[0].text).toContain("Nothing new from the user")
     const list = await post(env, { jsonrpc: "2.0", id: 2, method: "tools/list", params: {} })
     expect(list.result?.tools?.map((t) => t.name).sort()).toEqual(Object.keys(TOOL_SCOPE).sort())
   })

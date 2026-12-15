@@ -228,7 +228,7 @@ describe("feedback status notes", () => {
     expect(it.statusNote).toBeNull()
     expect(it.comments).toHaveLength(0)
   })
-  it("Miguel's own note is still a comment", async () => {
+  it("The user's own note is still a comment", async () => {
     const { env } = setup()
     const f = await item(env)
     await setItemStatus(env, f.id, "wont_do", "me", "Not now")

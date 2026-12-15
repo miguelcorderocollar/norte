@@ -92,7 +92,7 @@ describe("deleting a note", () => {
     expect((await search(env, { q: "quokka" })).feedback.some((h) => h.itemId === gone)).toBe(true)
   })
 
-  it("takes no replies or status changes once deleted, so Undo brings back only what Miguel saw", async () => {
+  it("takes no replies or status changes once deleted, so Undo brings back only what the user saw", async () => {
     const { env, call, ready } = setup()
     await ready()
     const { threadId, gone } = await seed(env)
@@ -106,7 +106,7 @@ describe("deleting a note", () => {
     expect(back.status).not.toBe("addressed")
   })
 
-  it("is scoped to Miguel's threads and cannot touch missing notes", async () => {
+  it("is scoped to the user's threads and cannot touch missing notes", async () => {
     const { env, db, call, ready } = setup()
     await ready()
     const { threadId, gone } = await seed(env)

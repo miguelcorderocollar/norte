@@ -24,7 +24,7 @@ export function micEnergy(stats: RTCStatsReport | Iterable<[string, Record<strin
   return null
 }
 
-/** Hidden for less than this, a silent mic is just Miguel not talking. */
+/** Hidden for less than this, a silent mic is just the user not talking. */
 export const MIN_HIDDEN_MS = 8_000
 
 /**
@@ -57,6 +57,6 @@ export function micCutSeen() {
   }
 }
 
-/** What the model hears after a cut, so it doesn't think Miguel went quiet on purpose. */
+/** What the model hears after a cut, so it doesn't think the user went quiet on purpose. */
 export const cutInstructions = (seconds: number) =>
-  `The phone was locked for about ${Math.max(1, Math.round(seconds))} seconds and Miguel's microphone was cut, so you heard nothing in that time. In one short sentence, say you lost him while the screen was off and ask him to repeat anything he said. Then carry on.`
+  `The phone was locked for about ${Math.max(1, Math.round(seconds))} seconds and the user's microphone was cut, so you heard nothing in that time. In one short sentence, say you lost them while the screen was off and ask them to repeat anything they said. Then carry on.`

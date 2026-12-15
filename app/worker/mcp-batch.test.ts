@@ -159,7 +159,7 @@ describe("compact", () => {
     const { call } = await setup()
     const r = await call("list_cards", { project: "p", compact: true })
     expect(r.text.split("\n")).toHaveLength(3)
-    expect(r.text).toContain("#1 [p] Card 1? → Waiting on Miguel")
+    expect(r.text).toContain("#1 [p] Card 1? → Waiting on the user")
   })
 })
 
@@ -204,7 +204,7 @@ describe("batch limits", () => {
 })
 
 describe("update_card after an answer", () => {
-  it("leaves ask, why and details as Miguel saw them (the status check is in the SQL)", async () => {
+  it("leaves ask, why and details as the user saw them (the status check is in the SQL)", async () => {
     const { db, env } = await setup()
     await answerCard(env, 1, { choice: "Yes", via: "tap" })
     await updateCardByAgent(env, 1, { ask: "New?", why: "New why", details: "New details", note: "n" }, "a")

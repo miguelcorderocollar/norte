@@ -167,7 +167,7 @@ app.on(["GET", "POST"], "/api/auth/*", async (c) => (await auth()).getAuth(c.env
 
 // ---------- MCP (agents) ----------
 // Two ways in: a bearer key (CLI agents, every scope) or OAuth (Claude.ai, ChatGPT and other remote clients,
-// the scopes Miguel approved). OAuth discovery lives under /.well-known and /api/auth/oauth2.
+// the scopes the user approved). OAuth discovery lives under /.well-known and /api/auth/oauth2.
 
 // Protected-resource and authorization-server metadata (RFC 9728 and 8414) for MCP clients.
 // The two documents MCP clients read are answered without Better Auth (#83); anything else goes to it.
@@ -752,7 +752,7 @@ api.post("/dev/tick", async (c) => (isDev(c.env) ? c.json(await runScheduler(c.e
 api.post("/dev/seed", async (c) => (isDev(c.env) ? c.json(await seed(c.env, c.req.query("reset") === "1", new URL(c.req.url).origin)) : c.json({ error: "dev only" }, 403)))
 
 // Backfill item titles, a few per call: POST until `next` is null, passing it back as ?after=.
-// Dev only. Production needs TITLE_BACKFILL=true set on purpose (Miguel's yes).
+// Dev only. Production needs TITLE_BACKFILL=true set on purpose (the owner's yes).
 api.post("/dev/backfill-titles", async (c) => {
   if (!isDev(c.env) && (c.env.TITLE_BACKFILL !== "true" || !(await isAdmin(c.env, c.get("session"))))) return c.json({ error: "dev only" }, 403)
   return c.json(await backfillTitles(c.env, { limit: Number(c.req.query("limit")) || undefined, after: Number(c.req.query("after")) || undefined }))

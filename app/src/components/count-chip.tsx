@@ -13,12 +13,12 @@ const TONE = {
   soft: "bg-accent text-accent-foreground",
   /** Finished: no fill, it's history. */
   quiet: "text-muted-foreground",
-  /** Something new for Miguel: the one chip that asks for a tap. */
+  /** Something new for the user: the one chip that asks for a tap. */
   brand: "bg-brand text-brand-foreground",
 } as const
 
 /**
- * A count as an icon and a number, no words (Miguel's note 86, #204). `label` is the words it replaces:
+ * A count as an icon and a number, no words (the user's note 86, #204). `label` is the words it replaces:
  * read by screen readers and shown on hover.
  */
 export function CountChip({ icon, n, label, tone = "neutral", className }: { icon: HugeiconsIconProps["icon"]; n: number; label: string; tone?: keyof typeof TONE; className?: string }) {

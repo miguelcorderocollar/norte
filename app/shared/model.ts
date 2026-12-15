@@ -7,7 +7,7 @@ export const KINDS = [
   { id: "design", label: "Design & UI", hint: "Look, feel, flows, words" },
   { id: "review", label: "Review", hint: "Check something that's done" },
   { id: "ideas", label: "Ideas", hint: "Open-ended, possibilities, offers" },
-  { id: "only_you", label: "Only you", hint: "Accounts, keys, money: only Miguel can do it" },
+  { id: "only_you", label: "Only you", hint: "Accounts, keys, money: only you can do it" },
 ] as const
 export type Kind = (typeof KINDS)[number]["id"]
 export const KIND_IDS = KINDS.map((k) => k.id) as [Kind, ...Kind[]]
@@ -96,7 +96,7 @@ export function relationLabel(r: Pick<Relation, "kind" | "direction" | "other">)
 export type ReplyTo = { branch?: string; thread?: string; session?: string; plan?: string }
 export type AskedBy = { host?: string; machine?: string; agent?: string }
 export type Answer = { choice?: string; text?: string; via: "tap" | "text" | "voice" | "call" }
-/** Miguel asks for more context; the agent answers with add_context. */
+/** The user asks for more context; the agent answers with add_context. */
 export type Followup = { q: string; a?: string; askedAt: number; answeredAt?: number; by?: string; via?: "text" | "voice" }
 
 export type Card = {
@@ -256,11 +256,11 @@ export type Project = {
   accent: ProjectAccent | null
   /** Image icon URL (with `v`), or null. The bytes are never in this payload. */
   iconUrl: string | null
-  /** When Miguel last uploaded or removed the image in the app. null: agents may still set one (`set_project`). */
+  /** When the user last uploaded or removed the image in the app. null: agents may still set one (`set_project`). */
   iconOwnerAt: number | null
   /** Markdown, optional: how autonomous agents can be here, what is a card and what is not. */
   guidelines: string | null
-  /** When Miguel last saved stage or guidelines in the app. null: agents may still propose them (`set_project`). */
+  /** When the user last saved stage or guidelines in the app. null: agents may still propose them (`set_project`). */
   settingsOwnerAt: number | null
   /** What agents may do without asking first. Off means: ask with a card. */
   allowMerge: boolean
@@ -279,7 +279,7 @@ export type Project = {
   archivedAt: number | null
   createdAt: number
   lastActivityAt: number
-  /** Everything waiting for Miguel here: decisions and tasks. */
+  /** Everything waiting for the user here: decisions and tasks. */
   waiting: number
   /** Of `waiting`, how many are tasks. */
   tasks: number
@@ -311,7 +311,7 @@ export type FeedbackComment = {
   attachments: Attachment[]
 }
 
-/** What a note is: one tag at most. Jev picks it, Miguel can change or clear it. */
+/** What a note is: one tag at most. Jev picks it, the user can change or clear it. */
 export const NOTE_TAGS = ["bug", "idea", "ui", "task", "question"] as const
 export type NoteTag = (typeof NOTE_TAGS)[number]
 export const isNoteTag = (v: unknown): v is NoteTag => typeof v === "string" && (NOTE_TAGS as readonly string[]).includes(v)
@@ -323,7 +323,7 @@ export type FeedbackItem = {
   author: "me" | "agent"
   authorName: string | null
   body: string
-  /** Short title: first words at once, then a model title; "manual" once Miguel edits it. */
+  /** Short title: first words at once, then a model title; "manual" once the user edits it. */
   title: string
   titleSource: "fallback" | "auto" | "manual"
   /** Null when untagged. "manual" always wins over "auto". */
@@ -447,7 +447,7 @@ export const DEFAULT_SETTINGS: Settings = {
 export type HomeSummary = {
   /** Decisions waiting (questions, offers, approvals). Tasks are counted apart. */
   waiting: number
-  /** Tasks waiting for Miguel, not snoozed. */
+  /** Tasks waiting for the user, not snoozed. */
   tasks: number
   /** Of `blocking`, how many are tasks (they open in the Tasks tab, not Focus). */
   blockingTasks: number
