@@ -6,6 +6,7 @@ import { CardView } from "@/components/card-view"
 import { Icon } from "@/components/icons"
 import { AttachmentGrid } from "@/components/attachments"
 import { VoiceInput } from "@/components/voice-input"
+import { draftKey } from "@/lib/saved-drafts"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { Separator } from "@/components/ui/separator"
@@ -60,6 +61,7 @@ export function CardHistory({ card, events }: { card: Card; events: CardEvent[] 
       {/* While a card is waiting, notes go through its one input above. */}
       {!["waiting", "needs_info"].includes(card.status) && (
         <VoiceInput
+          saveKey={draftKey.cardNote(card.id)}
           placeholder="Add a note for the agents (doesn't change the answer)"
           submitLabel="Add note"
           rows={1}

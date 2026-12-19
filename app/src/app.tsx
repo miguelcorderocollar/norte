@@ -11,6 +11,7 @@ import { Toaster } from "@/components/ui/toast"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { registerServiceWorker } from "@/lib/push"
 import { CardsScreen, NotesScreen, prefetchDesktop, ProjectsScreen, SettingsScreen } from "@/components/desktop/routes"
+import { pruneDrafts } from "@/lib/saved-drafts"
 import { DESKTOP_QUERY } from "@/lib/use-desktop"
 import { FocusPage } from "@/pages/focus"
 import { HomePage } from "@/pages/home"
@@ -91,6 +92,7 @@ let started = false
 
 /** Put the app in the page. Loading this file does nothing by itself, so the promo page can fetch it ahead of time. */
 export function mount(root: Root) {
+  pruneDrafts()
   if (!started) {
     started = true
     registerOfflineMutations(queryClient)

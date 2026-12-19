@@ -14,6 +14,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { toast } from "@/components/ui/toast"
 import { useCardActions } from "@/lib/api"
 import { clearDraft, useDraft, type StoredDraft } from "@/lib/drafts"
+import { discardDraft, draftKey, loadDraft, saveDraft } from "@/lib/saved-drafts"
 import { ago, snoozeQuick, toLocalInput, when } from "@/lib/time"
 import { cn } from "@/lib/utils"
 import { sent } from "@/lib/sounds"
@@ -85,13 +86,17 @@ type Mode = keyof typeof MODES
 export function CardView(props: Props) {
   // A failed send leaves a draft for this card; the form fills it in (never over something newer you've typed).
   const draft = useDraft(props.card.id)
-  return <CardForm draft={draft} {...props} />
+  return <CardForm key={props.card.id} draft={draft} {...props} />
 }
 
 function CardForm({ card, onDone, draft, hideContext }: Props & { draft?: StoredDraft }) {
   const actions = useCardActions()
-  const [picked, setPicked] = useState<string | null>(draft?.picked ?? null)
-  const [mode, setMode] = useState<Mode>(draft?.mode ?? "reply")
+  // What you typed or picked and never sent comes back from this device (saved-drafts.ts); a failed send's draft wins.
+  const saveKey = draftKey.card(card.id)
+  const [saved] = useState(() => loadDraft(saveKey))
+  const [picked, setPicked] = useState<string | null>(draft?.picked ?? saved?.picked ?? null)
+  const [mode, setMode] = useState<Mode>(draft?.mode ?? saved?.mode ?? "reply")
+  useEffect(() => saveDraft(saveKey, { picked, mode }), [saveKey, picked, mode])
   const [typed, setTyped] = useState(false)
   // "Other…" was tapped: skip the choices and write your own answer.
   const [own, setOwn] = useState(false)
@@ -122,6 +127,7 @@ function CardForm({ card, onDone, draft, hideContext }: Props & { draft?: Stored
   const answer = (choice?: string, text?: string, via: "tap" | "text" | "voice" = "tap", voice?: VoiceNote, images?: PendingImage[]) => {
     // For offers, "No" is a decline, so it's remembered.
     if (card.type === "offer" && choice === "No" && !text && !images?.length) return setDeclineOpen(true)
+    discardDraft(saveKey)
     clearDraft(card.id)
     actions.answer.mutate({
       id: card.id,
@@ -144,6 +150,7 @@ function CardForm({ card, onDone, draft, hideContext }: Props & { draft?: Stored
   }
 
   const decline = () => {
+    discardDraft(saveKey)
     clearDraft(card.id)
     actions.decline.mutate({ id: card.id, reason: reason.trim() || undefined })
     setDeclineOpen(false)
@@ -157,6 +164,7 @@ function CardForm({ card, onDone, draft, hideContext }: Props & { draft?: Stored
   }
 
   const defer = (until: number, label: string) => {
+    discardDraft(saveKey)
     clearDraft(card.id)
     actions.defer.mutate({ id: card.id, until, from: "card" })
     setPickOpen(false)
@@ -170,6 +178,7 @@ function CardForm({ card, onDone, draft, hideContext }: Props & { draft?: Stored
 
   const send = (text: string, via: "text" | "voice", voice?: VoiceNote, images?: PendingImage[]) => {
     clearDraft(card.id)
+    discardDraft(saveKey)
     if (mode === "ask") {
       actions.moreInfo.mutate({ id: card.id, question: text, via, voice })
       sent("more", "Asked")
@@ -361,6 +370,7 @@ function CardForm({ card, onDone, draft, hideContext }: Props & { draft?: Stored
                 submitLabel={mode === "reply" && picked ? "Send with note" : m.send}
                 seed={draft && { n: draft.n, text: draft.text }}
                 onTyped={setTyped}
+                saveKey={saveKey}
                 attach={mode === "reply" || mode === "note"}
                 onSubmit={send}
               />

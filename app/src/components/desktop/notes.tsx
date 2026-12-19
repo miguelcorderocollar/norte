@@ -16,6 +16,7 @@ import { Icon } from "../icons"
 import { TagFilter, type TagFilterValue } from "../note-tag"
 import { NoteBack, NoteComment, NoteDetail, NoteRow, useCloseNote, useOpenNote } from "../note-view"
 import { VoiceInput } from "../voice-input"
+import { draftKey } from "@/lib/saved-drafts"
 import { detailPane, focusReply, press, useKeys } from "./keys"
 import { EmptyDetail, GroupLabel, ListPane, PaneTitle, rowClass, TwoPane, usePaneEnter, useRowInView } from "./panes"
 import { FlipList } from "../flip-list"
@@ -222,6 +223,7 @@ function Thread({ id, composeKey }: { id: number; composeKey?: string }) {
             {thread.status === "open" && (
               <footer ref={dock} data-composer="note" className="shrink-0 border-t bg-background px-4 py-3">
                 <VoiceInput
+                  saveKey={draftKey.thread(id)}
                   placeholder="Add a note"
                   submitLabel="Add"
                   rows={1}

@@ -21,6 +21,7 @@ import { NoteTagChip } from "./note-tag"
 import { RelationChips } from "./relation-chips"
 import { STATUS_STYLE } from "./status-badge"
 import { VoiceInput } from "./voice-input"
+import { draftKey } from "@/lib/saved-drafts"
 
 /** A thread is a list of notes; one note opens at `/notes/<thread>#i<note>`. A link to a comment (`#c<id>`) opens its note. */
 export const noteHref = (item: Pick<FeedbackItem, "id" | "threadId">, search = "") => `/notes/${item.threadId}${search}#i${item.id}`
@@ -272,6 +273,7 @@ export function NoteComment({ item }: { item: FeedbackItem }) {
   const actions = useFeedbackActions()
   return (
     <VoiceInput
+      saveKey={draftKey.comment(item.id)}
       placeholder="Comment"
       submitLabel="Comment"
       rows={1}

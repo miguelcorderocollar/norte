@@ -7,6 +7,7 @@ import { COUNT_ICON, CountChip, ThreadChips, Updated } from "@/components/count-
 import { Icon } from "@/components/icons"
 import { Marked } from "@/components/search"
 import { VoiceInput } from "@/components/voice-input"
+import { draftKey } from "@/lib/saved-drafts"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
@@ -382,6 +383,7 @@ export function ThreadPage() {
 
       {thread.status === "open" && (
         <VoiceInput
+          saveKey={draftKey.thread(id)}
           placeholder="Add a note: something you noticed, liked, or want changed"
           submitLabel="Add"
           attach
