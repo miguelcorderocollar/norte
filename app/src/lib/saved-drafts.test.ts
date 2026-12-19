@@ -12,15 +12,29 @@ const fake = {
 }
 vi.stubGlobal("localStorage", fake)
 
-const { clearAllDrafts, discardDraft, draftKey, loadDraft, pruneDrafts, saveDraft } = await import("./saved-drafts")
+const {
+  allowDraft,
+  discardDraft,
+  loadDraft,
+  pruneDrafts,
+  saveDraft,
+  setDraftOwner,
+} = await import("./saved-drafts")
 const DAY = 24 * 60 * 60 * 1000
 
-beforeEach(() => store.clear())
+beforeEach(() => {
+  store.clear()
+  setDraftOwner("a@example.com")
+})
 
 describe("saved drafts", () => {
   it("saves and loads text, mode and pick", () => {
     saveDraft("card:1", { text: "hello", picked: "Yes", mode: "ask" })
-    expect(loadDraft("card:1")).toMatchObject({ text: "hello", picked: "Yes", mode: "ask" })
+    expect(loadDraft("card:1")).toMatchObject({
+      text: "hello",
+      picked: "Yes",
+      mode: "ask",
+    })
     expect(store.has("norte:draft:card:1")).toBe(true)
   })
 
@@ -70,24 +84,58 @@ describe("saved drafts", () => {
     expect(store.has("norte:draft:bad")).toBe(false)
   })
 
-  it("clears every draft and nothing else", () => {
-    saveDraft(draftKey.card(1), { text: "a" })
-    saveDraft(draftKey.thread(2), { text: "b" })
-    store.set("norte-note-outbox", "[]")
-    clearAllDrafts()
-    expect([...store.keys()]).toEqual(["norte-note-outbox"])
+  it("does not save a discarded draft again until it is edited", () => {
+    saveDraft("card:1", { text: "hello" })
+    discardDraft("card:1")
+    saveDraft("card:1", { text: "hello" }) // a form closing writes its text back
+    expect(loadDraft("card:1")).toBeNull()
+    allowDraft("card:1")
+    saveDraft("card:1", { text: "hello again" })
+    expect(loadDraft("card:1")?.text).toBe("hello again")
   })
 
-  it("works without storage", () => {
+  it("drops another person's drafts", () => {
+    saveDraft("card:1", { text: "mine" })
+    setDraftOwner("b@example.com")
+    expect(loadDraft("card:1")).toBeNull()
+    saveDraft("card:1", { text: "theirs" })
+    expect(loadDraft("card:1")?.text).toBe("theirs")
+  })
+
+  it("works without storage", async () => {
+    vi.resetModules()
+    const m = await import("./saved-drafts")
+    m.setDraftOwner("a@example.com")
     const broken = () => {
       throw new Error("blocked")
     }
-    vi.stubGlobal("localStorage", { getItem: broken, setItem: broken, removeItem: broken, key: broken, get length(): number { return broken() } })
-    expect(() => saveDraft("card:1", { text: "a" })).not.toThrow()
-    expect(loadDraft("card:1")).toBeNull()
-    expect(() => discardDraft("card:1")).not.toThrow()
-    expect(() => clearAllDrafts()).not.toThrow()
-    expect(() => pruneDrafts()).not.toThrow()
+    vi.stubGlobal("localStorage", {
+      getItem: broken,
+      setItem: broken,
+      removeItem: broken,
+      key: broken,
+      get length(): number {
+        return broken()
+      },
+    })
+    expect(() => m.saveDraft("card:1", { text: "a" })).not.toThrow()
+    expect(m.loadDraft("card:1")).toBeNull()
+    expect(() => m.discardDraft("card:1")).not.toThrow()
+    expect(() => m.clearAllDrafts()).not.toThrow()
+    expect(() => m.pruneDrafts()).not.toThrow()
     vi.stubGlobal("localStorage", fake)
+  })
+
+  it("clears every draft, and nothing is saved again after sign-out", async () => {
+    vi.resetModules()
+    const m = await import("./saved-drafts")
+    m.setDraftOwner("a@example.com")
+    m.saveDraft(m.draftKey.card(1), { text: "a" })
+    m.saveDraft(m.draftKey.thread(2), { text: "b" })
+    store.set("norte-note-outbox", "[]")
+    m.clearAllDrafts()
+    expect([...store.keys()]).toEqual(["norte-note-outbox"])
+    m.saveDraft(m.draftKey.card(1), { text: "written back by a closing form" })
+    expect([...store.keys()]).toEqual(["norte-note-outbox"])
   })
 })

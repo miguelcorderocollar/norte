@@ -9,7 +9,7 @@ import { Icon } from "./icons"
 import { AttachButton, PendingThumbs } from "./attachments"
 import { useMe } from "@/lib/api"
 import { useImagePasteDrop } from "@/lib/image-input"
-import { discardDraft, loadDraft, saveDraft } from "@/lib/saved-drafts"
+import { allowDraft, discardDraft, loadDraft, saveDraft } from "@/lib/saved-drafts"
 import type { PendingImage } from "@/lib/attachments"
 
 type Props = {
@@ -69,9 +69,10 @@ export function VoiceInput({ placeholder = "Type, or tap the mic and talk", subm
   useEffect(() => onTyped?.(hasText), [hasText, onTyped])
   const [usedVoice, setUsedVoice] = useState(false)
   const onText = useCallback((t: string) => {
+    if (saveKey) allowDraft(saveKey)
     setText((cur) => (cur.trim() ? `${cur.trim()} ${t}` : t))
     setUsedVoice(true)
-  }, [])
+  }, [saveKey])
   const onError = useCallback((m: string) => toast.add({ title: "Voice note", description: m, type: "error" }), [])
   const sendVoice = useCallback(
     (blob: Blob) => {
@@ -100,6 +101,7 @@ export function VoiceInput({ placeholder = "Type, or tap the mic and talk", subm
     setImages([])
     setUsedVoice(false)
     Promise.resolve(onSubmit(t, via, undefined, imgs.length ? imgs : undefined)).catch(() => {
+      if (saveKey) allowDraft(saveKey)
       setText((cur) => cur || t)
       setImages((cur) => (cur.length ? cur : imgs))
     })
@@ -133,7 +135,10 @@ export function VoiceInput({ placeholder = "Type, or tap the mic and talk", subm
       <InputGroupTextarea
         value={text}
         onPaste={onPaste}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => {
+          if (saveKey) allowDraft(saveKey)
+          setText(e.target.value)
+        }}
         placeholder={recording ? `Listening… tap ${submitLabel} to send, or Stop to edit first` : transcribing ? "Turning your note into text…" : placeholder}
         rows={rows}
         autoFocus={autoFocus}

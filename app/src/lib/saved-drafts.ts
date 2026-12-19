@@ -5,6 +5,35 @@
 const PREFIX = "norte:draft:"
 const MAX_AGE = 30 * 24 * 60 * 60 * 1000
 
+const OWNER_KEY = "norte:draft-owner"
+// Who the drafts on this device belong to. Nothing is read or saved until the app knows who is signed in.
+let owner: string | null = null
+// Keys discarded (sent, answered, snoozed) and not edited since: a form closing must not write them back.
+const discarded = new Set<string>()
+// After sign-out nothing more is saved for the rest of this page's life.
+let locked = false
+
+/** Call with the signed-in person's email (null in local dev). A different person than last time: every saved draft goes. */
+export function setDraftOwner(email: string | null) {
+  let h = 5381
+  for (const c of email ?? "dev") h = ((h << 5) + h + c.charCodeAt(0)) | 0
+  const tag = String(h >>> 0)
+  if (owner === tag) return
+  owner = tag
+  discarded.clear()
+  try {
+    if (localStorage.getItem(OWNER_KEY) !== tag) {
+      removeAll()
+      localStorage.setItem(OWNER_KEY, tag)
+    }
+  } catch {
+    // No storage: nothing is saved anyway.
+  }
+}
+
+/** The user edited this box again, so it may be saved again. */
+export const allowDraft = (key: string) => void discarded.delete(key)
+
 export type SavedDraft = { text?: string; mode?: "ask" | "note"; picked?: string | null; at: number }
 
 export const draftKey = {
@@ -30,6 +59,7 @@ const parse = (raw: string | null, now: number): SavedDraft | null => {
 }
 
 export function loadDraft(key: string, now = Date.now()): SavedDraft | null {
+  if (!owner || locked) return null
   try {
     return parse(localStorage.getItem(PREFIX + key), now)
   } catch {
@@ -38,6 +68,7 @@ export function loadDraft(key: string, now = Date.now()): SavedDraft | null {
 }
 
 export function discardDraft(key: string) {
+  discarded.add(key)
   try {
     localStorage.removeItem(PREFIX + key)
   } catch {
@@ -47,6 +78,7 @@ export function discardDraft(key: string) {
 
 /** Merge `patch` into the saved draft. A draft with no text, no pick and no mode is removed. Writes nothing if nothing changed. */
 export function saveDraft(key: string, patch: { text?: string; mode?: "reply" | "ask" | "note"; picked?: string | null }, now = Date.now()) {
+  if (!owner || locked || discarded.has(key)) return
   try {
     const cur = loadDraft(key, now)
     const next: SavedDraft = { at: now }
@@ -64,8 +96,7 @@ export function saveDraft(key: string, patch: { text?: string; mode?: "reply" | 
   }
 }
 
-/** Every saved draft, on sign-out. */
-export function clearAllDrafts() {
+function removeAll() {
   try {
     const keys: string[] = []
     for (let i = 0; i < localStorage.length; i++) {
@@ -75,6 +106,17 @@ export function clearAllDrafts() {
     keys.forEach((k) => localStorage.removeItem(k))
   } catch {
     // No storage: nothing to clear.
+  }
+}
+
+/** Every saved draft, on sign-out. Nothing is saved again until the page reloads (a form closing would write its text back). */
+export function clearAllDrafts() {
+  locked = true
+  removeAll()
+  try {
+    localStorage.removeItem(OWNER_KEY)
+  } catch {
+    // No storage.
   }
 }
 

@@ -14,7 +14,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { toast } from "@/components/ui/toast"
 import { useCardActions } from "@/lib/api"
 import { clearDraft, useDraft, type StoredDraft } from "@/lib/drafts"
-import { discardDraft, draftKey, loadDraft, saveDraft } from "@/lib/saved-drafts"
+import { allowDraft, discardDraft, draftKey, loadDraft, saveDraft } from "@/lib/saved-drafts"
 import { ago, snoozeQuick, toLocalInput, when } from "@/lib/time"
 import { cn } from "@/lib/utils"
 import { sent } from "@/lib/sounds"
@@ -96,7 +96,11 @@ function CardForm({ card, onDone, draft, hideContext }: Props & { draft?: Stored
   const [saved] = useState(() => loadDraft(saveKey))
   const [picked, setPicked] = useState<string | null>(draft?.picked ?? saved?.picked ?? null)
   const [mode, setMode] = useState<Mode>(draft?.mode ?? saved?.mode ?? "reply")
-  useEffect(() => saveDraft(saveKey, { picked, mode }), [saveKey, picked, mode])
+  useEffect(() => {
+    // Picking or switching mode is an edit; the reset after a send (nothing picked, replying) is not.
+    if (picked || mode !== "reply") allowDraft(saveKey)
+    saveDraft(saveKey, { picked, mode })
+  }, [saveKey, picked, mode])
   const [typed, setTyped] = useState(false)
   // "Other…" was tapped: skip the choices and write your own answer.
   const [own, setOwn] = useState(false)
