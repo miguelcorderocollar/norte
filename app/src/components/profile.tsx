@@ -15,6 +15,7 @@ import { api, useMe, useProfile, useProjects, type Me } from "@/lib/api"
 import { authClient } from "@/lib/auth"
 import { ABOUT_PATH, PRIVACY_PATH, rememberSignedIn } from "@/lib/entry"
 import { clearNoteOutbox } from "@/lib/note-outbox"
+import { clearAllDrafts } from "@/lib/saved-drafts"
 import { persister } from "@/lib/offline"
 import { cn } from "@/lib/utils"
 
@@ -225,6 +226,7 @@ function SignOut() {
           qc.clear()
           persister.removeClient()
           clearNoteOutbox()
+          clearAllDrafts()
           rememberSignedIn(false)
         }
         location.href = "/"

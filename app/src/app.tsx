@@ -11,6 +11,7 @@ import { Toaster } from "@/components/ui/toast"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { registerServiceWorker } from "@/lib/push"
 import { CardsScreen, NotesScreen, prefetchDesktop, ProjectsScreen, SettingsScreen } from "@/components/desktop/routes"
+import { pruneDrafts, setDraftOwner } from "@/lib/saved-drafts"
 import { DESKTOP_QUERY } from "@/lib/use-desktop"
 import { FocusPage } from "@/pages/focus"
 import { HomePage } from "@/pages/home"
@@ -52,6 +53,8 @@ function Gate({ children }: { children: React.ReactNode }) {
   // The dev switch also wins over a `me` kept from a moment ago.
   const signedOut = devSignedOut() || (me.error instanceof ApiError && me.error.status === 401)
   const signedIn = !!me.data && !signedOut
+  // Saved drafts belong to one person: another account on this browser starts clean. Set while rendering, before any form reads its draft.
+  if (signedIn) setDraftOwner(me.data?.user?.email ?? null)
   useEffect(() => {
     if (signedIn || signedOut) rememberSignedIn(signedIn)
   }, [signedIn, signedOut])
@@ -91,6 +94,7 @@ let started = false
 
 /** Put the app in the page. Loading this file does nothing by itself, so the promo page can fetch it ahead of time. */
 export function mount(root: Root) {
+  pruneDrafts()
   if (!started) {
     started = true
     registerOfflineMutations(queryClient)
