@@ -2,6 +2,7 @@ import { memo, useEffect, useState } from "react"
 import ReactMarkdown, { type Components } from "react-markdown"
 import remarkGfm from "remark-gfm"
 import { cn } from "cn"
+import { splitListsFromText } from "@/lib/markdown-lists"
 import { Viewer, type ViewerItem } from "./markdown-viewer"
 
 type Open = (item: ViewerItem) => void
@@ -102,7 +103,7 @@ function MarkdownRender({ children, className }: { children: string; className?:
     <div className={cn("break-words", className)}>
       {/* No rehype-raw: HTML in the text is shown as text, never run. Default URL filtering drops javascript: links. */}
       <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
-        {children}
+        {splitListsFromText(children)}
       </ReactMarkdown>
       {item && <Viewer item={item} onClose={() => setItem(null)} />}
     </div>
