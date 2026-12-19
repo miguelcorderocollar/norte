@@ -36,6 +36,15 @@ export function guidelinesNotice(
   return { text, stamp }
 }
 
+/** Images past this many on a card get a gentle note. Not a limit: the hard cap is elsewhere. */
+export const IMAGES_NOTE_AFTER = 3
+
+/** `ask` reply note: more than three images. Note only; the card is still created. */
+export function imageCountNote(count: number): string {
+  if (count <= IMAGES_NOTE_AFTER) return ""
+  return `\n\nHeads up: This card has ${count} images. Usually one is enough to decide, and three is plenty. The card was created as is. Next time attach only the ones that show something different, and say why in details.`
+}
+
 /** `ask` reply note: building project, card looks reversible. Warn only; never reject. */
 export function stageWarning(stage: ProjectStage | undefined, kind: string | undefined, effort: string | undefined): string {
   if (stage !== "building") return ""

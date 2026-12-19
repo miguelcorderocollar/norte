@@ -2,7 +2,7 @@ import { McpServer, type ToolCallback } from "@modelcontextprotocol/sdk/server/m
 import { objectFromShape, type AnyObjectSchema, type ZodRawShapeCompat } from "@modelcontextprotocol/sdk/server/zod-compat.js"
 import { ListToolsRequestSchema, type ListToolsResult, type ToolAnnotations } from "@modelcontextprotocol/sdk/types.js"
 import { actorWarning, taskChoicesWarning } from "./choices"
-import { STAGE_TEXT, autonomyText, stageWarning } from "./stage"
+import { STAGE_TEXT, autonomyText, imageCountNote, stageWarning } from "./stage"
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js"
 import { CfWorkerJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/cfworker"
 import { z } from "zod"
@@ -191,7 +191,7 @@ const linkInput = z
   ])
   .refine((v) => normalizeLink(v) !== null, "Links must be http(s) URLs")
 
-const IMAGES_HELP = `Up to ${MAX_PER_TARGET} in all (with attachment_ids), each at most ${MAX_FILE_BYTES / 1024 / 1024} MB. PNG, JPEG, WebP or GIF; the bytes are checked. Uploads have daily and monthly limits, so send only what helps.`
+const IMAGES_HELP = `Up to ${MAX_PER_TARGET} in all (with attachment_ids), each at most ${MAX_FILE_BYTES / 1024 / 1024} MB. PNG, JPEG, WebP or GIF; the bytes are checked. Uploads have daily and monthly limits. Attach the fewest images that let the user decide: usually one, at most three.`
 /** How an agent should send an image: upload the file over HTTP, then pass its id. Base64 in the call is a fallback. */
 const UPLOAD_HOW = `Preferred: upload the file first with the norte skill's helper (\`~/.agents/skills/norte/scripts/norte-upload.sh shot.png\` prints an id; it resizes to about 1600 px WebP and uses your Norte key), or POST the raw bytes to /api/attachments with your bearer token and the image's Content-Type, then pass the ids in \`attachment_ids\`. Uploads not attached within a day are removed.`
 // Cap the base64 text before it is decoded: 3 MB of bytes is about 4 MB of base64, plus room for a data: prefix and line breaks.
@@ -491,7 +491,7 @@ If the user already declined or answered something similar, you get that back in
       }
       if ((pre.images.length || pre.ids.length) && r.outcome !== "created")
         imageNote = `\nThe images weren't attached: no new card was made.${pre.ids.length ? " Your uploads stay pending for a day; pass the same attachment_ids to update_card to add them to a card." : ""}`
-      return text(msg + imageNote + (r.outcome === "created" ? (r.relationErrors?.length ? `\nNot related: ${r.relationErrors.join(" ")}` : "") + actorWarning(choices) + taskChoicesWarning(a.type, a.choices) + stageWarning(stage, a.kind, a.effort) : "") + (await foot(a.project)))
+      return text(msg + imageNote + (r.outcome === "created" ? (r.relationErrors?.length ? `\nNot related: ${r.relationErrors.join(" ")}` : "") + actorWarning(choices) + taskChoicesWarning(a.type, a.choices) + stageWarning(stage, a.kind, a.effort) + imageCountNote((a.attachments?.length ?? 0) + (a.attachment_ids?.length ?? 0)) : "") + (await foot(a.project)))
     },
   )
 
@@ -1027,7 +1027,7 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
     "feedback_reply",
     () => ({
       title: "Reply on a feedback item",
-      description: `Comment on an item (a question back, or what you did). The user sees agent comments highlighted. \`attachment_ids\` adds images you uploaded, e.g. a screenshot of the fix. ${UPLOAD_HOW}`,
+      description: `Comment on an item (a question back, or what you did). The user sees agent comments highlighted. \`attachment_ids\` adds images you uploaded, e.g. one screenshot of the fix. Attach only what is needed: usually one, at most three. ${UPLOAD_HOW}`,
       inputSchema: {
         item_id: z.number().int(),
         body: z.string().min(1),
