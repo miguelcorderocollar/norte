@@ -118,7 +118,7 @@ Outcomes:
 
 **Link the work.** When a card or a feedback item leads to an issue or PR, call `link` (`card_id` or `feedback_item_id`, the URL, and `state` open / merged / closed if you know it). It works on a card in any status, so do it when you open the PR, and again when it merges (same URL: it updates, it doesn't duplicate). The user sees where their answer went, and the next agent can find the card behind a PR.
 
-**Images.** The user can add photos to notes, comments and card answers, and you can attach screenshots to a new card (`ask`), to a card that is still waiting (`update_card`), or to a reply (`feedback_reply`). Two steps: upload the file, then pass its id.
+**Images.** The user can add photos to notes, comments and card answers, and you can attach screenshots to a new card (`ask`), to a card that is still waiting (`update_card`), or to a reply (`feedback_reply`). Attach the fewest images that let the user decide: usually one, at most three. Prefer one shot of the main change over every theme and width. More only when each shows something the others don't, and say why in `details`. Two steps: upload the file, then pass its id.
 
 ```bash
 ~/.agents/skills/norte/scripts/norte-upload.sh shot.png           # prints an id; several files print one id each

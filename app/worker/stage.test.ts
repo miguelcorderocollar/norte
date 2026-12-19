@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { guidelinesNotice, guidelinesStamp, stageWarning } from "./stage"
+import { guidelinesNotice, guidelinesStamp, imageCountNote, stageWarning } from "./stage"
 
 const p = { id: "norte", stage: "building" as const, guidelines: "Just decide small things." }
 
@@ -33,5 +33,16 @@ describe("stageWarning", () => {
     expect(stageWarning("building", "money", "tap")).toBe("")
     expect(stageWarning("building", "design", "think")).toBe("")
     expect(stageWarning(undefined, "design", "tap")).toBe("")
+  })
+})
+
+describe("imageCountNote", () => {
+  it("stays quiet for up to three images", () => {
+    expect(imageCountNote(0)).toBe("")
+    expect(imageCountNote(3)).toBe("")
+  })
+  it("adds a gentle note for four or more, without refusing", () => {
+    expect(imageCountNote(4)).toContain("4 images")
+    expect(imageCountNote(10)).toContain("The card was created as is")
   })
 })
