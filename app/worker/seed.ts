@@ -172,6 +172,7 @@ export async function seed(env: Env, reset = false, origin?: string) {
       defaultAction: "Skip the deploy check for now.",
       kind: "only_you",
       effort: "minute",
+      priority: "high",
     },
     {
       type: "task",

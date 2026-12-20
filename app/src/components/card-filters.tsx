@@ -1,7 +1,8 @@
 import { EFFORTS, KINDS, PRIORITIES } from "@shared/model"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { rememberGroup, rememberedGroup, resolveGroup, type Group } from "@/lib/card-groups"
 
-export type Group = "project" | "priority"
+export type { Group }
 
 /** The Cards filters as the address holds them. The phone sheet and the desktop popover edit the same ones. */
 export type CardFilterState = {
@@ -19,7 +20,7 @@ export function readCardFilters(params: URLSearchParams): CardFilterState {
     priorities: list("priority"),
     kinds: list("kind"),
     efforts: list("effort"),
-    group: params.get("group") === "priority" ? "priority" : "project",
+    group: resolveGroup(params.get("group"), params.get("tab") || "waiting", rememberedGroup()),
   }
 }
 
@@ -94,7 +95,14 @@ export function CardFilterFields({
         </ToggleGroup>
       </Field>
       <Field label="Group by">
-        <ToggleGroup variant="outline" size="sm" value={[value.group]} onValueChange={(v) => v[0] && set("group", v[0] === "project" ? null : String(v[0]))}>
+        <ToggleGroup variant="outline" size="sm" value={[value.group]} onValueChange={(v) => {
+            const next = v[0] as Group | undefined
+            if (!next) return
+            // Remembered on this device, and written to the address so the list (and a shared link) follows it.
+            rememberGroup(next)
+            set("group", next)
+          }}
+        >
           <ToggleGroupItem value="project">Project</ToggleGroupItem>
           <ToggleGroupItem value="priority">Priority</ToggleGroupItem>
         </ToggleGroup>

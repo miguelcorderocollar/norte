@@ -73,6 +73,8 @@ describe("feedback scope (#85)", () => {
   it("setup: the card was made and tied to the feedback item", async () => {
     const { ask } = await withData(["read"])
     expect(ask.isError).toBeFalsy()
+    // Left at the default, the reply says so and how to raise it (#253).
+    expect(text(ask)).toContain("Priority: normal. Set high with update_card")
   })
 
   it("check shows new feedback only with the feedback scope", async () => {

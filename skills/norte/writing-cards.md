@@ -127,12 +127,13 @@ After:
 
 ## Priority
 
-`priority` is `high`, `normal` (the default) or `low`. It orders the user's queue after `blocking`, and they can change it with one tap.
+`priority` is `high`, `normal` (the default) or `low`. The user's Waiting list is grouped by it (High, Normal, Low), High rows stand out, and they can change it with one tap.
 
-- **Leave it at `normal`** unless there's a reason. Most cards are normal.
-- **`high`**: waiting has a real cost. A deadline, a release, or several agents waiting on the same answer. Not "I'd like this sooner".
+- **Choose it on purpose, every card.** Don't just leave the default. The `ask` reply states the level the card got.
+- **`high`**: waiting has a real cost. A deadline, money, a release, or work (yours or other agents') waiting on the answer. Not "I'd like this sooner".
+- **`normal`**: the usual. Nothing is lost if it waits a day or two.
 - **`low`**: nice to have. Ideas, offers, polish. Fine to sit for days.
-- **It is not `blocking`.** `blocking` means work is stopped and can interrupt them. A high card never does.
+- **Very urgent = `high` plus `blocking`.** There is no fourth level. `blocking` means work is stopped now and can interrupt them; a high card that isn't blocking never does.
 - Change it later with `update_card` if things shift. `check`, `list_cards` and `get_card` show it, and the user may have changed it.
 
 ## Stage and guidelines: when not to ask
@@ -162,5 +163,5 @@ The issue holds the long context. The card is where the user decides.
 - [ ] A pick and a default with a day count
 - [ ] `kind`, `type`, `effort` set
 - [ ] `blocking` is false unless work is stopped
-- [ ] `priority` is left at normal unless waiting has a real cost (high) or it's a nice-to-have (low)
+- [ ] `priority` was chosen on purpose: high if waiting has a real cost, low for a nice-to-have, normal otherwise
 - [ ] Issue or PR linked; `details` enough to decide without it
