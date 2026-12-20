@@ -2,6 +2,7 @@ import { ArrowDown01Icon, ArrowUp01Icon } from "@hugeicons/core-free-icons"
 import { DEFAULT_PRIORITY, PRIORITIES, priorityLabel, type Card, type Priority } from "@shared/model"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { useCardActions } from "@/lib/api"
+import { BLOCKING_GROUP } from "@/lib/card-groups"
 import { cn } from "@/lib/utils"
 import { Icon } from "./icons"
 
@@ -37,6 +38,7 @@ export function urgency(card: Pick<Card, "status" | "blocking" | "priority">): "
 
 /** A priority group's name. High is in the urgent colour; Normal and Low stay quiet so they don't compete with it. */
 export function PriorityGroupName({ priority, className }: { priority: string; className?: string }) {
+  if (priority === BLOCKING_GROUP) return <span className={cn("inline-flex min-w-0 items-center gap-1 truncate font-semibold text-destructive", className)}>Blocking</span>
   const p = PRIORITIES.find((x) => x.id === priority)
   const icon = MARK_ICON[priority as Priority]
   return (
