@@ -1,13 +1,14 @@
 import { useState } from "react"
 import { Link, useLocation, useSearchParams } from "react-router"
 import { ArrowDown01Icon, FilterHorizontalIcon, Search01Icon, UnfoldLessIcon, UnfoldMoreIcon } from "@hugeicons/core-free-icons"
-import { PRIORITIES, type Card } from "@shared/model"
+import type { Card } from "@shared/model"
 import { PageHeader } from "@/components/app-shell"
 import { CardFilterFields, FilterCount, filterCount, readCardFilters, type Group } from "@/components/card-filters"
 import { CardRow } from "@/components/card-row"
 import { FlipList } from "@/components/flip-list"
 import { TaskRow } from "@/components/task-row"
 import { Icon } from "@/components/icons"
+import { PriorityGroupName } from "@/components/priority"
 import { ProjectMark } from "@/components/project-icon"
 import { Button } from "@/components/ui/button"
 import { Drawer, DrawerContent, DrawerFooter, DrawerHeader, DrawerTitle } from "@/components/ui/drawer"
@@ -16,6 +17,7 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/in
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { useCards, useProjects } from "@/lib/api"
+import { groupCards } from "@/lib/card-groups"
 import { useCollapsed } from "@/lib/collapsed"
 import { cn } from "@/lib/utils"
 
@@ -29,19 +31,7 @@ export const STATUS_TABS = {
 export type Tab = keyof typeof STATUS_TABS
 
 export type { Group }
-
-/** Cards in groups, each group in the order of the list (projects by first appearance, priorities high to low). */
-export function groupCards(cards: Card[], by: Group) {
-  const groups = new Map<string, { key: string; cards: Card[] }>()
-  for (const c of cards) {
-    const key = by === "project" ? c.projectId : c.priority
-    if (!groups.has(key)) groups.set(key, { key, cards: [] })
-    groups.get(key)!.cards.push(c)
-  }
-  const list = [...groups.values()]
-  if (by === "priority") list.sort((a, b) => PRIORITIES.findIndex((p) => p.id === a.key) - PRIORITIES.findIndex((p) => p.id === b.key))
-  return list
-}
+export { groupCards }
 
 /** The Cards filters as the one-at-a-time deck reads them, so "Answer" goes through the cards on screen. */
 export function deckSearch(params: URLSearchParams) {
@@ -61,7 +51,7 @@ function GroupHeader({ by, group, folded, onToggle }: { by: Group; group: { key:
     <h2 className="pt-2">
       <button type="button" aria-expanded={!folded} onClick={onToggle} className="flex min-h-9 w-full items-center gap-2 rounded-lg px-1 text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
         {by === "project" && <ProjectMark name={first.projectName} icon={first.projectIcon} accent={first.projectAccent} imageUrl={first.projectIconUrl} />}
-        <span className="truncate font-heading text-sm font-medium">{by === "project" ? first.projectName : `${PRIORITIES.find((p) => p.id === group.key)?.label ?? group.key} priority`}</span>
+        {by === "project" ? <span className="truncate font-heading text-sm font-medium">{first.projectName}</span> : <PriorityGroupName priority={group.key} className="font-heading text-sm font-medium" />}
         <span className="text-xs text-muted-foreground">{group.cards.length}</span>
         <Icon icon={ArrowDown01Icon} size={16} className={cn("ml-auto text-muted-foreground transition-transform duration-150", folded && "-rotate-90")} />
       </button>

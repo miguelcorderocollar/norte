@@ -65,6 +65,8 @@ Values live in `design/brand/tokens.mjs`. Token names match `app/src/index.css` 
 | `brand` | `#0B6A8C` | `#66C7E8` |
 | `brand-foreground` | `#FFFFFF` | `#04222E` |
 | `brand-soft` | `#DCEFF6` | `#123442` |
+| `urgent` | `#9A5800` | `#F2B33D` |
+| `urgent-soft` | `#FFF4DE` | `#2A2211` |
 | `chart-1` | `#0B6A8C` | `#66C7E8` |
 | `chart-2` | `#2A8FB5` | `#2F93B8` |
 | `chart-3` | `#3D5A80` | `#9DB4E0` |
@@ -85,6 +87,7 @@ How to use them:
 - **`accent` / `brand-soft`**: a selected or highlighted row, a soft status chip.
 - **`destructive`**: what is holding work up, errors, and the Decline button. Nothing else is red.
 - **`state-open`, `state-merged`, `state-closed`**: the icon and state word on PR and issue link chips (green, violet, rose). A draft PR is `muted-foreground`; no known state stays neutral. They sit apart from `destructive`: a closed PR is not holding anything up.
+- **`urgent` / `urgent-soft`**: High priority only (#253): the "High" word and arrow, the amber bar on a High row, the High group's name, and the High chip on the card screen. Blocking stays `destructive` and wins when a card is both.
 - **`secondary` / `muted`**: quiet fills: secondary buttons, segmented controls, avatars, neutral chips.
 - **`border`**: hairlines: dividers and the edge of cards and lists. Decorative.
 - **`input`**: the outline of anything you type in or toggle: fields, checkboxes, the switch's off track. It passes 3:1.
@@ -114,6 +117,9 @@ Measured by `node design/brand/contrast.mjs` (WCAG 2.x). Text pairs need 4.5:1; 
 | brand on card | `#0B6A8C` on `#FFFFFF` | 6.08:1 | 4.5:1 | pass | brand text and links on cards (agent's pick) |
 | brand-foreground on brand | `#FFFFFF` on `#0B6A8C` | 6.08:1 | 4.5:1 | pass | text on brand fills |
 | accent-foreground on brand-soft | `#084B64` on `#DCEFF6` | 8.05:1 | 4.5:1 | pass | text on soft brand fills |
+| urgent on background | `#9A5800` on `#F3F5F6` | 5.09:1 | 4.5:1 | pass | High priority label on the page |
+| urgent on card | `#9A5800` on `#FFFFFF` | 5.57:1 | 4.5:1 | pass | High priority label and bar on cards |
+| urgent on urgent-soft | `#9A5800` on `#FFF4DE` | 5.11:1 | 4.5:1 | pass | High priority label on its soft fill |
 | sidebar-foreground on sidebar | `#14191C` on `#FFFFFF` | 17.71:1 | 4.5:1 | pass | sidebar text |
 | sidebar-primary-foreground on sidebar-primary | `#FFFFFF` on `#0B6A8C` | 6.08:1 | 4.5:1 | pass | sidebar active item |
 | sidebar-accent-foreground on sidebar-accent | `#084B64` on `#DCEFF6` | 8.05:1 | 4.5:1 | pass | sidebar hovered item |
@@ -152,6 +158,9 @@ Measured by `node design/brand/contrast.mjs` (WCAG 2.x). Text pairs need 4.5:1; 
 | brand on card | `#66C7E8` on `#181D20` | 8.82:1 | 4.5:1 | pass | brand text and links on cards (agent's pick) |
 | brand-foreground on brand | `#04222E` on `#66C7E8` | 8.56:1 | 4.5:1 | pass | text on brand fills |
 | accent-foreground on brand-soft | `#B6E6F6` on `#123442` | 9.80:1 | 4.5:1 | pass | text on soft brand fills |
+| urgent on background | `#F2B33D` on `#101416` | 9.96:1 | 4.5:1 | pass | High priority label on the page |
+| urgent on card | `#F2B33D` on `#181D20` | 9.14:1 | 4.5:1 | pass | High priority label and bar on cards |
+| urgent on urgent-soft | `#F2B33D` on `#2A2211` | 8.46:1 | 4.5:1 | pass | High priority label on its soft fill |
 | sidebar-foreground on sidebar | `#EDF2F4` on `#181D20` | 15.06:1 | 4.5:1 | pass | sidebar text |
 | sidebar-primary-foreground on sidebar-primary | `#04222E` on `#66C7E8` | 8.56:1 | 4.5:1 | pass | sidebar active item |
 | sidebar-accent-foreground on sidebar-accent | `#B6E6F6` on `#123442` | 9.80:1 | 4.5:1 | pass | sidebar hovered item |

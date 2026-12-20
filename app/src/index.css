@@ -72,6 +72,8 @@
     --color-state-open: var(--state-open);
     --color-state-merged: var(--state-merged);
     --color-state-closed: var(--state-closed);
+    --color-urgent: var(--urgent);
+    --color-urgent-soft: var(--urgent-soft);
     /* docs/brand.md: 8px controls, 12px blocks, 16px sheet tops. Nothing rounder. */
     --radius-sm: calc(var(--radius) * 0.5);
     --radius-md: calc(var(--radius) * 0.75);
@@ -114,6 +116,8 @@
     --state-open: #1A7A3E;
     --state-merged: #7A3FD1;
     --state-closed: #B4303F;
+    --urgent: #9A5800;
+    --urgent-soft: #FFF4DE;
     --sidebar: #FFFFFF;
     --sidebar-foreground: #14191C;
     --sidebar-primary: #0B6A8C;
@@ -154,6 +158,8 @@
     --state-open: #4FC987;
     --state-merged: #B79CFF;
     --state-closed: #FF8FA0;
+    --urgent: #F2B33D;
+    --urgent-soft: #2A2211;
     --sidebar: #181D20;
     --sidebar-foreground: #EDF2F4;
     --sidebar-primary: #66C7E8;

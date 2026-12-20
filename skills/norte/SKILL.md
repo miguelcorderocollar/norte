@@ -70,7 +70,7 @@ The user should be able to answer in seconds, on a phone, without opening links.
 | `kind` | `direction`, `architecture` (also how something is implemented), `design`, `review`, `ideas` or `only_you` (accounts, keys, money: things only the user can do). Old `code` and `practical` still work. |
 | `effort` | `tap` (seconds), `minute` (a short answer) or `think` (needs a calm moment). |
 | `blocking` | `true` only if work is actually stopped. It may interrupt them. |
-| `priority` | `high`, `normal` (default) or `low`. Orders their queue after blocking. High only when waiting has a real cost; low for nice-to-haves. Not the same as blocking. Change it with `update_card`. |
+| `priority` | `high`, `normal` (default) or `low`. Choose it on purpose for every card: their list groups by it and High stands out. `high` when waiting has a real cost (a deadline, money, a release, work waiting on the answer); `low` for nice-to-haves. Very urgent = `high` plus `blocking`. The `ask` reply says the level; change it with `update_card`. |
 | `type` | `question`, `offer` ("I could do X; want it?"), `approval` ("ready; OK?") or `task` (a to-do only the user can do, like "Test push on your phone"; they tap Done or Can't do, with an optional note, or snoozes it. Put the steps in `details`; `check` shows the outcome). |
 
 In choices, name who acts ("User merges" / "Agent merges"), never "I" or "you". Link the issue that holds the long context; keep enough in `details` to decide on the phone.

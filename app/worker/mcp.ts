@@ -17,7 +17,7 @@ import {
   normalizeKind,
   NOTE_TAGS,
   KINDS,
-  PRIORITIES,
+  type Priority,
   PRIORITY_IDS,
   MARK_CLOSE,
   MARK_OPEN,
@@ -100,7 +100,14 @@ const AGENT_STATUS: Record<CardStatus, string> = {
   needs_info: "The user wants more context",
 }
 
-const PRIORITY_HELP = `How much it matters to the user, which orders their queue after blocking. ${PRIORITIES.map((p) => `${p.id}: ${p.hint}`).join(". ")}. Default ${DEFAULT_PRIORITY}: leave it unless there's a reason. High is for decisions with real cost if they wait (a deadline, a release, many agents waiting on the same answer); low for nice-to-haves and ideas. It is not "blocking": that means work is stopped.`
+const PRIORITY_HELP = `Choose it on purpose for every card: it orders the user's queue (after blocking) and High stands out in their list. high: waiting has a real cost: a deadline, money, a release, or work (yours or other agents') waiting on the answer. normal: the usual, no cost to waiting a day or two. low: nice-to-haves and ideas. Very urgent is high plus blocking (blocking = work is stopped now). Default ${DEFAULT_PRIORITY}.`
+
+/** One line in the \`ask\` reply that says the level the card got, so an agent that left it at the default notices (#253). */
+export function priorityLine(priority: Priority) {
+  return priority === DEFAULT_PRIORITY
+    ? `Priority: ${priority}. Set high with update_card if waiting has a real cost (a deadline, money, work waiting).`
+    : `Priority: ${priority}.`
+}
 
 function fmtDate(ms: number) {
   return new Date(ms).toISOString().slice(0, 16).replace("T", " ") + " UTC"
@@ -390,7 +397,7 @@ export function buildServer(env: Env, client: McpClient, ctx: ExecutionContext, 
       title: "Ask the user something",
       description: `Put a card in front of the user: a question, an offer of work, an approval, or a task (a to-do for the user). Returns immediately; never wait for the answer. They answer from their phone later, and any agent working on this project picks the answer up via \`check\`.
 Write it so it can be answered in seconds without opening links: one-sentence ask, ≤2 lines of why, 2–4 choices with your pick, and a default you'll apply if nobody answers.
-Key rules (full guide: skills/norte/writing-cards.md): every choice names who acts ("User merges" / "Agent merges"), never "I" or "you", because they read choices out of context. Put long context in an issue and link it in \`links\`; keep enough in \`details\` to decide on the phone. No jargon. Use blocking only when work is stopped. Leave priority at normal unless there's a reason (see the priority field).
+Key rules (full guide: skills/norte/writing-cards.md): every choice names who acts ("User merges" / "Agent merges"), never "I" or "you", because they read choices out of context. Put long context in an issue and link it in \`links\`; keep enough in \`details\` to decide on the phone. No jargon. Use blocking only when work is stopped. Choose a priority on purpose: high when waiting has a real cost (a deadline, money, work waiting); very urgent is high plus blocking (see the priority field).
 Kinds: ${KINDS.map((k) => `${k.id} (${k.hint})`).join("; ")}.
 If the user already declined or answered something similar, you get that back instead of a new card. Set force=true only if it's genuinely different.`,
       inputSchema: {
@@ -474,7 +481,7 @@ If the user already declined or answered something similar, you get that back in
           // Upload, then attach, before the user is told: the push and the card show the images.
           imageNote = await storeImages(pre, { type: "card", id: r.card.id }, who(a.asked_by?.agent))
           if (!project.muted) ctx.waitUntil(notifyOnAsk(env, r.card, !!project.interrupt).then(() => undefined))
-          msg = `Card #${r.card.id} is waiting for the user. Carry on: don't wait. Note the ID in your plan. If nobody answers by ${fmtDate(r.card.defaultAt)}, the default applies: ${r.card.defaultAction}`
+          msg = `Card #${r.card.id} is waiting for the user. Carry on: don't wait. Note the ID in your plan. If nobody answers by ${fmtDate(r.card.defaultAt)}, the default applies: ${r.card.defaultAction}\n${priorityLine(r.card.priority)}`
           break
         }
         case "archived":

@@ -20,7 +20,7 @@ import { cn } from "@/lib/utils"
 import { sent } from "@/lib/sounds"
 import { AGENT_PICK_ICON } from "./agent-pick"
 import { Icon } from "./icons"
-import { PriorityMark, PriorityPicker } from "./priority"
+import { HighLabel, PriorityMark, PriorityPicker } from "./priority"
 import { ProjectMark } from "./project-icon"
 import { LinkChips } from "./link-chips"
 import { ChoiceButton } from "./choice-button"
@@ -45,7 +45,7 @@ export function CardMeta({ card, className }: { card: Card; className?: string }
       {card.type !== "question" && <span>{TYPE_LABEL[card.type]}</span>}
       {card.type !== "question" && card.blocking && card.status === "waiting" && <span aria-hidden>·</span>}
       {card.blocking && card.status === "waiting" && <span className="font-semibold text-destructive">Blocking</span>}
-      <PriorityMark priority={card.priority} />
+      {card.priority === "high" ? <HighLabel chip /> : <PriorityMark priority={card.priority} />}
     </div>
   )
 }

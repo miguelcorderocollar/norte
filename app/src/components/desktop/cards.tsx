@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router"
 import { ArrowDown01Icon, ArrowUp01Icon, Cancel01Icon, CheckmarkCircle02Icon, Clock01Icon, FilterHorizontalIcon, UnfoldLessIcon, UnfoldMoreIcon } from "@hugeicons/core-free-icons"
-import { PRIORITIES, TASK_CANT, TASK_DONE, type Card } from "@shared/model"
+import { TASK_CANT, TASK_DONE, type Card } from "@shared/model"
 import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -12,14 +12,15 @@ import { useCard, useCardActions, useCards, useProjects } from "@/lib/api"
 import { sent } from "@/lib/sounds"
 import { cn } from "@/lib/utils"
 import { useCollapsed } from "@/lib/collapsed"
-import { groupCards, STATUS_TABS, type Tab } from "@/pages/browse"
+import { STATUS_TABS, type Tab } from "@/pages/browse"
+import { groupCards } from "@/lib/card-groups"
 import { CardFilterFields, FilterCount, filterCount, readCardFilters } from "../card-filters"
 import { CardHistory } from "@/pages/card"
-import { cardRowBits, cardRowMeta } from "../card-row"
+import { cardRowBits } from "../card-row"
 import { CardContext, CardView } from "../card-view"
 import { CantNote } from "../cant-note"
 import { Icon } from "../icons"
-import { PriorityMark } from "../priority"
+import { PriorityGroupName, PriorityMark, RowSignals, UrgencyBar, urgency } from "../priority"
 import { ProjectMark } from "../project-icon"
 import { snoozeDefault } from "../snooze-menu"
 import { stepTab } from "@/lib/keymap"
@@ -228,7 +229,7 @@ export function DesktopCards() {
                           {g.cards[0].projectName}
                         </>
                       ) : (
-                        `${PRIORITIES.find((p) => p.id === g.key)?.label ?? g.key} priority`
+                        <PriorityGroupName priority={g.key} />
                       )}
                     </GroupLabel>
                   )}
@@ -260,20 +261,16 @@ function Row({ card, selected, to, hideProject, hidePriority, onSnooze, onTask }
   const canSnooze = waiting || card.status === "needs_info"
   const task = card.type === "task" && canSnooze
   const [cant, setCant] = useState(false)
-  const meta = cardRowMeta(card)
-  const blocking = card.blocking && waiting
   return (
-    <div className="group/wrap relative">
+    <div className="group/wrap relative isolate">
+      <UrgencyBar level={urgency(card)} className="z-1 inset-y-3.5" />
       <Link to={to} replace aria-current={selected ? "true" : undefined} className={cn(rowClass(selected), "min-h-20")}>
         {!hideProject && <ProjectMark name={card.projectName} icon={card.projectIcon} accent={card.projectAccent} imageUrl={card.projectIconUrl} />}
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className={cn("line-clamp-2 text-sm leading-5", waiting ? "font-semibold" : "font-medium")}>{card.ask}</span>
-          <span className={cn("flex items-center gap-x-1.5 truncate text-xs", selected ? "text-accent-foreground/80" : "text-muted-foreground")}>
-            {blocking && <span className="font-semibold text-destructive">Blocking{cardRowBits(card).length > 0 && " ·"}</span>}
-            <span className="truncate">{meta}</span>
-          </span>
+          <RowSignals card={card} bits={cardRowBits(card)} className={cn("truncate text-xs", selected ? "text-accent-foreground/80" : "text-muted-foreground")} />
         </span>
-        {waiting && !hidePriority && <PriorityMark priority={card.priority} className={cn(canSnooze && "group-hover/wrap:invisible")} />}
+        {waiting && !hidePriority && card.priority === "low" && <PriorityMark priority="low" className={cn(canSnooze && "group-hover/wrap:invisible")} />}
       </Link>
       {/* Hover: answer a task or snooze for a day without opening the card. */}
       {canSnooze && (

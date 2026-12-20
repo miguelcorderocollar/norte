@@ -9,6 +9,7 @@ import { useCardActions, usePrefetchCard } from "@/lib/api"
 import { haptic } from "@/lib/haptics"
 import { ago, agoShort } from "@/lib/time"
 import { Icon } from "./icons"
+import { RowSignals, UrgencyBar, urgency } from "./priority"
 import { ProjectMark } from "./project-icon"
 import { useQuickAnswer } from "@/lib/quick-answer"
 import { SnoozeMenu, snoozeDefault, useSnooze } from "./snooze-menu"
@@ -30,7 +31,8 @@ export function TaskRow({ card, hideProject = false, queue, swipe = false }: { c
   const open = card.status === "waiting" || card.status === "needs_info"
 
   // One quiet line, always there, so task rows are one height (#186).
-  const bits = [card.blocking && open && "Blocking", later && "Later", open ? `Defaults ${ago(card.defaultAt)}` : agoShort(card.createdAt)].filter(Boolean)
+  // Blocking and High lead it in their colours (RowSignals).
+  const bits = [later && "Later", open ? `Defaults ${ago(card.defaultAt)}` : agoShort(card.createdAt)].filter(Boolean) as string[]
 
   const finish = (choice: string) => {
     answer.mutate({ id: card.id, answer: { choice, via: "tap" } })
@@ -49,7 +51,8 @@ export function TaskRow({ card, hideProject = false, queue, swipe = false }: { c
       left={{ icon: Clock01Icon, label: "Snooze", fullLabel: "Until tomorrow", onRelease: () => setMenu(true), onFull: snoozeDay }}
       right={{ icon: CheckmarkCircle02Icon, label: "Done", onFull: () => quickAnswer({ choice: TASK_DONE }, "Marked done", card.ask), leaves: true }}
     >
-    <div className="flex flex-col gap-2 rounded-xl border bg-card px-3.5 py-3">
+    <div className="relative isolate flex flex-col gap-2 rounded-xl border bg-card px-3.5 py-3">
+      <UrgencyBar level={urgency(card)} />
       <Link to={`/cards/${card.id}`} state={queue} onPointerEnter={(e) => e.pointerType === "mouse" && prefetch(card.id)} className="flex min-h-14.5 min-w-0 items-center gap-3">
         {!hideProject && (
           <span title={card.projectName}>
@@ -59,7 +62,7 @@ export function TaskRow({ card, hideProject = false, queue, swipe = false }: { c
         )}
         <span className="flex min-w-0 flex-col gap-0.5">
           <span className="line-clamp-2 text-sm leading-5 font-medium">{card.ask}</span>
-          <span className="truncate text-xs text-muted-foreground">{bits.join(" · ")}</span>
+          <RowSignals card={card} bits={bits} className="truncate text-xs text-muted-foreground" />
         </span>
       </Link>
       {open && (

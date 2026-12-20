@@ -5,7 +5,7 @@ import { STATUS_LABEL, TYPE_LABEL, type Card } from "@shared/model"
 import { Button } from "@/components/ui/button"
 import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@/components/ui/item"
 import { usePrefetchCard } from "@/lib/api"
-import { PriorityMark } from "./priority"
+import { PriorityMark, RowSignals, UrgencyBar, urgency } from "./priority"
 import { Icon } from "./icons"
 import { ProjectMark } from "./project-icon"
 import type { CardQueue } from "@/lib/advance"
@@ -65,18 +65,11 @@ export function cardRowBits(card: Card) {
 }
 
 /**
- * The same line, always rendered so rows are one height (#186). No age: The user finds "16 hours ago" adds nothing (note 59),
- * so an empty line holds its height with a non-breaking space.
- */
-export function cardRowMeta(card: Card) {
-  return cardRowBits(card).join(" · ") || "\u00a0"
-}
-
-/**
  * `quickSnooze` (Browse): a clock button snoozes for a day in one tap; long-press or right-click gives the choices.
  * On a phone the row also swipes (#177): left a little opens the snooze choices, all the way snoozes for a day;
  * right all the way goes with the agent's pick, shown as the robot (Undo on the toast), or opens the card when there is no pick.
  * `hideProject`: the list is already under that project, so the row gives its width to the title.
+ * Blocking and High rows get a bar down the left edge and their word in the quiet line (#253); Blocking is the louder of the two.
  */
 export function CardRow({
   card,
@@ -101,8 +94,6 @@ export function CardRow({
   const press = useLongPress(() => quickSnooze && setMenu(true))
   const canSnooze = quickSnooze && (card.status === "waiting" || card.status === "needs_info")
   const waiting = card.status === "waiting"
-  const meta = cardRowMeta(card)
-  const blocking = card.blocking && waiting
   const pick = pickAnswer(card)
   const snoozeDay = () => {
     const d = snoozeDefault()
@@ -118,7 +109,8 @@ export function CardRow({
           : { icon: ArrowRight01Icon, label: "Open", onRelease: () => navigate(`/cards/${card.id}`, { state: queue }) }
       }
     >
-    <div className="flex flex-col rounded-xl border bg-card">
+    <div className="relative isolate flex flex-col rounded-xl border bg-card">
+      <UrgencyBar level={urgency(card)} />
       <div className="flex items-center">
         <Item render={(props) => <Link {...props} to={`/cards/${card.id}`} state={queue} onPointerEnter={(e) => e.pointerType === "mouse" && prefetch(card.id)} />} className="min-h-21 min-w-0 flex-1 flex-nowrap gap-3 rounded-xl px-3.5 py-3 select-none [-webkit-touch-callout:none]" {...(canSnooze ? press : {})}>
           {!hideProject && (
@@ -130,13 +122,12 @@ export function CardRow({
           <ItemContent className="gap-0.5">
             {/* Two lines at most, and the quiet line always: every row is the same height (#186). */}
             <ItemTitle className="line-clamp-2 leading-5">{card.ask}</ItemTitle>
-            <ItemDescription className="flex items-center gap-x-1.5 truncate text-xs">
-              {blocking && <span className="font-semibold text-destructive">Blocking{cardRowBits(card).length > 0 && " ·"}</span>}
-              <span className="truncate">{meta}</span>
+            <ItemDescription className="truncate text-xs">
+              <RowSignals card={card} bits={cardRowBits(card)} />
             </ItemDescription>
           </ItemContent>
           <ItemActions className="gap-1">
-            {waiting && !hidePriority && <PriorityMark priority={card.priority} />}
+            {waiting && !hidePriority && card.priority === "low" && <PriorityMark priority="low" />}
             {!canSnooze && <Icon icon={ArrowRight01Icon} size={16} className="text-muted-foreground" />}
           </ItemActions>
         </Item>

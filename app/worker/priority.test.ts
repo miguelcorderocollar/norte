@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest"
 import { PRIORITIES } from "@shared/model"
 import { askCard, getCard, listCards, setPriority, updateCardByAgent } from "./cards"
 import type { Env } from "./env"
-import { cardText } from "./mcp"
+import { cardText, priorityLine } from "./mcp"
 import { fakeD1 } from "./test/fake-d1"
 
 function setup() {
@@ -71,5 +71,11 @@ describe("card priority", () => {
     const lo = await ask(env, "Three", { priority: "low" })
     const got = await listCards(env, { priority: ["high", "low"], order: "focus" })
     expect(got.map((c) => c.id)).toEqual([hi.id, lo.id])
+  })
+
+  it("states the level in the ask reply, and nudges when it was left at normal (#253)", () => {
+    expect(priorityLine("normal")).toBe("Priority: normal. Set high with update_card if waiting has a real cost (a deadline, money, work waiting).")
+    expect(priorityLine("high")).toBe("Priority: high.")
+    expect(priorityLine("low")).toBe("Priority: low.")
   })
 })
