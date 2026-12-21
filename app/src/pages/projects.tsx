@@ -1,5 +1,5 @@
-import { useRef, useState } from "react"
-import { Link, useParams } from "react-router"
+import { useEffect, useRef, useState } from "react"
+import { Link, useLocation, useNavigate, useParams } from "react-router"
 import { BubbleChatIcon, LinkSquare02Icon } from "@hugeicons/core-free-icons"
 import { PROJECT_ACCENTS, PROJECT_ICONS, type Project, type ProjectStage } from "@shared/model"
 import { PageHeader } from "@/components/app-shell"
@@ -13,7 +13,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { ProjectSharing } from "@/components/people"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { Field, FieldContent, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field"
-import { Item, ItemContent, ItemMedia, ItemTitle } from "@/components/ui/item"
+import { Item, ItemActions, ItemContent, ItemMedia, ItemTitle } from "@/components/ui/item"
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Kbd } from "@/components/ui/kbd"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -23,7 +23,7 @@ import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { Switch } from "@/components/ui/switch"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { useAllProjects, useCards, useProject, useSaveProject, useSaveProjectIcon, useThreads } from "@/lib/api"
+import { toSlug, useAllProjects, useCards, useProject, useRemoveAlias, useRenameProject, useSaveProject, useSaveProjectIcon, useThreads } from "@/lib/api"
 import { prepareIcon } from "@/lib/icon-image"
 import { toast } from "@/components/ui/toast"
 import { agoShort } from "@/lib/time"
@@ -139,6 +139,18 @@ function ProjectSettings({ p }: { p: Project }) {
       toast.add({ title: "Image not saved", description: (e as Error).message, type: "error" })
     }
   }
+  const rename = useRenameProject()
+  const removeAlias = useRemoveAlias()
+  const [slug, setSlug] = useState(p.id)
+  const saveSlug = () => {
+    const next = toSlug(slug)
+    if (!next) {
+      setSlug(p.id)
+      return toast.add({ title: "Slug not changed", description: "A slug needs at least one letter or number.", type: "error" })
+    }
+    setSlug(next)
+    if (next !== p.id) rename.mutate({ id: p.id, slug: next }, { onError: () => setSlug(p.id) })
+  }
   const [name, setName] = useState(p.name)
   const [repo, setRepo] = useState(p.repoUrl ?? "")
   const [text, setText] = useState(p.guidelines ?? "")
@@ -165,6 +177,41 @@ function ProjectSettings({ p }: { p: Project }) {
                 onBlur={() => (name.trim() ? name.trim() !== p.name && save.mutate({ id: p.id, name: name.trim() }) : setName(p.name))}
               />
             </Field>
+            <Field>
+              <FieldLabel htmlFor="project-slug">Slug</FieldLabel>
+              <FieldDescription>What agents call it. Old slugs keep working.</FieldDescription>
+              <Input
+                id="project-slug"
+                value={slug}
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                className="font-mono"
+                onChange={(e) => setSlug(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+                onBlur={saveSlug}
+              />
+            </Field>
+            {p.aliases.length > 0 && (
+              <Field>
+                <FieldLabel>Old slugs</FieldLabel>
+                <FieldDescription>Agents using one still reach this project. Remove it to free the slug.</FieldDescription>
+                <div className="flex flex-col gap-2">
+                  {p.aliases.map((a) => (
+                    <Item key={a} variant="outline" size="sm" className="flex-nowrap">
+                      <ItemContent className="min-w-0">
+                        <ItemTitle className="truncate font-mono">{a}</ItemTitle>
+                      </ItemContent>
+                      <ItemActions>
+                        <Button variant="ghost" size="sm" onClick={() => removeAlias.mutate({ id: p.id, alias: a })}>
+                          Remove
+                        </Button>
+                      </ItemActions>
+                    </Item>
+                  ))}
+                </div>
+              </Field>
+            )}
             <Field>
               <FieldLabel>Icon</FieldLabel>
               <FieldDescription>Shown on cards and in Cards. Until you pick one, it's the first letter of the name.</FieldDescription>
@@ -387,7 +434,14 @@ export function ProjectPage({ id: idProp }: { id?: string } = {}) {
   const decided = useCards({ project: id, status: ["answered", "picked_up", "declined", "defaulted"], order: "recent" })
   const threads = useThreads(id)
   const p = project.data
-  const [tab, setTab] = useState<ProjectTab>("waiting")
+  const location = useLocation()
+  const navigate = useNavigate()
+  // After a rename the page comes back on Settings, where the rename was made.
+  const [tab, setTab] = useState<ProjectTab>(() => ((location.state as { tab?: ProjectTab } | null)?.tab === "settings" ? "settings" : "waiting"))
+  // An old slug in the address (#255): the server answers with the renamed project, so move to its address.
+  useEffect(() => {
+    if (p && p.id !== id) navigate(`/projects/${p.id}${location.search}`, { replace: true, state: location.state })
+  }, [p, id, navigate, location.search, location.state])
   // Enter answers the project's cards; [ and ] step through its tabs.
   useKeys({ Enter: () => press("answer"), "[": () => setTab((t) => stepTab(PROJECT_TABS, t, -1)), "]": () => setTab((t) => stepTab(PROJECT_TABS, t, 1)) })
 

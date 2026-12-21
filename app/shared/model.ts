@@ -280,6 +280,8 @@ export type Project = {
   archivedAt: number | null
   createdAt: number
   lastActivityAt: number
+  /** Old slugs (#255), newest first. They still reach the project until the owner removes them. */
+  aliases: string[]
   /** Everything waiting for the user here: decisions and tasks. */
   waiting: number
   /** Of `waiting`, how many are tasks. */

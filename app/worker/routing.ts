@@ -2,6 +2,7 @@ import { cleanSourceTitle, normalizeSourceUrl } from "@shared/source"
 import { ensureGeneralThread } from "./cards"
 import { VISIBLE_PROJECTS, VISIBLE_THREADS } from "./access"
 import { me, type Env } from "./env"
+import { projectRef } from "./project-slug"
 import { eventStmt } from "./events"
 import { addItem } from "./feedback"
 import { autoTitleItem } from "./titles"
@@ -203,7 +204,7 @@ export async function moveItem(
     threadId = th.id
   } else {
     // A note for a project (no thread named) goes to its General thread.
-    const proj = await env.DB.prepare(`SELECT id FROM projects WHERE id = ? AND id IN ${VISIBLE_PROJECTS}`).bind(to.projectId, person).first<{ id: string }>()
+    const proj = await env.DB.prepare(`SELECT id FROM projects WHERE id = ${projectRef()} AND id IN ${VISIBLE_PROJECTS}`).bind(to.projectId, person).first<{ id: string }>()
     if (!proj) return null
     if (keepIn && proj.id !== keepIn) throw new MoveRefusedError()
     threadId = await ensureGeneralThread(env, proj.id)

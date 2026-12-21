@@ -58,6 +58,7 @@ import {
   sendTest,
 } from "./notify"
 import { ICON_MAX_BYTES, checkIcon, getProjectIcon, removeIconFromApp, setIconFromApp } from "./project-icon"
+import { removeAlias, renameProjectSlug, resolveProjectId } from "./project-slug"
 import { addRelation, removeRelation } from "./relations"
 import { search } from "./search"
 import { readSession, type SignedIn } from "./session"
@@ -493,8 +494,10 @@ api.get("/projects/:pid", async (c) => {
   const p = await getProject(c.env, c.req.param("pid"))
   return p ? c.json(p) : c.json({ error: "Not found" }, 404)
 })
+/** The project in the address: an old slug (#255) stands for the project it was renamed to. */
+const pid = (c: Context<App>) => resolveProjectId(c.env, c.req.param("pid") ?? "")
 api.get("/projects/:pid/icon", async (c) => {
-  const img = await getProjectIcon(c.env, c.req.param("pid"))
+  const img = await getProjectIcon(c.env, await pid(c))
   if (!img) return c.json({ error: "Not found" }, 404)
   const headers: Record<string, string> = {
     "Content-Type": img.contentType,
@@ -506,13 +509,14 @@ api.get("/projects/:pid/icon", async (c) => {
 })
 // Raw image bytes in the body, the type in Content-Type.
 /** Project settings and the image are the owner's (#88). Members get a 403; anyone else a 404. */
-async function ownerOnly(c: Context<App>) {
-  const role = await projectRole(c.env, c.req.param("pid") ?? "")
+async function ownerOnly(c: Context<App>, id: string) {
+  const role = await projectRole(c.env, id)
   if (role === "owner") return null
   return role ? c.json({ error: "Only the project's owner can change its settings." }, 403) : c.json({ error: "Not found" }, 404)
 }
 api.put("/projects/:pid/icon", async (c) => {
-  const refused = await ownerOnly(c)
+  const id = await pid(c)
+  const refused = await ownerOnly(c, id)
   if (refused) return refused
   // Insist on a real length, so a chunked or unlabeled body is never buffered before the size check.
   const len = Number(c.req.header("content-length"))
@@ -521,39 +525,56 @@ api.put("/projects/:pid/icon", async (c) => {
   const bytes = new Uint8Array(await c.req.arrayBuffer())
   const checked = checkIcon(bytes, c.req.header("content-type"))
   if (!checked.ok) return c.json({ error: checked.error }, bytes.length > ICON_MAX_BYTES ? 413 : 400)
-  const v = await setIconFromApp(c.env, c.req.param("pid"), bytes, checked.type)
+  const v = await setIconFromApp(c.env, id, bytes, checked.type)
   if (v == null) return c.json({ error: "Not found" }, 404)
-  return c.json(await getProject(c.env, c.req.param("pid")))
+  return c.json(await getProject(c.env, id))
 })
 api.delete("/projects/:pid/icon", async (c) => {
-  const refused = await ownerOnly(c)
+  const id = await pid(c)
+  const refused = await ownerOnly(c, id)
   if (refused) return refused
-  if (!(await removeIconFromApp(c.env, c.req.param("pid")))) return c.json({ error: "Not found" }, 404)
-  return c.json(await getProject(c.env, c.req.param("pid")))
+  if (!(await removeIconFromApp(c.env, id))) return c.json({ error: "Not found" }, 404)
+  return c.json(await getProject(c.env, id))
 })
 api.patch("/projects/:pid", async (c) => {
-  const refused = await ownerOnly(c)
+  const id = await pid(c)
+  const refused = await ownerOnly(c, id)
   if (refused) return refused
   const parsed = parseProjectPatch(await c.req.json().catch(() => null))
   if (!parsed.ok) return c.json({ error: parsed.error }, 400)
   if (parsed.patch.archived) {
-    const blocker = await archiveBlocker(c.env, c.req.param("pid"))
+    const blocker = await archiveBlocker(c.env, id)
     if (blocker) return c.json({ error: blocker }, 409)
   }
-  const p = await updateProjectSettings(c.env, c.req.param("pid"), parsed.patch)
+  const p = await updateProjectSettings(c.env, id, parsed.patch)
   return p ? c.json(p) : c.json({ error: "Not found" }, 404)
+})
+// A new slug (#255): `{ slug }`. Owner only. The old slug stays as an alias; the project comes back under its new id.
+api.post("/projects/:pid/slug", async (c) => {
+  const { slug } = await c.req.json<{ slug?: unknown }>().catch(() => ({}) as { slug?: unknown })
+  if (typeof slug !== "string" || !slug.trim()) return c.json({ error: "Say the new slug." }, 400)
+  const r = await renameProjectSlug(c.env, await pid(c), slug)
+  if (!r.ok) return c.json({ error: r.error }, r.status)
+  return c.json(await getProject(c.env, r.id))
+})
+// Remove an old slug: it stops reaching the project, and a new project may take it. Owner only.
+api.delete("/projects/:pid/aliases/:alias", async (c) => {
+  const id = await pid(c)
+  const r = await removeAlias(c.env, id, c.req.param("alias"))
+  return r.ok ? c.json(await getProject(c.env, id)) : c.json({ error: r.error }, r.status)
 })
 
 // Who a project is shared with. The owner adds people by email (they must have signed in) and takes them off; a member can leave.
-api.get("/projects/:pid/members", async (c) => found(c, await listMembers(c.env, c.req.param("pid"))))
+api.get("/projects/:pid/members", async (c) => found(c, await listMembers(c.env, await pid(c))))
 api.post("/projects/:pid/members", async (c) => {
   const { email } = await c.req.json<{ email?: string }>().catch(() => ({}) as { email?: string })
   if (!email?.trim()) return c.json({ error: "Say who to share it with (their email)." }, 400)
-  const r = await shareProject(c.env, c.req.param("pid"), email)
-  return r.ok ? c.json(await listMembers(c.env, c.req.param("pid"))) : c.json({ error: r.error }, r.status)
+  const id = await pid(c)
+  const r = await shareProject(c.env, id, email)
+  return r.ok ? c.json(await listMembers(c.env, id)) : c.json({ error: r.error }, r.status)
 })
 api.delete("/projects/:pid/members/:person", async (c) => {
-  const r = await unshareProject(c.env, c.req.param("pid"), c.req.param("person"))
+  const r = await unshareProject(c.env, await pid(c), c.req.param("person"))
   return r.ok ? c.json({ ok: true }) : c.json({ error: r.error }, r.status)
 })
 

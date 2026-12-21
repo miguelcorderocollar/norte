@@ -22,6 +22,7 @@ import { VISIBLE_PROJECTS, VISIBLE_THREADS } from "./access"
 import { me, type Env } from "./env"
 import { eventStmt, pruneEventsStmt } from "./events"
 import { iconUrl } from "./project-icon"
+import { projectRef } from "./project-slug"
 import { addRelation, loadRelations, type RelateResult } from "./relations"
 import { getSettings } from "./settings"
 import { guidelinesNotice } from "./stage"
@@ -175,6 +176,7 @@ function rowToProject(r: Row, person: string): Project {
     archivedAt: (r.archived_at as number) ?? null,
     createdAt: r.created_at as number,
     lastActivityAt: r.last_activity_at as number,
+    aliases: parseJson<string[]>(r.aliases, []),
     waiting: (r.waiting as number) ?? 0,
     tasks: (r.tasks as number) ?? 0,
     openNotes: (r.open_notes as number) ?? 0,
@@ -190,7 +192,8 @@ const PROJECT_SELECT = `SELECT p.*,
     WHERE t.project_id = p.id AND i.deleted_at IS NULL AND i.status IN ('new', 'seen', 'in_progress')) AS open_notes,
   (SELECT COUNT(*) FROM cards c WHERE c.project_id = p.id AND c.status = 'answered') AS answered,
   (SELECT COUNT(*) FROM cards c WHERE c.project_id = p.id) AS total,
-  (SELECT name FROM persons WHERE person = p.person) AS owner_name
+  (SELECT name FROM persons WHERE person = p.person) AS owner_name,
+  (SELECT json_group_array(alias) FROM (SELECT alias FROM project_aliases WHERE project_id = p.id ORDER BY created_at DESC, alias)) AS aliases
   FROM projects p`
 
 /** Archived projects are hidden unless asked for (the project list in the app shows them to restore). */
@@ -203,8 +206,9 @@ export async function listProjects(env: Env, opts: { includeArchived?: boolean }
   return results.map((r) => rowToProject(r, person))
 }
 
+/** A project by id, or by an old slug (#255): the project it was renamed to comes back, with its new `id`. */
 export async function getProject(env: Env, id: string) {
-  const r = await env.DB.prepare(`${PROJECT_SELECT} WHERE p.id = ? AND p.id IN ${VISIBLE_PROJECTS}`).bind(id, me(env)).first()
+  const r = await env.DB.prepare(`${PROJECT_SELECT} WHERE p.id = ${projectRef()} AND p.id IN ${VISIBLE_PROJECTS}`).bind(id, me(env)).first()
   return r ? rowToProject(r, me(env)) : null
 }
 
@@ -222,28 +226,32 @@ export async function ensureGeneralThread(env: Env, projectId: string) {
   return (await env.DB.prepare(`SELECT id FROM feedback_threads WHERE project_id = ? AND is_general = 1`).bind(projectId).first<{ id: number }>())!.id
 }
 
-/** A project id someone else already uses (#88): ids are shared by everyone, like a repo name on one host. */
+/** A project id someone else already uses (#88): ids are shared by everyone, like a repo name on one host. Old slugs of renamed projects too (#255). */
 export class ProjectTakenError extends Error {
   constructor(id: string) {
-    super(`The project id "${id}" belongs to someone else in Norte. Use another project name, or ask its owner to share it with you.`)
+    super(`The project id "${id}" belongs to someone else in Norte (a project, or the old slug of a renamed one). Use another project name, or ask its owner to share it with you.`)
   }
 }
 
 /**
  * Finds a project by slug or name, creating it if it doesn't exist. Projects are born through MCP.
  * A new project belongs to the person who asks. One that exists but isn't theirs (or shared with them) throws.
+ * An old slug (#255) finds the renamed project; the returned `id` is the current one.
  */
 export async function upsertProject(
   env: Env,
   input: { project: string; name?: string; description?: string; repoUrl?: string },
 ) {
-  const id = slugify(input.project)
-  const existing = await getProject(env, id)
+  const slug = slugify(input.project)
+  const existing = await getProject(env, slug)
   // Nothing to write: the project as just read (each D1 query is Worker CPU too, #83).
   if (existing && !input.name && !input.description && !input.repoUrl) return existing
+  const id = existing?.id ?? slug
   const t = now()
   if (!existing) {
-    if (await env.DB.prepare(`SELECT 1 AS x FROM projects WHERE id = ?`).bind(id).first()) throw new ProjectTakenError(id)
+    // Someone else's project, or a live alias of one (a renamed project's old slug stays taken until its owner removes it).
+    if (await env.DB.prepare(`SELECT 1 AS x FROM projects WHERE id = ?1 UNION ALL SELECT 1 FROM project_aliases WHERE alias = ?1`).bind(id).first())
+      throw new ProjectTakenError(id)
     await env.DB.prepare(
       `INSERT INTO projects (id, person, name, description, repo_url, allow_merge, allow_deploy, created_at, last_activity_at) VALUES (?, ?, ?, ?, ?, 1, 1, ?, ?)`,
     )
@@ -313,11 +321,11 @@ export async function updateProjectSettings(env: Env, id: string, patch: Project
       patch.defaultWaitDays !== undefined ? patch.defaultWaitDays : p.defaultWaitDays,
       patch.archived === undefined ? p.archivedAt : patch.archived ? (p.archivedAt ?? now()) : null,
       ownerSets ? now() : p.settingsOwnerAt,
-      id,
+      p.id,
       me(env),
     )
     .run()
-  return getProject(env, id)
+  return getProject(env, p.id)
 }
 
 export const OWNER_SETTINGS_REFUSAL = "The user has set this project's stage and guidelines in the app; ask with a card to change them."
@@ -865,10 +873,13 @@ export async function withdrawCard(env: Env, id: number, reason: string, by: str
   return reread(env, card)
 }
 
-/** Stage and guidelines for `check`: shown once per agent, again after a change. Two small queries. */
-export async function guidelinesForCheck(env: Env, projectId: string, agent: string) {
+/**
+ * Stage and guidelines for `check`: shown once per agent, again after a change. Two small queries.
+ * `id` is the project's current slug (the one asked for may be an old one), null when it isn't found.
+ */
+export async function guidelinesForCheck(env: Env, projectId: string, agent: string): Promise<{ text: string; id: string | null }> {
   const p = await getProject(env, projectId)
-  if (!p) return ""
+  if (!p) return { text: "", id: null }
   const seen = await env.DB.prepare(`SELECT stamp FROM agent_guidelines_seen WHERE project_id = ? AND agent = ?`)
     .bind(p.id, agent)
     .first<{ stamp: string }>()
@@ -879,13 +890,13 @@ export async function guidelinesForCheck(env: Env, projectId: string, agent: str
     )
       .bind(p.id, agent, n.stamp, now())
       .run()
-  return n.text
+  return { text: n.text, id: p.id }
 }
 
 /** What an agent gets when it checks in: answers to act on, plus outcomes it should know about. */
 export async function checkForAgent(env: Env, project: string | undefined, agent: string) {
   const projectId = project ? slugify(project) : null
-  const where = projectId ? `AND c.project_id = ?` : ``
+  const where = projectId ? `AND c.project_id = ${projectRef()}` : ``
   const binds = projectId ? [me(env), projectId] : [me(env)]
   // Four reads in one batch: one round trip, and one D1 call's worth of CPU instead of four (#83).
   const [a, o, n, w] = await env.DB.batch<Record<string, unknown>>([
@@ -923,7 +934,7 @@ export async function checkForAgent(env: Env, project: string | undefined, agent
 
 export async function pendingCounts(env: Env, project?: string) {
   const projectId = project ? slugify(project) : null
-  const where = projectId ? `AND project_id = ?` : ``
+  const where = projectId ? `AND project_id = ${projectRef()}` : ``
   const binds = projectId ? [me(env), projectId] : [me(env)]
   const r = await env.DB.prepare(
     `SELECT
@@ -969,7 +980,7 @@ export async function listCards(env: Env, f: CardFilter) {
     binds.push(...f.status)
   }
   if (f.projectId) {
-    where.push(`c.project_id = ?`)
+    where.push(`c.project_id = ${projectRef()}`)
     binds.push(f.projectId)
   } else {
     where.push(`p.archived_at IS NULL`)

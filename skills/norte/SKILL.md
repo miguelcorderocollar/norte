@@ -77,6 +77,8 @@ In choices, name who acts ("User merges" / "Agent merges"), never "I" or "you". 
 
 Use `project` = the repo name (lowercase). Pass `asked_by: { host, agent }`, e.g. `{ host: "claude-code" }`.
 
+Projects can be renamed. If the repo was renamed, the project's owner can change its slug with `set_project` and `new_slug` (or in the app). Every card and note moves with it, and the old slug keeps working, so nothing breaks. When a reply says a project "was renamed", use the new slug from then on (and in `.norte`, if the repo has one).
+
 Good:
 
 > **ask** Store sync history in SQLite or Postgres?

@@ -996,6 +996,56 @@ export function useSaveProject() {
   })
 }
 
+/** The slugified form the server will store (worker/util.ts `slugify`), so the field can show it at once. */
+export const toSlug = (s: string) =>
+  s
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 60)
+
+/**
+ * A new slug for a project (#255). "Old slugs" lists the old one at once; when the server says yes, the page moves
+ * to the new address (replacing the old one, on the Settings tab) and lists, cards and notes reload under it.
+ */
+export function useRenameProject() {
+  const qc = useQueryClient()
+  const navigate = useNavigate()
+  return useOptimistic<{ id: string; slug: string }, Project>({
+    failTitle: "Slug not changed",
+    touches: (v) => [["project", v.id]],
+    mutationFn: (v) => api<Project>(`/projects/${encodeURIComponent(v.id)}/slug`, { method: "POST", json: { slug: v.slug } }),
+    apply: (qc, v) => {
+      const slug = toSlug(v.slug)
+      qc.setQueryData<Project>(["project", v.id], (p) => p && { ...p, aliases: [v.id, ...p.aliases.filter((a) => a !== slug)] })
+    },
+    onOk: (v) => {
+      const slug = toSlug(v.slug)
+      if (slug === v.id) return
+      // The new address shows the project at once: the old entry under its new id, until the reload below lands.
+      const before = qc.getQueryData<Project>(["project", v.id])
+      if (before) qc.setQueryData<Project>(["project", slug], { ...before, id: slug })
+      navigate(`/projects/${slug}`, { replace: true, state: { tab: "settings" } })
+      for (const key of [["projects"], ["cards"], ["home"], ["threads"], ["project", v.id]]) qc.invalidateQueries({ queryKey: key })
+    },
+    refresh: [],
+  })
+}
+
+/** Remove an old slug: it stops reaching the project, and a new project may take it. Gone from the list at once. */
+export function useRemoveAlias() {
+  return useOptimistic<{ id: string; alias: string }, Project>({
+    failTitle: "Old slug not removed",
+    touches: (v) => [["project", v.id]],
+    mutationFn: (v) => api<Project>(`/projects/${encodeURIComponent(v.id)}/aliases/${encodeURIComponent(v.alias)}`, { method: "DELETE" }),
+    apply: (qc, v) => {
+      qc.setQueryData<Project>(["project", v.id], (p) => p && { ...p, aliases: p.aliases.filter((a) => a !== v.alias) })
+    },
+  })
+}
+
 export async function transcribeAudio(blob: Blob) {
   return api<{ text: string }>("/transcribe", {
     method: "POST",

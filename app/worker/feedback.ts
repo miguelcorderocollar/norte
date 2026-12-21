@@ -4,6 +4,7 @@ import { linkIdentity, mergeLinks, readLinks, type Link } from "@shared/links"
 import { upsertProject } from "./cards"
 import { VISIBLE_ITEMS, VISIBLE_THREADS } from "./access"
 import { me, type Env } from "./env"
+import { projectRef } from "./project-slug"
 import { eventStmt, type Actor, type EventOpts } from "./events"
 import { loadRelations } from "./relations"
 import { fallbackTitle } from "./titles"
@@ -53,7 +54,7 @@ export async function listThreads(env: Env, opts: { projectId?: string; status?:
   const where = [`t.id IN ${VISIBLE_THREADS}`]
   const binds: unknown[] = [me(env)]
   if (opts.projectId) {
-    where.push(`t.project_id = ?`)
+    where.push(`t.project_id = ${projectRef()}`)
     binds.push(opts.projectId)
   }
   if (opts.status) {

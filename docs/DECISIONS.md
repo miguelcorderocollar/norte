@@ -81,6 +81,14 @@ Miguel's test (note 80): a call stops hearing him once the Android screen is loc
 
 **Recommendation:** A now. If Miguel wants to cycle with the phone locked, B, since the native app is where the phone app was going anyway (decision 5).
 
+## Renaming a project's slug (2026-12-21, #255)
+
+- **The slug is the project's id, and the owner can change it:** in project settings (the Slug field) or with MCP `set_project` and `new_slug`. Members can't. Text is slugified ("Star Runner" becomes `star-runner`).
+- **Everything moves in one D1 batch** (one transaction): the project row is copied to the new id (every column, read from `PRAGMA table_info`, so later columns come along), then cards, notes threads, members, the icon, events, agent check-ins and voice call actions move, and the old row is deleted. Foreign keys stay valid at each step, so no deferred checks are needed. Search follows through the existing project triggers.
+- **The old slug becomes an alias** (`project_aliases`). MCP tools, `/api/projects/<old>`, `?project=<old>` and `/projects/<old>` in the app all reach the renamed project; the app moves to the new address. Replies to agents that used the old slug say the new one.
+- **Reads resolve aliases inside their own query** (an alias is never also a project id, so "the alias's project, else the slug itself" is right). No extra D1 round trip for `check`, `list_cards`, `search` and the like (#83).
+- **A live alias is taken**: no new project and no rename can use it. The owner sees old slugs in settings and can remove one; then it is free again. Taking back the project's own old slug just swaps them.
+
 ## Status: v0 built, running locally (2026-12-13)
 
 Every area works on your laptop: Home (doors), one-card focus, Cards (was Browse; search, project, kind, effort, status), card detail with history, Projects (per-project stage, guidelines and interrupt), Notes (was Feedback; threads, with a General thread per project that quick notes land in), Settings (notifications, push, voice, agent keys, theme). The MCP server has 18 tools. Search is in the header on every screen (also `/` or Ctrl/Cmd+K) and each feedback page has a filter box. The agent skill and an install script are in the repo. How to run it: [RUNNING.md](RUNNING.md).
