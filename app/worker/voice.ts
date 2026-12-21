@@ -4,6 +4,7 @@ import { DEFAULT_SETTINGS } from "@shared/model"
 import { listCards } from "./cards"
 import { VISIBLE_PROJECTS } from "./access"
 import { me, type Env } from "./env"
+import { projectRef } from "./project-slug"
 import { getSettings } from "./settings"
 import { localParts, now, parseJson, toMinutes } from "./util"
 
@@ -241,7 +242,7 @@ export async function getVoiceCall(env: Env, id: number) {
 
 export async function listVoiceCalls(env: Env, opts: { limit?: number; project?: string } = {}) {
   const limit = Math.min(Math.max(opts.limit ?? 20, 1), 200)
-  const filter = opts.project ? `AND id IN (SELECT call_id FROM voice_call_actions WHERE project_id = ?)` : ""
+  const filter = opts.project ? `AND id IN (SELECT call_id FROM voice_call_actions WHERE project_id = ${projectRef()})` : ""
   const { results } = await env.DB.prepare(`SELECT * FROM voice_calls WHERE person = ? AND ended_at IS NOT NULL ${filter} ORDER BY started_at DESC LIMIT ?`)
     .bind(...[me(env), ...(opts.project ? [opts.project] : []), limit])
     .all()

@@ -72,6 +72,7 @@ import { notifyOnAsk } from "./notify"
 import { MoveRefusedError, moveItem } from "./routing"
 import { changesForAgent, type AgentChange } from "./events"
 import { hasFilter, search } from "./search"
+import { renameProjectSlug } from "./project-slug"
 import { slugify } from "./util"
 import { addRelation, parseTarget, withRelations } from "./relations"
 import { ATTACHMENT_TYPES, RELATION_KINDS, relationLabel, type Attachment, type AttachmentTarget, type Relation } from "@shared/model"
@@ -90,6 +91,7 @@ const INSTRUCTIONS = `Norte is where things that need the user wait for them. Th
 - Notes (called feedback in the tools, \`feedback_*\`) are the user's notes to agents, in threads. In the app they're the Notes tab, and the Cards tab lists cards. Every project has a General thread; quick notes land there. Read them with \`feedback_read\`, mark what you've seen, reply, and set statuses as you address items. When an item leads to an issue or PR, pass \`link\` to \`feedback_status\` (in_progress when you start, addressed when it ships) so the user sees where it went. Threads are the user's space: agents don't add items there; to ask them something, use \`ask\`. \`feedback_update\` fixes a note's tag or moves it; it never edits the user's text.
 - Cards are questions, offers, approvals or tasks. A task is a to-do only the user can do ("Test push on your phone"): they tap Done or Can't do (with an optional note) or snoozes it. Read the outcome with \`check\` like any answer.
 - In choices, name who acts ("User merges" / "Agent merges"), never "I" or "you": they read them out of context.
+- A project's slug can be renamed (\`set_project\` with \`new_slug\`, owner only). Old slugs keep working, and replies say the new one: use it from then on.
 - Follow the project's stage, guidelines and "agents may" toggles. \`check\` shows them once, and \`projects\` lists them. A toggle that is off means ask with a card first. Building: decide anything easy to change later yourself. Live: ask before user-facing changes, data migrations and anything risky. Cards are for money, secrets, data, taste and hard-to-undo choices.
 - Don't put secrets or large code in cards. Summarise and link.`
 
@@ -155,6 +157,10 @@ export function attachmentText(a: Attachment) {
   const size = [a.contentType, a.width && a.height ? `${a.width}×${a.height}` : null, fmtBytes(a.size), a.createdBy === "agent" ? `from ${a.createdByName ?? "an agent"}` : null].filter(Boolean).join(", ")
   return `${a.target ? `[${TARGET_LABEL[a.target]}] ` : ""}id ${a.id} ${a.url} (${size})`
 }
+
+/** When an agent used a renamed project's old slug (#255): one line with the new one. Empty otherwise. */
+export const renamedNote = (asked: string | undefined, id: string | null | undefined) =>
+  asked && id && slugify(asked) !== id ? `\nProject "${slugify(asked)}" was renamed to "${id}". The old slug still works, but use "${id}" from now on.` : ""
 
 /** Attachment urls are relative in the data; agents get them absolute. */
 const absolute = (origin: string | undefined, list: Attachment[]) => (origin ? list.map((a) => (a.url.startsWith("/") ? { ...a, url: origin + a.url } : a)) : list)
@@ -498,6 +504,7 @@ If the user already declined or answered something similar, you get that back in
       }
       if ((pre.images.length || pre.ids.length) && r.outcome !== "created")
         imageNote = `\nThe images weren't attached: no new card was made.${pre.ids.length ? " Your uploads stay pending for a day; pass the same attachment_ids to update_card to add them to a card." : ""}`
+      imageNote += renamedNote(a.project, "project" in r ? r.project.id : r.card.projectId)
       return text(msg + imageNote + (r.outcome === "created" ? (r.relationErrors?.length ? `\nNot related: ${r.relationErrors.join(" ")}` : "") + actorWarning(choices) + taskChoicesWarning(a.type, a.choices) + stageWarning(stage, a.kind, a.effort) + imageCountNote((a.attachments?.length ?? 0) + (a.attachment_ids?.length ?? 0)) : "") + (await foot(a.project)))
     },
   )
@@ -521,8 +528,10 @@ If the user already declined or answered something similar, you get that back in
       const fb = canFeedback ? await feedbackPendingForAgent(env, project ? slugify(project) : undefined) : []
       await Promise.all([withRelations(env, [...r.answered, ...r.outcomes, ...r.needsInfo]), withAttachments(env, [...r.answered, ...r.outcomes, ...r.needsInfo])])
       const parts: string[] = []
-      const guide = project ? await guidelinesForCheck(env, slugify(project), who(agent)) : ""
-      if (guide) parts.push(guide)
+      const guide = project ? await guidelinesForCheck(env, slugify(project), who(agent)) : null
+      const renamed = renamedNote(project, guide?.id)
+      if (renamed) parts.push(renamed.trim())
+      if (guide?.text) parts.push(guide.text)
       if (r.answered.length) parts.push(`## Answers to act on (${r.answered.length})\n\n${r.answered.map((c) => (compact ? cardLine(c) : show(c, true))).join(compact ? "\n" : "\n\n")}`)
       if (r.outcomes.length) parts.push(`## Outcomes (${r.outcomes.length})\n\n${r.outcomes.map((c) => (compact ? cardLine(c) : show(c, true))).join(compact ? "\n" : "\n\n")}`)
       if (r.needsInfo.length)
@@ -897,7 +906,7 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
           ? ps
               .map(
                 (p) =>
-                  `${p.id} — ${p.name} [${p.stage}${p.muted ? ", muted" : ""}]: ${p.waiting} waiting, ${p.answered} answered${p.repoUrl ? ` · ${p.repoUrl}` : ""}\n  ${STAGE_TEXT[p.stage]}\n  ${autonomyText(p)}${p.defaultWaitDays ? `\n  Cards default after ${p.defaultWaitDays} day(s) unless you set default_in_days.` : ""}${p.guidelines ? `\n  Guidelines: ${p.guidelines.replace(/\n/g, "\n  ")}` : ""}${p.settingsOwnerAt == null ? "\n  the user hasn't set stage or guidelines yet: propose them with set_project." : ""}`,
+                  `${p.id} — ${p.name} [${p.stage}${p.muted ? ", muted" : ""}]: ${p.waiting} waiting, ${p.answered} answered${p.repoUrl ? ` · ${p.repoUrl}` : ""}${p.aliases.length ? ` · old slugs, still working: ${p.aliases.join(", ")}` : ""}\n  ${STAGE_TEXT[p.stage]}\n  ${autonomyText(p)}${p.defaultWaitDays ? `\n  Cards default after ${p.defaultWaitDays} day(s) unless you set default_in_days.` : ""}${p.guidelines ? `\n  Guidelines: ${p.guidelines.replace(/\n/g, "\n  ")}` : ""}${p.settingsOwnerAt == null ? "\n  the user hasn't set stage or guidelines yet: propose them with set_project." : ""}`,
               )
               .join("\n")
           : "No projects yet. They're created by `ask`.",
@@ -910,12 +919,16 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
     () => ({
       title: "Create or describe a project",
       description:
-        "Create a project or set its name, description and repo URL. For a project the user hasn't set up in the app yet, you may also propose its stage (building or live) and guidelines (Markdown: how autonomous agents are here, what needs a card). Once the user saves stage or guidelines in the app they are theirs: this tool then refuses those two fields, and you ask with a card instead. You may also set its image (`icon`: base64 plus content type, at most 64 KB; the repo's favicon or app icon) until the user uploads or removes one in the app. What agents may do alone (merge, deploy, production data, money) is set only in the app.",
+        "Create a project or set its name, description and repo URL. `new_slug` renames the project's slug (its id, e.g. after the repo is renamed; owner only): every card, note and setting moves to it, and the old slug keeps working as an alias. For a project the user hasn't set up in the app yet, you may also propose its stage (building or live) and guidelines (Markdown: how autonomous agents are here, what needs a card). Once the user saves stage or guidelines in the app they are theirs: this tool then refuses those two fields, and you ask with a card instead. You may also set its image (`icon`: base64 plus content type, at most 64 KB; the repo's favicon or app icon) until the user uploads or removes one in the app. What agents may do alone (merge, deploy, production data, money) is set only in the app.",
       inputSchema: {
         project: z.string(),
         name: z.string().optional(),
         description: z.string().optional(),
         repo_url: z.string().optional(),
+        new_slug: z
+          .string()
+          .optional()
+          .describe("A new slug for an existing project: lowercase letters, numbers and dashes (other text is turned into one). Not another project's slug or old slug."),
         stage: z.enum(PROJECT_STAGES).optional().describe("building: agents decide anything easy to change later. live: real users, ask before risky changes. Only while the user hasn't set it."),
         guidelines: z.string().optional().describe(`Markdown, at most ${GUIDELINES_MAX} characters; empty clears them. Only while the user hasn't set them.`),
         icon: z
@@ -924,7 +937,7 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
           .describe("The project's logo: the repo's favicon or app icon, the smallest square PNG or SVG, at most 64 KB (also WebP, JPEG). Only until the user uploads or removes one in the app."),
       },
     }),
-    async ({ project, name, description, repo_url, stage, guidelines, icon }) => {
+    async ({ project, name, description, repo_url, new_slug, stage, guidelines, icon }) => {
       if (guidelines !== undefined && guidelines.trim().length > GUIDELINES_MAX)
         return text(`Nothing changed. Guidelines can be at most ${GUIDELINES_MAX} characters (this is ${guidelines.trim().length}). Link a doc for the rest.`)
       let iconBytes: Uint8Array | null = null
@@ -935,8 +948,21 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
         if (!checked.ok) return text(`Nothing changed. ${checked.error}`)
         iconType = checked.type
       }
+      // A rename needs a project to rename: never create one under the old slug just to move it.
+      if (new_slug !== undefined && !(await getProject(env, slugify(project)))) return { ...text(`Nothing changed. There's no project "${slugify(project)}" to rename.`), isError: true }
       let p = await upsertProject(env, { project, name, description, repoUrl: repo_url })
-      let note = ""
+      let note = renamedNote(project, p.id)
+      let failed = false
+      if (new_slug !== undefined) {
+        const r = await renameProjectSlug(env, p.id, new_slug)
+        if (!r.ok) {
+          failed = true
+          note += `\nDid not rename: ${r.error}${name || description || repo_url ? " Other fields were saved." : ""}`
+        } else if (r.id !== r.from) {
+          p = (await getProject(env, r.id)) ?? p
+          note += `\nRenamed the slug from "${r.from}" to "${r.id}". Every card, note and setting moved with it. "${r.from}" keeps working as an old slug; use "${r.id}" from now on.`
+        }
+      }
       if (icon && iconBytes && iconType) {
         const r = await setIconFromAgent(env, p.id, iconBytes, iconType)
         if (r === "set") {
@@ -952,7 +978,7 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
           note += `\nSet ${what}. The user can change them in the app.`
         } else if (r === "refused") note += `\nDid not change ${what}: ${OWNER_SETTINGS_REFUSAL}${name || description || repo_url ? " Name, description and repo URL were saved." : ""}`
       }
-      return text(`Project ${p.id} — ${p.name} [${p.stage}]${p.repoUrl ? ` · ${p.repoUrl}` : ""}${note}`)
+      return { ...text(`Project ${p.id} — ${p.name} [${p.stage}]${p.repoUrl ? ` · ${p.repoUrl}` : ""}${note}`), ...(failed ? { isError: true } : {}) }
     },
   )
 

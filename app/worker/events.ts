@@ -1,6 +1,7 @@
 import { CHANGE_KINDS, type ChangeEvent, type ChangeKind, type ChangesPage } from "@shared/model"
 import { VISIBLE_PROJECTS } from "./access"
 import { me, type Env } from "./env"
+import { projectRef } from "./project-slug"
 import { now } from "./util"
 
 /**
@@ -122,7 +123,7 @@ export async function listChanges(
   const on = [`e.id > ?`, VISIBLE_EVENT]
   const binds: unknown[] = [opts.after, me(env), me(env)]
   if (opts.project) {
-    on.push(`e.project_id = ?`)
+    on.push(`e.project_id = ${projectRef()}`)
     binds.push(opts.project)
   }
   if (opts.kinds?.length) {
@@ -173,7 +174,7 @@ export async function changesForAgent(env: Env, opts: { after: number | null; pr
   const where = [`e.id > ?`, VISIBLE_EVENT, `e.kind != 'card.delivered'`]
   const binds: unknown[] = [opts.after, me(env), me(env)]
   if (opts.project) {
-    where.push(`e.project_id = ?`)
+    where.push(`e.project_id = ${projectRef()}`)
     binds.push(opts.project)
   }
   if (!opts.notes) where.push(`e.kind LIKE 'card.%'`)

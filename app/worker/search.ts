@@ -1,6 +1,7 @@
 import { MARK_CLOSE, MARK_OPEN, type SearchHit, type SearchResults, type SearchType } from "@shared/model"
 import { normalizeSourceUrl } from "@shared/source"
 import { me, type Env } from "./env"
+import { projectRef } from "./project-slug"
 
 export type SearchFilter = {
   q: string
@@ -69,7 +70,7 @@ export async function search(env: Env, f: SearchFilter): Promise<SearchResults> 
   const who = binds.push(me(env))
   const meta: string[] = [`(project_id IN (SELECT project_id FROM project_access WHERE person = ?${who}) OR (project_id IS NULL AND person = ?${who}))`]
   if (kinds) meta.push(`kind IN (SELECT value FROM json_each(?${binds.push(JSON.stringify(kinds))}))`)
-  if (f.project) meta.push(`project_id = ?${binds.push(f.project)}`)
+  if (f.project) meta.push(`project_id = ${projectRef(`?${binds.push(f.project)}`)}`)
   if (f.status?.length) meta.push(`status IN (SELECT value FROM json_each(?${binds.push(JSON.stringify(f.status))}))`)
   if (f.tag) meta.push(`tag = ?${binds.push(f.tag)}`)
   if (f.priority) meta.push(`priority = ?${binds.push(f.priority)}`)

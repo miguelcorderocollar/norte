@@ -15,7 +15,7 @@ const NORTE_BASE = {
   force: true,
 } satisfies Partial<AskInput>
 
-const TABLES = ["voice_call_actions", "voice_calls", "card_events", "relations", "cards", "feedback_comments", "feedback_items", "feedback_threads", "notifications", "project_icons", "projects"]
+const TABLES = ["voice_call_actions", "voice_calls", "card_events", "relations", "cards", "feedback_comments", "feedback_items", "feedback_threads", "notifications", "project_icons", "project_aliases", "projects"]
 
 /**
  * Demo data for every state the screens show: Norte's own questions (round 2), round 1's decisions as history,
@@ -329,6 +329,8 @@ async function seedStates(env: Env, firstThreadId: number, origin?: string) {
   await upsertProject(env, { project: "trailmap", name: "Trailmap", description: "Hiking routes that work offline.", repoUrl: "https://github.com/example/trailmap" })
   await setIconFromApp(env, "trailmap", svgIcon("#166534", "#dcfce7", PEAK), "image/svg+xml")
   await updateProjectSettings(env, "trailmap", { stage: "live", guidelines: "Live: ask before anything users can see. Small fixes: just do them.", allowDeploy: false })
+  // Trailmap was renamed from "hike-planner" (#255): its old slug still reaches it.
+  await env.DB.prepare(`INSERT OR IGNORE INTO project_aliases (alias, project_id, created_at) VALUES ('hike-planner', 'trailmap', ?)`).bind(Date.now()).run()
   await upsertProject(env, { project: "shop-api", name: "Shop API", description: "Orders and payments for the store." })
   await updateProjectSettings(env, "shop-api", { icon: "shopping", accent: "chart-2", allowSpend: true, spendCapUsd: 20 })
   await upsertProject(env, { project: "old-blog", name: "Old blog", description: "Archived. Kept for its history." })
