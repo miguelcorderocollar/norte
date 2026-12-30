@@ -17,14 +17,14 @@
         "url": {
           "type": "string",
           "title": "Your Norte address",
-          "description": "The address you open Norte at, like https://norte.example.workers.dev. No / at the end, and no /mcp.",
+          "description": "The address you open Norte at, like https://norte.example.workers.dev. Include https://.",
           "required": true
         }
       },
       "mcpServers": {
         "norte": {
           "type": "http",
-          "url": "${user_config.url}/mcp"
+          "url": "${user_config.url}/../../mcp"
         }
       }
     }

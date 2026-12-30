@@ -77,7 +77,7 @@ Use the address of your own Norte (see [Self-host](#self-host-on-cloudflare)). A
 
 The plugin has two parts. The **MCP server** connects the agent to your Norte. The **`norte` skill** teaches it when to ask you and when to check for answers.
 
-Run these in your terminal, with your own address (no `/` at the end):
+Run these in your terminal, with your own address:
 
 ```bash
 claude plugin install norte --marketplace miguelcorderocollar/norte --config url=https://<your-norte>
