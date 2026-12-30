@@ -68,6 +68,8 @@ export async function revokeConnection(env: Env, clientId: string): Promise<bool
   await env.DB.batch([
     env.DB.prepare(`DELETE FROM oauthAccessToken WHERE clientId = ? ${mine}`).bind(clientId, user, user),
     env.DB.prepare(`DELETE FROM oauthRefreshToken WHERE clientId = ? ${mine}`).bind(clientId, user, user),
+    // Its unused upload links too (#262), so connecting again within minutes doesn't bring them back.
+    env.DB.prepare(`DELETE FROM upload_links WHERE client_id = ? AND (? IS NULL OR user_id = ?)`).bind(clientId, user, user),
     // Keep a row, so the clean-up of never-approved clients knows this one was real. Last used starts over.
     env.DB.prepare(
       `INSERT INTO mcp_client_use (client_id, last_used_at, revoked_at) SELECT clientId, NULL, ? FROM oauthClient WHERE clientId = ?

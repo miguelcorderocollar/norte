@@ -527,8 +527,8 @@ export const MCP_SCOPES = [
 export type McpScope = (typeof MCP_SCOPES)[number]["id"]
 export const MCP_SCOPE_IDS = MCP_SCOPES.map((s) => s.id) as McpScope[]
 
-/** Which scope each MCP tool needs. A tool missing here refuses to register, so a new tool can't ship unprotected. */
-export const TOOL_SCOPE: Record<string, McpScope> = {
+/** Which scope each MCP tool needs. A tool missing here refuses to register, so a new tool can't ship unprotected. A list: any one of them is enough. */
+export const TOOL_SCOPE: Record<string, McpScope | McpScope[]> = {
   check: "read",
   get_card: "read",
   list_cards: "read",
@@ -549,6 +549,7 @@ export const TOOL_SCOPE: Record<string, McpScope> = {
   feedback_status: "feedback",
   feedback_update: "feedback",
   get_attachment: "read",
+  upload_link: ["write", "feedback"],
 }
 
 /** One app connected with OAuth, as Settings shows it. */

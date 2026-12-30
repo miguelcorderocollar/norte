@@ -121,9 +121,22 @@ The `cf` CLI and `cloudflare.config.ts` are new (late 2026) and replace `wrangle
 Images on notes, comments, cards and answers live in the private R2 bucket `norte-attachments` (Standard class, public `r2.dev` access off). The binding is `ATTACHMENTS` in `cloudflare.config.ts` (`bindings.r2({ name: "norte-attachments" })`); locally the dev server simulates the bucket, so nothing needs setting up. The index is the `attachments` table (migration `0030_attachments.sql`); the code is `worker/attachments.ts` and `worker/attachments-quota.ts`.
 
 - **Upload (app):** `POST /api/attachments` with the bytes and their `Content-Type`. The phone resizes first (`src/lib/attachments.ts`). The answer is the image, not yet attached; a note (`POST /api/feedback/:id/items`), comment or answer then passes `attachments: [ids]`. A note can be images only.
-- **Upload (agents):** the same `POST /api/attachments` with `Authorization: Bearer <agent key or OAuth access token>` (as for `/mcp`; an OAuth app needs `write` or `feedback`). Every check above still runs, the `Content-Length` limit before the body is read. The answer is `{ id, url, width, height, size, contentType }`, pending like the app's. Then `ask`, `update_card` or `feedback_reply` take `attachment_ids: [ids]` (only the caller's own pending uploads; checked before anything is created or changed). Base64 `attachments: [{ data, content_type }]` still works, for tiny images.
-- **Helper:** `skills/norte/scripts/norte-upload.sh <file>… [--base <url>] [--json]` (also linked as `scripts/norte-upload.sh`) resizes to about 1600 px WebP with `magick` or `ffmpeg` (else sends the file as is, if under 3 MB), uploads it and prints the id. The key comes from `NORTE_KEY`, else the `norte` server's `Authorization` header in `~/.claude.json` or `~/.codex/config.toml`; the address from `--base`, `NORTE_URL`, that config or, with `NORTE_KEY` set, the Claude Code plugin's settings. A sign-in (OAuth) gives it no key: see [Images with the plugin](#images-with-the-plugin). It never prints the key. `scripts/install-agent-setup.sh --apply` copies the skill, scripts included, to `~/.agents/skills/norte`, so agents in any project run `~/.agents/skills/norte/scripts/norte-upload.sh`. Re-run it after the skill changes.
+- **Upload (agents):** the same `POST /api/attachments` with `Authorization: Bearer <agent key, OAuth access token or one-time link token>` (keys and access tokens as for `/mcp`; an OAuth app needs `write` or `feedback`). Every check above still runs, the `Content-Length` limit before the body is read. The answer is `{ id, url, width, height, size, contentType }`, pending like the app's. Then `ask`, `update_card` or `feedback_reply` take `attachment_ids: [ids]` (only the caller's own pending uploads; checked before anything is created or changed). Base64 `attachments: [{ data, content_type }]` still works, for tiny images.
+- **Helper:** `skills/norte/scripts/norte-upload.sh <file>… [--link '<link>'…] [--base <url>] [--json]` (also linked as `scripts/norte-upload.sh`) resizes to about 1600 px WebP with `magick` or `ffmpeg` (else sends the file as is, if under 3 MB), uploads it and prints the id. With `--link` (one per file) it needs no key. Without it, the key comes from `NORTE_KEY`, else the `norte` server's `Authorization` header in `~/.claude.json` or `~/.codex/config.toml`; the address from `--base`, `NORTE_URL`, that config or, with `NORTE_KEY` set, the Claude Code plugin's settings. It never prints the key. `scripts/install-agent-setup.sh --apply` copies the skill, scripts included, to `~/.agents/skills/norte`, so agents in any project run `~/.agents/skills/norte/scripts/norte-upload.sh`. Re-run it after the skill changes.
 - **Read:** `GET /api/attachments/:id` with the session cookie, an agent key or an OAuth access token (`Authorization: Bearer …`, the same as `/mcp`). It answers 404 for anything the caller can't see. OAuth apps need `read` for card images and `feedback` for note images. `get_card`, `check` and `feedback_read` list each image's id and absolute URL; `get_attachment` returns it as MCP image content.
+
+### One-time upload links (#262)
+
+An agent that signed in (OAuth) has no key to give to a shell. It calls the MCP tool `upload_link`, which returns links like `https://<your-norte>/api/attachments#nup_…` and the command to run. The code is `worker/upload-links.ts`; the table is `upload_links` (migration `0033`).
+
+- **The part after `#` is the secret** (256 random bits). Programs never send it as part of an address. The helper, or the `curl` line in the reply, sends it as `Authorization: Bearer nup_…`. Norte stores only its SHA-256 and never logs it.
+- **One upload, once, within 10 minutes.** One SQL `UPDATE` uses it up before the file is read, so two uploads at once can't both pass, and a refused upload needs a new link. It opens nothing but `POST /api/attachments`.
+- **It belongs to the person and the app (or key) that asked.** The image is that person's, and counts on their daily limit, whoever sends it. When the link is used, Norte checks again that the app is still connected, with `write` or `feedback`. Revoking the app or key, or removing the person, deletes their links.
+- **Every check in the cost guard still runs** on the upload. `upload_link` also says no early when uploads are off or a cap is reached.
+- **Limit:** 60 links an hour per person, across all their agents (`LINKS_PER_HOUR`). The scheduler deletes rows after an hour.
+- **What stays possible:** the link is in the agent's transcript and, while the command runs, in the machine's process list. Someone who takes it from there within 10 minutes, before it is used, can add one image to that person's unattached uploads. They can't read or attach anything.
+- **Agents in a sandbox** that can't reach Norte from the shell can't use it. Tiny images still fit in the call as base64.
+- **Check it for real:** `node scripts/mcp-oauth-check.mjs` (usage at the top of the file) signs in, gets a link, uploads with the helper, attaches the image and reads it back.
 
 ### Cost guard (images and R2)
 
@@ -143,7 +156,7 @@ Cloudflare has no hard spending cap for R2, so Norte is the cap. Every number is
 - **Kill switch:** set `ATTACHMENTS_ENABLED` in `cloudflare.config.ts` to anything but `"true"` and deploy. Uploads are refused at once and the app hides the photo button; images already sent still load.
 - **Reads:** the image is sent with `Cache-Control: private, max-age=31536000, immutable` and an `ETag`, so the phone keeps it and never asks twice. After the access check (never before) the Worker looks in the edge cache (`caches.default`, key `https://attachments.internal/<id>`, a host nothing routes to) and reads R2 only on a miss. Cloudflare documents the Cache API as working on custom domains; on `*.workers.dev` it may do nothing, which is fine: reads are already capped below.
 - **Why reads can't run up a bill today:** Workers Free allows 100,000 requests a day, so at most about 3M image reads a month, under R2's 10M free Class B reads. **If Workers moves to the Paid plan, that daily limit goes away**, so add a read cap (per person per day, like uploads) before switching.
-- **Clean-up:** the scheduler deletes uploads never attached after a day, and the images of notes deleted more than 30 days ago (rows and objects).
+- **Clean-up:** the scheduler deletes upload links after an hour, uploads never attached after a day, and the images of notes deleted more than 30 days ago (rows and objects).
 - **Alerts:** the account has budget alerts at $1 and $10. Settings → Usage (admin) shows storage used ("120 MB of 5 GB") and this month's uploads.
 
 ## Usage analytics (PostHog)
@@ -173,7 +186,7 @@ One install adds two things: the MCP server, which connects the agent to Norte, 
 
 ### Images with the plugin
 
-The image helper sends files straight to Norte with an agent key. It can't use the plugin's sign-in, so without a key agents send cards without screenshots (very small images still fit in the call itself). To turn uploads on, create a key in Settings → Agents → Keys and set it as `NORTE_KEY` in the environment you start Claude Code from. The helper takes the address from the plugin. The key acts as you, so keep it out of repos.
+They work with the sign-in: the agent asks for a [one-time upload link](#one-time-upload-links-262) and the helper sends the file with it. No key is needed. If `NORTE_KEY` is set, the helper can still use it, with the address from the plugin.
 
 ### Moving to the plugin
 
@@ -187,7 +200,7 @@ rm ~/.claude/skills/norte           # a link to the skill; the copy in ~/.agents
 1. If you used `--with-hook`: delete `~/.claude/hooks/norte-session-start.sh` and its `SessionStart` entry in `~/.claude/settings.json`.
 2. Install the plugin and sign in ([README](../README.md#connect-your-agent)).
 3. Check: `claude mcp list` shows `plugin:norte:norte` and no plain `norte`, and `/skills` shows one Norte skill.
-4. Revoke the old key in Settings → Agents, unless Codex, T3 Code or image uploads still use it.
+4. Revoke the old key in Settings → Agents, unless Codex or T3 Code still use it. Images don't need it.
 
 If you skip the removal, Claude Code keeps using the old server with its key, hides the plugin's, and lists the skill twice. Codex isn't affected: leave its setup as it is. Don't run the setup script with `--apply` again on that machine, because it adds the Claude Code parts back. To update the skill for Codex, copy `skills/norte` to `~/.agents/skills/` again.
 
@@ -200,10 +213,10 @@ Sign-in (OAuth) is the main way to connect an agent, and the one the welcome tou
 | Scope | Tools |
 |---|---|
 | `read` | `check`, `get_card`, `list_cards`, `search`, `decisions`, `projects`, `get_attachment` |
-| `write` | `ask`, `ack`, `link`, `update_card`, `add_context`, `withdraw`, `reopen`, `set_project` |
-| `feedback` | `feedback_threads`, `feedback_read`, `feedback_reply`, `feedback_status`, `feedback_update` |
+| `write` | `ask`, `ack`, `link`, `update_card`, `add_context`, `withdraw`, `reopen`, `set_project`, `upload_link` |
+| `feedback` | `feedback_threads`, `feedback_read`, `feedback_reply`, `feedback_status`, `feedback_update`, `upload_link` |
 
-A tool without its scope answers with an error that names the scope. Feedback stays behind `feedback` everywhere: without it, `check`, the 📬 footer, `search` and a card's relations show none, and `link` and `ask` refuse feedback items. The map is `TOOL_SCOPE` in `app/shared/model.ts`; a new tool can't register without an entry.
+`upload_link` needs `write` or `feedback`; either is enough. A tool without its scope answers with an error that names the scope. Feedback stays behind `feedback` everywhere: without it, `check`, the 📬 footer, `search` and a card's relations show none, and `link` and `ask` refuse feedback items. The map is `TOOL_SCOPE` in `app/shared/model.ts`; a new tool can't register without an entry.
 
 **Disconnect:** Settings → Connected apps → Revoke. It deletes the app's consent and tokens, and `/mcp` checks the consent on every call, so the app stops at once, not when its access token (1 hour) expires. Each call also uses only the scopes in both the token and the current consent, so reconnecting with fewer scopes narrows tokens issued before. Without `read`, write tools confirm with the card number and don't print the card. Last used is written at most once a minute.
 

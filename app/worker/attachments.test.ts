@@ -8,6 +8,7 @@ import { DELETED_NOTE_KEEP_MS, PENDING_KEEP_MS, sweepAttachments } from "./attac
 import type { Env } from "./env"
 import { fakeD1 } from "./test/fake-d1"
 import { resetKeyCache } from "./oauth-token"
+import { LINKS_PER_HOUR, LINK_TTL_MS, sweepUploadLinks } from "./upload-links"
 import { SAMPLE } from "./test/images"
 import worker from "./index"
 
@@ -159,7 +160,7 @@ function setup() {
     return { token, clientId }
   }
 
-  return { db, env, r2, signIn, api, upload, agentUpload, view, mcp, oauthToken }
+  return { db, env, r2, signIn, call, api, upload, agentUpload, view, mcp, oauthToken }
 }
 
 const ASK = { project: "alpha", type: "question", ask: "Is the new header right?", why: "See the screenshot.", choices: ["Yes", "No"], default_action: "Keep it", kind: "design", effort: "tap" }
@@ -180,6 +181,7 @@ async function twoPeople() {
 }
 
 afterEach(() => {
+  vi.useRealTimers()
   delete (globalThis as { caches?: unknown }).caches
 })
 
@@ -611,5 +613,239 @@ describe("images: agents upload over HTTP and attach by id", () => {
     for (const id of [theirs, mine, ...ten]) expect(pending(s, id)).toBe(true)
     // Still usable once the request is right.
     expect((await agent("update_card", { card_id: cardId, attachment_ids: ten.slice(0, 9) })).text).toMatch(/9 images attached/)
+  })
+})
+
+describe("images: one-time upload links, for agents that signed in (#262)", () => {
+  type S = Awaited<ReturnType<typeof twoPeople>>
+  const tokensIn = (text: string) => [...text.matchAll(/#(nup_[A-Za-z0-9_-]{43})'/g)].map((m) => m[1])
+  const link = async (s: S, bearer: string) => {
+    const r = await s.mcp(bearer)("upload_link")
+    expect(r.isError, r.text).toBe(false)
+    return tokensIn(r.text)[0]
+  }
+  const uploads = (s: S) => s.db.prepare(`SELECT COUNT(*) AS n FROM attachments`).get() as { n: number }
+  const links = (s: S) => (s.db.prepare(`SELECT COUNT(*) AS n FROM upload_links`).get() as { n: number }).n
+
+  it("an app signed in with OAuth attaches a screenshot to a card, and the user sees it", async () => {
+    const s = await twoPeople()
+    const { token, clientId } = await s.oauthToken(OWNER, ["read", "write"])
+    const app = s.mcp(token)
+    const r = await app("upload_link")
+    const [nup] = tokensIn(r.text)
+    expect(r.text).toContain(`scripts/norte-upload.sh shot.png --link '${ORIGIN}/api/attachments#${nup}'`)
+    const up = await s.agentUpload(nup, SAMPLE.webp(1600, 900), "application/octet-stream") // as the curl line sends it
+    expect(up.status).toBe(200)
+    const id = (up.json as { id: string }).id
+    expect(s.db.prepare(`SELECT person, target_type, content_type, created_by, created_by_name FROM attachments WHERE id = ?`).get(id)).toEqual({ person: "me", target_type: null, content_type: "image/webp", created_by: "agent", created_by_name: "Claude" })
+    expect(s.db.prepare(`SELECT person, client_id, key_id FROM upload_links`).all()).toEqual([{ person: "me", client_id: clientId, key_id: null }])
+    const asked = await app("ask", { ...ASK, attachment_ids: [id] })
+    expect(asked.text).toMatch(/1 image attached/)
+    const seen = await s.view(id, { cookie: s.ownerCookie })
+    expect([...seen.bytes]).toEqual([...SAMPLE.webp(1600, 900)])
+  })
+
+  it("works once: not again, not twice at the same time, not after a refused upload", async () => {
+    const s = await twoPeople()
+    const { token } = await s.oauthToken(OWNER, ["write"])
+    const first = await link(s, token)
+    expect((await s.agentUpload(first, SAMPLE.png())).status).toBe(200)
+    const again = await s.agentUpload(first, SAMPLE.png())
+    expect(again.status).toBe(401)
+    expect((again.json as { error: string }).error).toMatch(/already used.*upload_link/)
+
+    const raced = await link(s, token)
+    const both = await Promise.all([s.agentUpload(raced, SAMPLE.png()), s.agentUpload(raced, SAMPLE.png())])
+    expect(both.map((r) => r.status).sort()).toEqual([200, 401])
+
+    const wrong = await link(s, token)
+    expect((await s.agentUpload(wrong, new TextEncoder().encode("<svg/>"), "image/svg+xml")).status).toBe(415)
+    expect((await s.agentUpload(wrong, SAMPLE.png())).status).toBe(401)
+    expect(s.r2.calls.put).toBe(2)
+    expect(uploads(s)).toEqual({ n: 2 })
+  })
+
+  it("expires after 10 minutes, and the scheduler removes the row", async () => {
+    const s = await twoPeople()
+    const { token } = await s.oauthToken(OWNER, ["write"])
+    const [late, inTime] = [await link(s, token), await link(s, token)]
+    const t = Date.now()
+    vi.useFakeTimers({ now: t + LINK_TTL_MS - 5000, toFake: ["Date"] })
+    expect((await s.agentUpload(inTime, SAMPLE.png())).status).toBe(200)
+    vi.setSystemTime(t + LINK_TTL_MS + 1)
+    expect((await s.agentUpload(late, SAMPLE.png())).status).toBe(401)
+    expect(s.r2.calls.put).toBe(1)
+    expect(await sweepUploadLinks(s.env)).toBe(0) // still counts for the hourly limit
+    expect(await sweepUploadLinks(s.env, t + 3600_000 + 1000)).toBe(2)
+  })
+
+  it("only uploads: it can't read an image, call a tool or reach the app's API", async () => {
+    const s = await twoPeople()
+    const { token } = await s.oauthToken(OWNER, ["read", "write", "feedback"])
+    const img = (await s.agentUpload(token, SAMPLE.png())).json as { id: string }
+    const nup = await link(s, token)
+    expect((await s.view(img.id, { bearer: nup })).status).toBe(401)
+    expect((await s.call("GET", "/api/cards", { Authorization: `Bearer ${nup}` })).status).toBe(401)
+    expect((await s.call("POST", "/mcp", { Authorization: `Bearer ${nup}`, "Content-Type": "application/json", Accept: "application/json, text/event-stream" }, JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }))).status).toBe(401)
+    // In the address it does nothing, and none of that used it up.
+    expect((await s.call("POST", `/api/attachments?token=${nup}`, { "Content-Type": "image/png", "Content-Length": "33" }, SAMPLE.png())).status).toBe(401)
+    expect((await s.agentUpload(nup, SAMPLE.png())).status).toBe(200)
+    for (const bad of ["nup_", `nup_${"A".repeat(43)}`, `${nup}x`]) expect((await s.agentUpload(bad, SAMPLE.png())).status).toBe(401)
+  })
+
+  it("belongs to the person who asked: whoever sends the file, only their agents can see or attach it", async () => {
+    const s = await twoPeople()
+    const guest = await s.oauthToken(GUEST, ["read", "write"])
+    const owner = await s.oauthToken(OWNER, ["read", "write"])
+    const id = ((await s.agentUpload(await link(s, guest.token), SAMPLE.png())).json as { id: string }).id
+    expect((await s.view(id, { bearer: owner.token })).status).toBe(404)
+    expect((await s.view(id, { cookie: s.ownerCookie })).status).toBe(404)
+    expect((await s.mcp(owner.token)("ask", { ...ASK, attachment_ids: [id] })).isError).toBe(true)
+    // And it counts on their allowance, not the owner's.
+    expect(s.db.prepare(`SELECT person, uploads FROM attachment_usage`).all()).toEqual([{ person: expect.not.stringMatching(/^me$/), uploads: 1 }])
+    // The guest has no access to the owner's project, so their image can't get onto its cards.
+    const cardId = Number((await s.mcp(s.ownerKey)("ask", ASK)).text.match(/#(\d+)/)![1])
+    expect((await s.mcp(guest.token)("update_card", { card_id: cardId, attachment_ids: [id] })).text).toMatch(/not found/)
+  })
+
+  it("needs write or feedback, when asked for and when used", async () => {
+    const s = await twoPeople()
+    const readOnly = await s.oauthToken(OWNER, ["read"])
+    const no = await s.mcp(readOnly.token)("upload_link")
+    expect(no.isError).toBe(true)
+    expect(no.text).toMatch(/"write" or "feedback" scope/)
+    expect(links(s)).toBe(0)
+    for (const scope of ["write", "feedback"]) {
+      const { token } = await s.oauthToken(OWNER, [scope])
+      expect((await s.agentUpload(await link(s, token), SAMPLE.png())).status).toBe(200)
+    }
+    // Connected again with fewer scopes between the two steps: the link shrinks with it.
+    const { token, clientId } = await s.oauthToken(OWNER, ["read", "write"])
+    const nup = await link(s, token)
+    s.db.prepare(`UPDATE "oauthConsent" SET scopes = '["read"]' WHERE clientId = ?`).run(clientId)
+    expect((await s.agentUpload(nup, SAMPLE.png())).status).toBe(403)
+    expect(s.r2.calls.put).toBe(2)
+  })
+
+  it("dies with its app, key or person, and nobody else's", async () => {
+    const s = await twoPeople()
+    const a = await s.oauthToken(OWNER, ["write"])
+    const other = await s.oauthToken(OWNER, ["write"])
+    const [linkA, linkOther] = [await link(s, a.token), await link(s, other.token)]
+    const consent = s.db.prepare(`SELECT * FROM "oauthConsent" WHERE clientId = ?`).get(a.clientId) as Record<string, string>
+    expect((await s.owner("DELETE", `/connections/${a.clientId}`)).json).toEqual({ ok: true })
+    expect((await s.agentUpload(linkA, SAMPLE.png())).status).toBe(401)
+    // Connecting the same app again doesn't bring the old link back.
+    s.db.prepare(`INSERT INTO "oauthConsent" (id, clientId, userId, scopes, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?)`).run(consent.id, consent.clientId, consent.userId, consent.scopes, consent.createdAt, consent.updatedAt)
+    expect((await s.agentUpload(linkA, SAMPLE.png())).status).toBe(401)
+    expect((await s.agentUpload(linkOther, SAMPLE.png())).status).toBe(200)
+
+    // Without the clean-up on revoke, the check when it's used still refuses.
+    const orphan = await link(s, other.token)
+    s.db.prepare(`DELETE FROM "oauthConsent" WHERE clientId = ?`).run(other.clientId)
+    expect((await s.agentUpload(orphan, SAMPLE.png())).status).toBe(401)
+
+    const byKey = await link(s, s.ownerKey)
+    const keyId = ((await s.owner("GET", "/tokens")).json as { id: number }[])[0].id
+    await s.owner("DELETE", `/tokens/${keyId}`)
+    expect((await s.agentUpload(byKey, SAMPLE.png())).status).toBe(401)
+
+    const guest = await s.oauthToken(GUEST, ["write"])
+    const [viaApp, viaKey] = [await link(s, guest.token), await link(s, s.guestKey)]
+    const uid = (s.db.prepare(`SELECT id FROM "user" WHERE email = ?`).get(GUEST) as { id: string }).id
+    expect((await s.owner("DELETE", `/admin/people/${uid}`)).status).toBe(200)
+    for (const l of [viaApp, viaKey]) expect((await s.agentUpload(l, SAMPLE.png())).status).toBe(401)
+    expect(s.db.prepare(`SELECT COUNT(*) AS n FROM upload_links WHERE person = ?`).get(uid)).toEqual({ n: 0 })
+    expect(s.r2.calls.put).toBe(1)
+  })
+
+  it("keeps every check: size, type, the daily, monthly and storage caps, the kill switch", async () => {
+    const s = await twoPeople()
+    const { token } = await s.oauthToken(GUEST, ["write"])
+    const get = () => link(s, token)
+    const refusedNow = async (why: RegExp) => {
+      const before = links(s)
+      const r = await s.mcp(token)("upload_link")
+      expect(r.isError).toBe(true)
+      expect(r.text).toMatch(why)
+      expect(links(s)).toBe(before)
+    }
+    expect((await s.agentUpload(await get(), SAMPLE.png(), "image/png", { "Content-Length": String(3 * 1024 * 1024 + 1) })).status).toBe(413)
+    const big = new Uint8Array(3 * 1024 * 1024 + 1)
+    big.set(SAMPLE.png())
+    expect((await s.agentUpload(await get(), big, "image/png", { "Content-Length": "33" })).status).toBe(413) // a length that lies
+    expect((await s.call("POST", "/api/attachments", { Authorization: `Bearer ${await get()}`, "Content-Type": "image/png" }, SAMPLE.png())).status).toBe(411)
+    expect((await s.agentUpload(await get(), new TextEncoder().encode("<svg/>"), "application/octet-stream")).status).toBe(415)
+    expect((await s.agentUpload(await get(), SAMPLE.png(), "image/jpeg")).status).toBe(415)
+
+    // Each cap, reached after the link was given out: refused at the upload, and then no more links.
+    const usage = (person: string, n: number) => s.db.prepare(`INSERT INTO attachment_usage (person, day, uploads) VALUES (?, ?, ?)`).run(person, usageDay(), n)
+    const uid = (s.db.prepare(`SELECT id FROM "user" WHERE email = ?`).get(GUEST) as { id: string }).id
+    let nup = await get()
+    usage(uid, MEMBER_DAILY_UPLOADS)
+    expect((await s.agentUpload(nup, SAMPLE.png())).status).toBe(429)
+    await refusedNow(/daily limit/)
+    s.db.prepare(`DELETE FROM attachment_usage`).run()
+
+    nup = await get()
+    usage("someone", MONTHLY_UPLOADS_CAP)
+    expect((await s.agentUpload(nup, SAMPLE.png())).status).toBe(429)
+    await refusedNow(/monthly limit/)
+    s.db.prepare(`DELETE FROM attachment_usage`).run()
+
+    nup = await get()
+    s.db.prepare(`INSERT INTO attachments (id, person, r2_key, content_type, size, created_by, created_at) VALUES ('big', 'me', 'att/big', 'image/webp', ?, 'me', 0)`).run(STORAGE_CAP_BYTES - 10)
+    expect((await s.agentUpload(nup, SAMPLE.png())).status).toBe(507)
+    await s.mcp(token)("upload_link") // 10 bytes free: a link may still be given, the upload decides
+    s.db.prepare(`UPDATE attachments SET size = ?`).run(STORAGE_CAP_BYTES)
+    await refusedNow(/storage is full/i)
+    s.db.prepare(`DELETE FROM attachments`).run()
+
+    nup = await get()
+    ;(s.env as { ATTACHMENTS_ENABLED?: string }).ATTACHMENTS_ENABLED = "false"
+    expect((await s.agentUpload(nup, SAMPLE.png())).status).toBe(503)
+    await refusedNow(/turned off/)
+    expect(s.r2.calls.put).toBe(0)
+  })
+
+  it("limits how many links a person's agents can ask for in an hour, all apps together", async () => {
+    const s = await twoPeople()
+    const { token } = await s.oauthToken(OWNER, ["write"])
+    const ten = await s.mcp(token)("upload_link", { count: 10 })
+    expect(new Set(tokensIn(ten.text)).size).toBe(10)
+    expect(ten.text).toContain("scripts/norte-upload.sh shot1.png shot2.png")
+    expect((await s.mcp(token)("upload_link", { count: 11 })).isError).toBe(true)
+    for (let i = 0; i < LINKS_PER_HOUR / 10 - 2; i++) await s.mcp(s.ownerKey)("upload_link", { count: 10 })
+    // Nine left after one more: ten don't fit, at once or together.
+    await link(s, token)
+    const raced = await Promise.all([s.mcp(token)("upload_link", { count: 9 }), s.mcp(s.ownerKey)("upload_link", { count: 9 })])
+    expect(raced.map((r) => r.isError).sort()).toEqual([false, true])
+    const over = await s.mcp(token)("upload_link")
+    expect(over.text).toMatch(/60 upload links in an hour.*No link was made/)
+    expect(links(s)).toBe(LINKS_PER_HOUR)
+    // Someone else's limit is their own. An hour later there's room again.
+    await link(s, s.guestKey)
+    vi.useFakeTimers({ now: Date.now() + 3600_000 + 1000, toFake: ["Date"] })
+    expect((await s.mcp(s.ownerKey)("upload_link")).isError).toBe(false)
+  })
+
+  it("never writes the token to a log, the address or the database", async () => {
+    const logged: unknown[] = []
+    const s = await twoPeople()
+    const spies = (["log", "info", "warn", "error", "debug"] as const).map((m) => vi.spyOn(console, m).mockImplementation((...a) => void logged.push(...a)))
+    const { token } = await s.oauthToken(OWNER, ["write"])
+    const nup = await link(s, token)
+    s.r2.setFailPut(true)
+    expect((await s.agentUpload(nup, SAMPLE.png())).status).toBe(502) // the one path that logs
+    s.r2.setFailPut(false)
+    const used = await link(s, token)
+    const id = ((await s.agentUpload(used, SAMPLE.png())).json as { id: string }).id
+    await s.mcp(token)("ask", { ...ASK, attachment_ids: [id] })
+    spies.forEach((x) => x.mockRestore())
+    const tables = (s.db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table'`).all() as { name: string }[]).map((t) => t.name)
+    const dump = JSON.stringify(tables.map((t) => s.db.prepare(`SELECT * FROM "${t}"`).all())) + logged.map(String).join("\n")
+    expect(logged.length).toBeGreaterThan(0)
+    expect(dump).toContain(id)
+    for (const secret of [nup, used]) expect(dump).not.toContain(secret.slice(4))
   })
 })

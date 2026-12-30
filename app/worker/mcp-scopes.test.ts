@@ -19,7 +19,7 @@ describe("MCP scopes (#85)", () => {
     const registered = (await (await connect([])).listTools()).tools.map((t) => t.name)
     expect(registered.length).toBeGreaterThan(10)
     expect(registered.sort()).toEqual(Object.keys(TOOL_SCOPE).sort())
-    for (const scope of Object.values(TOOL_SCOPE)) expect(MCP_SCOPE_IDS).toContain(scope)
+    for (const scope of Object.values(TOOL_SCOPE).flat()) expect(MCP_SCOPE_IDS).toContain(scope)
   })
 
   it("refuses a tool the connection has no scope for, naming the scope", async () => {

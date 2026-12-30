@@ -87,7 +87,7 @@ claude mcp login plugin:norte:norte
 The second command opens Norte in your browser: sign in and allow access. Then start a new Claude Code session and say "check Norte".
 
 - **Inside Claude Code instead:** `/plugin install norte --marketplace miguelcorderocollar/norte`. It asks for the address. Then `/mcp` → `plugin:norte:norte` → Authenticate.
-- **Images:** agents can only upload screenshots with a key, because the upload helper can't use the sign-in. Everything else works without one. [How to add a key](docs/RUNNING.md#images-with-the-plugin).
+- **Images:** agents can attach screenshots with the same sign-in. No key is needed. [How it works](docs/RUNNING.md#one-time-upload-links-262).
 - **Already set Norte up another way?** [Move over](docs/RUNNING.md#moving-to-the-plugin) so you don't end up with it twice.
 
 ### Codex
