@@ -424,7 +424,7 @@ function CardsCard({ s, set }: CardProps) {
           <Field orientation="horizontal">
             <FieldContent>
               <FieldLabel>Default wait</FieldLabel>
-              <FieldDescription>If an agent doesn't set a date, how long a card waits before its default applies.</FieldDescription>
+              <FieldDescription>In projects that go ahead if you don't answer, when the agent sets no date.</FieldDescription>
             </FieldContent>
             <Select items={expiryItems} value={String(s.defaultExpiryDays)} onValueChange={(v) => set({ defaultExpiryDays: Number(v) })}>
               <SelectTrigger className="w-32">

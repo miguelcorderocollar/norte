@@ -17,7 +17,7 @@ Status: **reviewed by Miguel** (card 84). His two changes are in: the headline i
 - The phone is the main place, not the only one: the words name it first and every picture is a phone.
 - **Button:** Sign in (signed out) · Open app (signed in)
 - **Under the button, signed out only:** Access is by invite.
-- **Picture:** one card on the phone, with the robot on the agent's pick and what happens if nobody answers.
+- **Picture:** one card on the phone, with the robot on the agent's pick.
 
 ### Works with
 

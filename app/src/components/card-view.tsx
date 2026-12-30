@@ -382,7 +382,7 @@ function CardForm({ card, onDone, draft, hideContext }: Props & { draft?: Stored
             </div>
           )}
 
-          {card.status !== "needs_info" && (
+          {card.status !== "needs_info" && card.defaultAt && (
             <p className="text-xs text-muted-foreground">
               If you don't answer by {when(card.defaultAt)}: {card.defaultAction}
             </p>

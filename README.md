@@ -26,7 +26,7 @@
 
 Coding agents stop to ask things. The question sits in a terminal, a thread or a board until you find it, and the work waits. Norte gives those questions one place, with enough context to answer from your phone, and gets the answer back to whatever asked.
 
-Nothing has to stay running. The agent asks and carries on with other work. Every card says what the agent will do if you don't answer, so an unanswered question never stops anything for good.
+Nothing has to stay running. The agent asks and carries on with other work. A card you haven't answered keeps waiting: agents leave that thing alone until you do.
 
 > **Want to use it?** Norte is open source, and you [run your own](#self-host-on-cloudflare) on Cloudflare. The one I run is personal, and access is by invite. If you'd like to try it before setting up yours, [get in touch](https://miguelcorderocollar.com/#contact).
 
@@ -54,7 +54,7 @@ sequenceDiagram
     participant A as Agent
     participant N as Norte
     participant Y as You
-    A->>N: ask (over MCP): question, choices, pick, default
+    A->>N: ask (over MCP): question, choices, pick
     Note over A: carries on with other work
     N->>Y: a card, and a push if it blocks work
     Y->>N: tap, type or talk
@@ -63,9 +63,9 @@ sequenceDiagram
     Note over A: acts on it, then ack
 ```
 
-1. **An agent asks.** It sends a card through the MCP server: the question, why it matters, what it would choose, and what it will do if you don't answer.
+1. **An agent asks.** It sends a card through the MCP server: the question, why it matters and what it would choose.
 2. **You answer.** On your phone or at your desk, when it suits you.
-3. **The work carries on.** The agent picks up your answer at its next check. If you never answer, the card's default applies.
+3. **The work carries on.** The agent picks up your answer at its next check. Until you answer, the card waits. A project can let agents go ahead with their own plan after some days without an answer. That is off until you turn it on.
 
 The MCP server has a few tools: `ask`, `check`, `ack`, `get_card`, `list_cards`, `search`, `decisions`, and a set for notes. The [norte skill](skills/norte/SKILL.md) teaches agents when to ask, how to write a card you can answer in seconds, and when to check for answers.
 

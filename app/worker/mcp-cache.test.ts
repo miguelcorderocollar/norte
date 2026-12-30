@@ -35,7 +35,7 @@ describe("MCP per-isolate caches (#83)", () => {
     // Second server, other caller and scopes: served from the cache.
     const cached = await (await connect({} as Env, "b", ["read", "write", "feedback"])).client.listTools()
     expect(cached).toEqual(fresh)
-    expect(fresh.tools.find((t) => t.name === "ask")?.inputSchema.required).toEqual(expect.arrayContaining(["project", "ask", "why", "default_action", "kind", "effort"]))
+    expect(fresh.tools.find((t) => t.name === "ask")?.inputSchema.required).toEqual(expect.arrayContaining(["project", "ask", "why", "kind", "effort"]))
   })
 
   it("shares schemas between requests but not handlers", async () => {

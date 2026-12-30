@@ -9,7 +9,7 @@ The user reads cards on their phone, often hours later, with no memory of your s
 3. **`details`: the second level.** Behind "More context". What you looked at, trade-offs per choice, numbers, what happens next. Write it whenever the decision isn't trivial.
 4. **2–4 choices, and each says who acts.** "User merges" / "Agent merges". Never "I", "I'll", "you". The user reads choices out of context, and "I" and "you" swap meaning depending on who is reading. Say the person and the verb.
 5. **Always give a pick** (`recommended`), so they can answer with one tap.
-6. **Always give a default** (`default_action` + `default_in_days`). A real, safe plan that starts if nobody answers. Say what it is and when it applies.
+6. **Give a default only where the project goes ahead without an answer** (`check` says so; it's off unless the user turned it on). There `default_action` is required: a real, safe plan, with `default_in_days` for when it applies. Everywhere else leave it out: the card waits, and you leave that thing undone.
 7. **Set `effort`** honestly: `tap` (seconds), `minute` (short answer), `think` (needs a calm moment).
 8. **Set `kind` and `type`.** Kind: `direction`, `architecture`, `design`, `review`, `ideas`, `only_you` (accounts, keys, money, DNS: things only the user can do). Type: `question` (pick or say), `offer` (extra work you could do), `approval` (ready, OK?), `task` (a to-do only the user can do; put the steps in `details`).
 9. **`blocking: true` only if work is truly stopped.** It may interrupt them. Never use it to get a faster answer. (`priority` is separate: see "Priority" below.)
@@ -44,7 +44,6 @@ After:
 > **ask** Who merges PR #1 into main?
 > **why** PR #1 holds everything so far. The rules say the author doesn't merge their own PR, so it needs a decision.
 > **choices** Agent merges after a final check · User merges on GitHub · Not yet · **pick** Agent merges after a final check
-> **default** Agent merges after typecheck and build pass. In 2 days.
 
 ### 2. A branding round
 
@@ -57,7 +56,6 @@ After:
 > **ask** Which logo direction should Norte use?
 > **why** Three options, all work as an app icon at 64px. Option B is the simplest and the most readable on a phone.
 > **choices** A: compass · B: letter N · C: star · **pick** B
-> **default** Agent uses B and revisits at launch. In 3 days.
 > **details** What each looks like, how they read in light and dark, files in the preview link.
 > **kind** design · **effort** tap
 
@@ -73,7 +71,6 @@ After:
 > **why** The app is deployed but the custom domain doesn't resolve yet.
 > **choices** Done · Can't do
 > **details** At the DNS provider, add a CNAME: name `norte`, target `norte.example-workers.dev`. Leave proxy on. Reply with a note if the provider asks for anything else.
-> **default** Agent keeps using the workers.dev address. In 7 days.
 
 ### 4. A deploy approval
 
@@ -86,7 +83,6 @@ After:
 > **ask** Deploy `main` (3 PRs) to production?
 > **why** Voice notes send in one tap, snooze is faster, scheduler uses fewer queries. All merged, gate green.
 > **choices** Agent deploys now · Wait, user tests first · **pick** Agent deploys now
-> **default** Agent deploys tomorrow morning. In 1 day.
 > **links** the three PRs
 
 ### 5. An offer of extra work
@@ -100,7 +96,6 @@ After:
 > **ask** Make the card list load in under 300 ms?
 > **why** It takes about 1.2 s with 200 cards. A cache and one fewer query would fix it. About an hour of agent work.
 > **choices** Yes, Agent does it · Not now · No
-> **default** Not now: Agent leaves it and raises it again at 500 cards. In 7 days.
 
 One topic per card. The settings page and the API refactor get their own cards, only if worth asking.
 
@@ -160,7 +155,7 @@ The issue holds the long context. The card is where the user decides.
 - [ ] One sentence ask, ends with `?`
 - [ ] `why` is two lines or fewer
 - [ ] Every choice names who acts. No "I" or "you"
-- [ ] A pick and a default with a day count
+- [ ] A pick. A default with a day count only where the project goes ahead without an answer
 - [ ] `kind`, `type`, `effort` set
 - [ ] `blocking` is false unless work is stopped
 - [ ] `priority` was chosen on purpose: high if waiting has a real cost, low for a nice-to-have, normal otherwise

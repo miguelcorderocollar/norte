@@ -23,12 +23,20 @@ export function autonomyText(p: Autonomy): string {
   return `Agents may here: ${[yn(p.allowMerge, "merge PRs"), yn(p.allowDeploy, "deploy to production"), yn(p.allowProdData, "change production data"), spend].join("; ")}.`
 }
 
+type Silence = Pick<Project, "applyDefaults" | "defaultWaitDays">
+
+/** What no answer means here (#264). Set only in the app. */
+export function silenceText(p: Silence): string {
+  if (!p.applyDefaults) return "No answer means still waiting: leave what you asked undone and carry on with other work."
+  return `No answer by a card's date: go ahead with its default_action${p.defaultWaitDays ? ` (after ${p.defaultWaitDays} day(s) unless you set default_in_days)` : ""}. Until \`check\` says so, carry on with other work.`
+}
+
 /** The block `check` shows. Empty when this agent already saw this version. */
 export function guidelinesNotice(
-  p: { id: string; stage: ProjectStage; guidelines: string | null } & Partial<Autonomy>,
+  p: { id: string; stage: ProjectStage; guidelines: string | null } & Partial<Autonomy & Silence>,
   seenStamp: string | null,
 ): { text: string; stamp: string } {
-  const a = p.allowMerge === undefined ? null : autonomyText(p as Autonomy)
+  const a = p.allowMerge === undefined ? null : `${autonomyText(p as Autonomy)}\n${silenceText(p as Silence)}`
   const stamp = guidelinesStamp(p.stage, p.guidelines, a ?? "")
   if (seenStamp === stamp) return { text: "", stamp }
   const g = p.guidelines?.trim()

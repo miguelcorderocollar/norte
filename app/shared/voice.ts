@@ -143,7 +143,7 @@ export const VOICE_TOOLS = [
   {
     name: "get_card",
     write: false,
-    description: "Read one card in full: the question, why, details, choices, the agent's pick, the default, and follow-ups.",
+    description: "Read one card in full: the question, why, details, choices, the agent's pick and follow-ups. `default_if_no_answer` is there only when the agent goes ahead without an answer; other cards wait.",
     parameters: { type: "object", properties: { id: { type: "integer" } }, required: ["id"] },
   },
   {

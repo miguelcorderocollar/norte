@@ -149,6 +149,7 @@ describe("every card mutation writes exactly one event", () => {
 
   it("the scheduler's defaults: one event per card that defaults", async () => {
     const { db, env } = setup()
+    db.exec(`UPDATE projects SET defaults_on_at = 1`)
     card(db, 1, "p", "waiting", 5)
     card(db, 2, "q", "waiting", 5)
     card(db, 3)

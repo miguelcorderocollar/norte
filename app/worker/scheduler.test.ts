@@ -10,7 +10,7 @@ describe("runScheduler", () => {
   it("handles 100 expiring cards in a bounded number of queries", async () => {
     const { db, counter, DB } = fakeD1()
     for (const f of readdirSync("migrations").sort()) db.exec(readFileSync(join("migrations", f), "utf8"))
-    db.exec(`INSERT INTO projects (id, name, created_at, last_activity_at) VALUES ('p', 'P', 1, 1)`)
+    db.exec(`INSERT INTO projects (id, name, created_at, last_activity_at, defaults_on_at) VALUES ('p', 'P', 1, 1, 1)`)
     const ins = db.prepare(
       `INSERT INTO cards (project_id, type, ask, why, default_action, default_at, kind, effort, status, created_at, updated_at)
        VALUES ('p', 'question', ?, 'w', 'do it', ?, 'ideas', 'tap', 'waiting', 1, 1)`,

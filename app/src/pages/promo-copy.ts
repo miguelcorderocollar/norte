@@ -15,7 +15,7 @@ export const COPY = {
   how: {
     heading: "How it works",
     steps: [
-      { title: "An agent asks.", text: "It sends a card: the question, why it matters, what it would choose, and what it will do if you don't answer." },
+      { title: "An agent asks.", text: "It sends a card: the question, why it matters and what it would choose." },
       { title: "You answer.", text: "One tap to agree. Or choose another, type, or talk." },
       { title: "The work carries on.", text: "The agent picks up your answer at its next check. Nothing sits in a terminal waiting for you." },
     ],
