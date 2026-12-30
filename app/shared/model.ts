@@ -115,8 +115,10 @@ export type Card = {
   followups: Followup[]
   choices: string[]
   recommended: string | null
-  defaultAction: string
-  defaultAt: number
+  /** What the agent plans to do without an answer. Optional: null when it didn't say. */
+  defaultAction: string | null
+  /** When that applies by itself. null: never (the project doesn't apply defaults, #264, or there's no plan). */
+  defaultAt: number | null
   replyTo: ReplyTo
   links: Link[]
   /** Cards and feedback this one is tied to. Filled when one card is read, empty in lists. */
@@ -274,7 +276,9 @@ export type Project = {
   muted: boolean
   /** Whether voice calls include this project's cards. */
   inCalls: boolean
-  /** Days before a card's default applies. null: the global default. */
+  /** Agents go ahead with a card's default when nobody answers. Off: cards wait until they're answered (#264). */
+  applyDefaults: boolean
+  /** Days before a card's default applies, when it does. null: the global default. */
   defaultWaitDays: number | null
   /** When it was archived. null: active. Archived projects are hidden and refuse new cards. */
   archivedAt: number | null

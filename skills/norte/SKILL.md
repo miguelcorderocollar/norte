@@ -7,11 +7,11 @@ description: Ask the user things through Norte instead of stopping work, and pic
 
 Norte is where things that need the user wait for them. They answer from their phone, often hours or days later, by tap, typing or voice. Answers are addressed to the work (project, branch, thread, plan), not to you, so any agent on the project can pick them up.
 
-The tools come from the `norte` MCP server. If they aren't available, say so once and carry on with your default. Never stop work because Norte is missing.
+The tools come from the `norte` MCP server. If they aren't available, say so once, leave what needs the user undone, and carry on with other work. Never stop work because Norte is missing.
 
 ## The one rule
 
-**Never wait on Norte.** Ask, note the card number where the work lives, and carry on with other work or with your default. If nothing else can proceed, finish what you can, say what's waiting on which card, and end your turn.
+**Never wait on Norte.** Ask, note the card number where the work lives, and carry on with other work. **No answer means still waiting, not yes:** leave what you asked undone until they answer. If nothing else can proceed, finish what you can, say what's waiting on which card, and end your turn.
 
 ## When to ask
 
@@ -36,11 +36,11 @@ When setting up a project, also set its icon from the repo's favicon or app icon
 
 ### Agents may…
 
-The same block lists what you may do without asking: **merge PRs**, **deploy to production**, **change production data**, **spend money** (with a monthly cap when on). A toggle that is off means: ask with a card first, then wait for the answer before you do it (carry on with other work meanwhile). A toggle that is on still doesn't cover what the guidelines forbid, and spending stays within the cap. Re-read it when `check` shows it again: the user changes these.
+The same block lists what you may do without asking: **merge PRs**, **deploy to production**, **change production data**, **spend money** (with a monthly cap when on). A toggle that is off means: ask with a card first, then leave it undone until the answer comes (carry on with other work meanwhile). A toggle that is on still doesn't cover what the guidelines forbid, and spending stays within the cap. Re-read it when `check` shows it again: the user changes these.
 
 Other project settings you'll notice:
-- **Default wait:** if you don't pass `default_in_days`, the project's own wait applies.
-- **Archived:** `ask` refuses with "project archived" and creates no card. Don't retry or work around it; carry on with your default, and tell the user in chat if it matters.
+- **No answer:** cards wait until they're answered. If the user turned on "Go ahead if I don't answer", `check` and `projects` say so: there, give every card a `default_action`, and go ahead with it once `check` lists the card as defaulted. `default_in_days` sets the wait; without it the project's own applies. Only the user can turn this on, in the app.
+- **Archived:** `ask` refuses with "project archived" and creates no card. Don't retry or work around it; leave it undone, carry on with other work, and tell the user in chat if it matters.
 - **Muted:** cards still arrive, but the user isn't pushed. Ask as usual.
 
 If you ask a likely-reversible card (design or ideas, a tap) in a Building project, the reply adds a gentle note. The card is still created; use the note to ask less next time.
@@ -64,7 +64,7 @@ The user should be able to answer in seconds, on a phone, without opening links.
 | `why` | At most two lines: why it matters now, and what the choices mean. The first level they read. |
 | `details` | The second level, behind "More context": what you looked at, trade-offs per choice, files or numbers, what you'd do next. Include it whenever the decision isn't trivial. It's cheap now and expensive to rebuild later. |
 | `choices` + `recommended` | 2–4 short options and your pick. They can answer with one tap. |
-| `default_action` + `default_in_days` | What you'll do if nobody answers, and when. Required. Make it a real, safe plan. |
+| `default_action` + `default_in_days` | Only in projects that go ahead without an answer (required there): what you'll do, and after how long. A real, safe plan. Elsewhere leave them out. |
 | `reply_to` | `branch`, `thread` (URL or ID of this session), and `plan`: what happens with the answer. |
 | `links` | Issues, PRs, docs, previews: plain URLs. Norte shows a chip with the key (`norte#12`, `ENG-42`). Optional extras, never needed to answer. |
 | `kind` | `direction`, `architecture` (also how something is implemented), `design`, `review`, `ideas` or `only_you` (accounts, keys, money: things only the user can do). Old `code` and `practical` still work. |
@@ -82,11 +82,10 @@ Projects can be renamed. If the repo was renamed, the project's owner can change
 Good:
 
 > **ask** Store sync history in SQLite or Postgres?
-> **why** Only the sync service reads it. SQLite keeps deploy to one file; Postgres matches the main app.
+> **why** Only the sync service reads it. SQLite keeps deploy to one file and switching later is a day's work; Postgres matches the main app.
 > **choices** SQLite · Postgres · **recommended** SQLite
-> **default** Use SQLite behind a small interface; switching later is a day's work. In 3 days.
 
-Not: "Thoughts on the database?", or a paragraph of context with no default.
+Not: "Thoughts on the database?", or a paragraph of context with no pick.
 
 There's no limit on open cards: every card reaches the user, so ask whenever they should decide (but see the stage above: don't ask what you can decide).
 
@@ -114,7 +113,7 @@ If `check` is long, pass `compact: true` for one line per card (id, title, the a
 
 Outcomes:
 - **declined**: drop it. Don't re-ask unless something big changed.
-- **defaulted**: go ahead with your default, then `ack`.
+- **defaulted** (only where the project goes ahead without an answer): go ahead with your `default_action`, then `ack`.
 
 **The user wants more context.** If they tap "Ask for more", `check` lists the card under "needs more context" with their question. If it's about your work, answer it with `add_context` in plain words; you can also replace `details`. If your answer changes your pick, pass `recommended` (and `choices` if they changed); the card shows the new pick and notes the change. The card goes back to them. If you can't answer, say what you'd need. Don't leave it silent.
 
@@ -157,4 +156,4 @@ Threads are the user's space: you reply and set statuses, but you don't add item
 - No secrets, tokens or large code in cards or comments. Summarise and link.
 - Don't ask the same thing in chat and in Norte.
 - Don't set `blocking` to get faster answers, and don't mark everything `high`.
-- Don't treat silence as a no. The default applies on the date.
+- Don't treat silence as a yes or a no. The card is still waiting; don't ask again.

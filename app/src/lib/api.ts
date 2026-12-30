@@ -969,6 +969,7 @@ export function useSaveProject() {
       spendCapUsd?: number | null
       muted?: boolean
       inCalls?: boolean
+      applyDefaults?: boolean
       defaultWaitDays?: number | null
       archived?: boolean
       name?: string
@@ -992,7 +993,8 @@ export function useSaveProject() {
       qc.setQueryData<Project[]>(["projects"], (l) => l?.map((p) => (p.id === id ? merge(p) : p)).filter((p) => !p.archivedAt))
       qc.setQueryData<Project[]>(["projects", "all"], (l) => l?.map((p) => (p.id === id ? merge(p) : p)))
     },
-    refresh: [["project"], ["projects"]],
+    // Whether a card shows "If you don't answer by…" comes from the project (#264).
+    refresh: (v) => [["project"], ["projects"], ...(v.applyDefaults === undefined ? [] : [["cards"], ["card"]])],
   })
 }
 

@@ -109,6 +109,16 @@ Miguel: "can't image upload be added to mcp?" and "research best practices and i
 - **Not the MCP files extension yet.** It is still an experiment, and Claude only uses it for connectors listed in its directory at a fixed address. Everyone runs their own Norte, so it can't apply. Look again when it is stable and open to any server.
 - **Made on my own (easy to change):** 10 minutes, 60 links an hour per person, up to 10 links per call, and a refused upload uses the link up.
 
+## No answer means still waiting (2026-12-30, #264)
+
+Miguel: "this hopefully is a setting, this should not be the default but opt in".
+
+- **Off for every project, new and existing.** A card waits until it's answered, declined or withdrawn. Before, every card went with the agent's default when its wait ran out.
+- **"Go ahead if I don't answer"** in project settings turns it on, with the wait beside it. Only the owner can, in the app. `set_project` refuses.
+- **Turning it on starts the wait then** for cards already waiting. Turning it off stops it for all of them. Cards that already went with their default stay as they are.
+- **When it's off, the app doesn't show the agent's plan or a date.** The pick already says what the agent would do. Agents may still send `default_action`; it never applies by itself.
+- **When it's on, `ask` needs `default_action`,** as before.
+
 ## Status: v0 built, running locally (2026-12-13)
 
 Every area works on your laptop: Home (doors), one-card focus, Cards (was Browse; search, project, kind, effort, status), card detail with history, Projects (per-project stage, guidelines and interrupt), Notes (was Feedback; threads, with a General thread per project that quick notes land in), Settings (notifications, push, voice, agent keys, theme). The MCP server has 18 tools. Search is in the header on every screen (also `/` or Ctrl/Cmd+K) and each feedback page has a filter box. The agent skill and an install script are in the repo. How to run it: [RUNNING.md](RUNNING.md).
@@ -128,7 +138,7 @@ Checked: typecheck and production build pass. All pages render at phone width in
 
 ## Round 2: in the app
 
-Run it (`cd app && npm run dev`, then `npm run seed`) and open http://localhost:5173. The Norte project has 9 cards. Each has my pick and a default, so **you can ignore any of them**:
+Run it (`cd app && npm run dev`, then `npm run seed`) and open http://localhost:5173. The Norte project has 9 cards. Each has my pick:
 
 | Card | My pick | If you don't answer |
 |---|---|---|
@@ -181,7 +191,7 @@ Feedback on anything goes in the **"Norte v0: first impressions"** thread in the
 ## 1. Where does an answer go when the agent that asked is gone?
 
 - **A.** Only to the live session (like Happy, Codex mobile). Answers die with the process.
-- **B. ✅ To the *work*.** The card is stored and addressed to project + branch/thread. Whoever works there next picks it up. Every card says what the agent does if nobody answers.
+- **B. ✅ To the *work*.** The card is stored and addressed to project + branch/thread. Whoever works there next picks it up. Every card says what the agent does if nobody answers. (Changed in #264: a card waits unless the project turns this on.)
 - **C.** Norte relaunches an agent to act on the answer.
 
 **Why B:** it's the only option that survives a sleeping laptop and a closed session without Norte running agents.

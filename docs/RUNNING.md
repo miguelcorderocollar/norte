@@ -12,7 +12,7 @@ npm run seed             # in another terminal: demo data for every screen
 
 - The database is local SQLite under `app/.cloudflare/` or `app/.wrangler/`. Migrations run by themselves on the first request.
 - `npm run seed -- --reset` wipes cards, projects and notes and seeds again. Keys and settings stay.
-- `npm run tick` runs the scheduler once: defaults that expired, then any digest due. In production it runs every 15 minutes.
+- `npm run tick` runs the scheduler once: defaults that expired (only in projects with "Go ahead if I don't answer" on), then any digest due. In production it runs every 15 minutes.
 - `npm run check` (types, lint, tests) and `npm run gate` (the same plus the build). See the Agent toolkit below.
 
 ## Agent toolkit

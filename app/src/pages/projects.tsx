@@ -338,28 +338,36 @@ function ProjectSettings({ p }: { p: Project }) {
                 </div>
               )}
             </Field>
-            <Field>
-              <FieldLabel>Wait before a default applies</FieldLabel>
-              <FieldDescription>When an agent doesn't say, a card's default applies after this long.</FieldDescription>
-              <Select
-                items={WAITS}
-                value={p.defaultWaitDays == null ? "default" : String(p.defaultWaitDays)}
-                onValueChange={(v) => save.mutate({ id: p.id, defaultWaitDays: v === "default" ? null : Number(v) })}
-              >
-                <SelectTrigger className="w-48">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectGroup>
-                    {WAITS.map((w) => (
-                      <SelectItem key={w.value} value={w.value}>
-                        {w.label}
-                      </SelectItem>
-                    ))}
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
+            <Field orientation="horizontal">
+              <FieldContent>
+                <FieldLabel htmlFor="apply-defaults">Go ahead if I don't answer</FieldLabel>
+                <FieldDescription>Off: cards wait until you answer.</FieldDescription>
+              </FieldContent>
+              <Switch id="apply-defaults" checked={p.applyDefaults} onCheckedChange={(v) => save.mutate({ id: p.id, applyDefaults: v })} />
             </Field>
+            {p.applyDefaults && (
+              <Field>
+                <FieldLabel>Wait</FieldLabel>
+                <Select
+                  items={WAITS}
+                  value={p.defaultWaitDays == null ? "default" : String(p.defaultWaitDays)}
+                  onValueChange={(v) => save.mutate({ id: p.id, defaultWaitDays: v === "default" ? null : Number(v) })}
+                >
+                  <SelectTrigger className="w-48" aria-label="Wait">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectGroup>
+                      {WAITS.map((w) => (
+                        <SelectItem key={w.value} value={w.value}>
+                          {w.label}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
+              </Field>
+            )}
             <Field>
               <FieldLabel htmlFor="guidelines">Guidelines</FieldLabel>
               <FieldDescription>Optional, Markdown. How free agents are to decide, what is a card and what isn't.</FieldDescription>

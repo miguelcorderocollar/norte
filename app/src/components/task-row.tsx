@@ -32,7 +32,7 @@ export function TaskRow({ card, hideProject = false, queue, swipe = false }: { c
 
   // One quiet line, always there, so task rows are one height (#186).
   // Blocking and High lead it in their colours (RowSignals).
-  const bits = [later && "Later", open ? `Defaults ${ago(card.defaultAt)}` : agoShort(card.createdAt)].filter(Boolean) as string[]
+  const bits = [later && "Later", open && card.defaultAt ? `Defaults ${ago(card.defaultAt)}` : agoShort(card.createdAt)].filter(Boolean) as string[]
 
   const finish = (choice: string) => {
     answer.mutate({ id: card.id, answer: { choice, via: "tap" } })

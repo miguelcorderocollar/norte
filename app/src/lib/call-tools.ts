@@ -69,7 +69,7 @@ export class CallTools {
           status: card.status,
           why: card.why,
           details: clip(card.details, 1500),
-          default_if_no_answer: card.defaultAction,
+          ...(card.defaultAt === null ? {} : { default_if_no_answer: card.defaultAction }),
           followups: card.followups.map((f) => ({ asked: f.q, answered: f.a ?? null })),
           answer: card.answer,
         }

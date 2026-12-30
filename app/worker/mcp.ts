@@ -2,7 +2,7 @@ import { McpServer, type ToolCallback } from "@modelcontextprotocol/sdk/server/m
 import { objectFromShape, type AnyObjectSchema, type ZodRawShapeCompat } from "@modelcontextprotocol/sdk/server/zod-compat.js"
 import { ListToolsRequestSchema, type ListToolsResult, type ToolAnnotations } from "@modelcontextprotocol/sdk/types.js"
 import { actorWarning, taskChoicesWarning } from "./choices"
-import { STAGE_TEXT, autonomyText, imageCountNote, stageWarning } from "./stage"
+import { STAGE_TEXT, autonomyText, silenceText, imageCountNote, stageWarning } from "./stage"
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js"
 import { CfWorkerJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/cfworker"
 import { z } from "zod"
@@ -83,8 +83,8 @@ import { isAdminPerson } from "./admin"
 import { LINK_KINDS, LINK_PROVIDERS, LINK_STATES, linkIdentity, linkLabel, normalizeLink, type Link } from "@shared/links"
 
 const INSTRUCTIONS = `Norte is where things that need the user wait for them. They answer from their phone, often hours or days later.
-- Never block on Norte. Ask, then carry on with other work or use your default.
-- Every card needs a clear default: what you'll do if nobody answers.
+- Never block on Norte. Ask, then carry on with other work and leave what you asked undone until they answer.
+- No answer means still waiting, not yes. Only where the user turned on "Go ahead if I don't answer" (\`check\` and \`projects\` say so) does a card's \`default_action\` apply after its date; \`check\` then lists it as an outcome.
 - Give two levels of context: a short \`why\` they read first, and \`details\` they open only if they need them. Details are cheap for you to write now and expensive to reconstruct later.
 - If the user asks for more context on a card, \`check\` shows their question. Answer it with \`add_context\`; the card goes back to them.
 - Call \`check\` at coordination points: at the start of a session, before planning the next chunk, before spawning agents, every so often in long work, and whenever the user says "check the answers".
@@ -112,9 +112,18 @@ export function priorityLine(priority: Priority) {
     : `Priority: ${priority}.`
 }
 
+/** Field names an agent might try on `set_project` for settings that are the user's alone (#264). */
+const APP_ONLY = /^allow|spend|default|answer|silence|go_?ahead/i
+
 function fmtDate(ms: number) {
   return new Date(ms).toISOString().slice(0, 16).replace("T", " ") + " UTC"
 }
+
+/** What happens if nobody answers, for the `ask` reply. */
+const noAnswerLine = (c: Card) =>
+  c.defaultAt !== null
+    ? `If nobody answers by ${fmtDate(c.defaultAt)}, the default applies: ${c.defaultAction}`
+    : "It waits until the user answers: no answer is not a yes, so leave what you asked undone."
 
 export function cardText(c: Card, detail = false) {
   const lines = [
@@ -135,7 +144,8 @@ export function cardText(c: Card, detail = false) {
   if (c.type === "task" && c.answer?.choice === TASK_CANT) lines.push(`Task outcome: ${c.answeredBy ?? "The user"} can't do it. Read the note, then adjust or pick another route.`)
   if (c.status === "declined") lines.push(`${c.answeredBy ? `${c.answeredBy} (a member of this shared project, not the owner)` : "The user"} said no${c.declineReason ? `: "${c.declineReason}"` : "."} Don't ask this again; it is remembered.`)
   if (c.status === "defaulted") lines.push(`No answer by the date. Go ahead with the default: ${c.defaultAction}`)
-  if (c.status === "waiting") lines.push(`If no answer by ${fmtDate(c.defaultAt)}: ${c.defaultAction}`)
+  if (c.status === "waiting" && c.defaultAt !== null) lines.push(`If no answer by ${fmtDate(c.defaultAt)}: ${c.defaultAction}`)
+  else if (c.status === "waiting") lines.push(`No answer yet: it keeps waiting.${detail && c.defaultAction ? ` The agent's plan, not to be started without an answer: ${c.defaultAction}` : ""}`)
   if (detail || c.status === "answered" || c.status === "defaulted") {
     const r = c.replyTo
     const reply = [r.branch && `branch ${r.branch}`, r.thread && `thread ${r.thread}`, r.session && `session ${r.session}`].filter(Boolean).join(", ")
@@ -283,7 +293,9 @@ function toolConfig(name: string, make: () => ToolConfig<ZodRawShapeCompat>) {
   let c = toolConfigs.get(name)
   if (!c) {
     const { inputSchema, ...rest } = make()
-    c = { ...rest, inputSchema: inputSchema ? objectFromShape(inputSchema) : undefined }
+    // Zod drops fields it doesn't know. `set_project` keeps them, to refuse the app-only ones out loud (#264).
+    const schema = inputSchema && (name === "set_project" ? (z.looseObject(inputSchema as z.ZodRawShape) as AnyObjectSchema) : objectFromShape(inputSchema))
+    c = { ...rest, inputSchema: schema }
     toolConfigs.set(name, c)
   }
   return c
@@ -403,7 +415,7 @@ export function buildServer(env: Env, client: McpClient, ctx: ExecutionContext, 
     () => ({
       title: "Ask the user something",
       description: `Put a card in front of the user: a question, an offer of work, an approval, or a task (a to-do for the user). Returns immediately; never wait for the answer. They answer from their phone later, and any agent working on this project picks the answer up via \`check\`.
-Write it so it can be answered in seconds without opening links: one-sentence ask, ≤2 lines of why, 2–4 choices with your pick, and a default you'll apply if nobody answers.
+Write it so it can be answered in seconds without opening links: one-sentence ask, ≤2 lines of why, 2–4 choices with your pick. No answer means still waiting, unless the project applies defaults (see default_action).
 Key rules (full guide: skills/norte/writing-cards.md): every choice names who acts ("User merges" / "Agent merges"), never "I" or "you", because they read choices out of context. Put long context in an issue and link it in \`links\`; keep enough in \`details\` to decide on the phone. No jargon. Use blocking only when work is stopped. Choose a priority on purpose: high when waiting has a real cost (a deadline, money, work waiting); very urgent is high plus blocking (see the priority field).
 Kinds: ${KINDS.map((k) => `${k.id} (${k.hint})`).join("; ")}.
 If the user already declined or answered something similar, you get that back instead of a new card. Set force=true only if it's genuinely different.`,
@@ -423,8 +435,8 @@ If the user already declined or answered something similar, you get that back in
           ),
         choices: z.array(z.string().max(80)).max(6).optional().describe("2–4 options if it's a choice. Offers default to Yes/Not now/No; tasks to Done/Can't do."),
         recommended: z.string().optional().describe("Your pick, ideally one of the choices. Lets the user answer with one tap."),
-        default_action: z.string().min(3).max(300).describe("What you'll do if nobody answers in time."),
-        default_in_days: z.number().min(0.01).max(60).optional().describe("Days until the default applies (the project's default if omitted)."),
+        default_action: z.string().min(3).max(300).optional().describe("What you'll do if nobody answers in time. Applies, and is required, only in projects where the user turned on 'Go ahead if I don't answer'. Elsewhere leave it out."),
+        default_in_days: z.number().min(0.01).max(60).optional().describe("Days until default_action applies (the project's wait if omitted)."),
         reply_to: z
           .object({
             branch: z.string().optional(),
@@ -488,16 +500,18 @@ If the user already declined or answered something similar, you get that back in
           // Upload, then attach, before the user is told: the push and the card show the images.
           imageNote = await storeImages(pre, { type: "card", id: r.card.id }, who(a.asked_by?.agent))
           if (!project.muted) ctx.waitUntil(notifyOnAsk(env, r.card, !!project.interrupt).then(() => undefined))
-          msg = `Card #${r.card.id} is waiting for the user. Carry on: don't wait. Note the ID in your plan. If nobody answers by ${fmtDate(r.card.defaultAt)}, the default applies: ${r.card.defaultAction}\n${priorityLine(r.card.priority)}`
+          msg = `Card #${r.card.id} is waiting for the user. Carry on with other work: don't wait. Note the ID in your plan. ${noAnswerLine(r.card)}\n${priorityLine(r.card.priority)}`
           break
         }
         case "archived":
-          return text(`Project "${r.project.id}" is archived, so no card was created. Carry on with your default. If it should be open again, tell the user in chat: only they can restore it in Norte.`)
+          return text(`Project "${r.project.id}" is archived, so no card was created. Leave that undone and carry on with other work. If it should be open again, tell the user in chat: only they can restore it in Norte.`)
+        case "needs_default":
+          return { ...text(`Nothing was created. In "${r.project.id}" the user lets agents go ahead when nobody answers, so say what you'll do: send it again with default_action.`), isError: true }
         case "merged":
           msg = `A similar card is already waiting: #${r.card.id} "${r.card.ask}". Your ask was added to it. Carry on.`
           break
         case "declined_before":
-          msg = `${r.card.answeredBy ? `${r.card.answeredBy} (a member of this shared project, not the owner)` : "The user"} already said no to something similar:\n${canRead ? show(r.card, true) : `#${r.card.id} (reading it needs the "read" scope)`}\nDon't ask again. Use your judgement or the default. If it's genuinely different, ask again with force=true.`
+          msg = `${r.card.answeredBy ? `${r.card.answeredBy} (a member of this shared project, not the owner)` : "The user"} already said no to something similar:\n${canRead ? show(r.card, true) : `#${r.card.id} (reading it needs the "read" scope)`}\nDon't ask again. Leave it, or find another way. If it's genuinely different, ask again with force=true.`
           break
         case "answered_before":
           msg = `${r.card.answeredBy ? `${r.card.answeredBy} (a member of this shared project, not the owner)` : "The user"} already answered something similar:\n${canRead ? show(r.card, true) : `#${r.card.id} (reading it needs the "read" scope)`}\nUse that answer. If it's genuinely different, ask again with force=true.`
@@ -547,7 +561,7 @@ If the user already declined or answered something similar, you get that back in
       if (ch.reset) parts.push(`Cursor is out of date; use the new one. Changes since ${since} can't be listed (too old, or from another Norte). Re-read what you need with \`list_cards\` or \`feedback_read\`.`)
       else if (since !== undefined) parts.push(ch.changes.length ? `## Changes since ${since} (${ch.changes.length}${ch.more ? "+" : ""})\n\n${ch.changes.map(changeLine).join("\n")}` : `No changes since ${since}.`)
       parts.push(
-        `Still waiting on the user: ${r.waiting} card(s).${r.answered.length ? "\nAfter acting on an answer, call `ack` with one line on what you did. If an answer isn't for your work (different branch/thread), leave it for the right agent." : ""}`,
+        `Still waiting on the user: ${r.waiting} card(s).${r.waiting ? " Leave those things undone and carry on with other work." : ""}${r.answered.length ? "\nAfter acting on an answer, call `ack` with one line on what you did. If an answer isn't for your work (different branch/thread), leave it for the right agent." : ""}`,
       )
       parts.push(`Cursor: ${ch.cursor}. ${ch.more ? `More changes are waiting: call \`check\` with since=${ch.cursor}.` : `Pass since=${ch.cursor} next time to see only what changed after this.`}`)
       return text(parts.join("\n\n"))
@@ -770,7 +784,7 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
     "update_card",
     () => ({
       title: "Add to a waiting card",
-      description: "Fix or add to a card that's still waiting: correct its `ask` (title), `why` or `details`, add links, images or a note, or change your default, blocking flag or priority, or snooze it (`snooze_until`: an ISO time, \"tomorrow\" for 24 hours from now, or \"none\" to take the snooze off; it only hides the card from their queue, the default still applies). A changed ask is logged in the card's history. Once the user has answered, the ask, why, details, priority and snooze can't change: to put an answered card back with the user, use `reopen`.",
+      description: "Fix or add to a card that's still waiting: correct its `ask` (title), `why` or `details`, add links, images or a note, or change your default_action, blocking flag or priority, or snooze it (`snooze_until`: an ISO time, \"tomorrow\" for 24 hours from now, or \"none\" to take the snooze off; it only hides the card from their queue). A changed ask is logged in the card's history. Once the user has answered, the ask, why, details, priority and snooze can't change: to put an answered card back with the user, use `reopen`.",
       inputSchema: {
         card_id: z.number().int(),
         ask: z.string().min(3).max(240).optional().describe("Replaces the card's title. Only while the card is waiting."),
@@ -841,11 +855,11 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
     () => ({
       title: "Put an answered card back with the user",
       description:
-        "Reopen a card you asked that the user answered, declined, or that defaulted (or that you already acked) because the work needs a second look: the card goes back to waiting with your `reason` in its history, and their earlier answer stays there too. Use it when the same question needs a new answer (their answer didn't work out, new facts). If it's a different question or a follow-up round, ask a new card with `follows` instead: it keeps their first answer as the record. Reopening is for the same question, and the card gets a new default date (`default_in_days`, default 3).",
+        "Reopen a card you asked that the user answered, declined, or that defaulted (or that you already acked) because the work needs a second look: the card goes back to waiting with your `reason` in its history, and their earlier answer stays there too. Use it when the same question needs a new answer (their answer didn't work out, new facts). If it's a different question or a follow-up round, ask a new card with `follows` instead: it keeps their first answer as the record. Reopening is for the same question, and where the project applies defaults, the wait starts again (`default_in_days`, default 3).",
       inputSchema: {
         card_id: z.number().int(),
         reason: z.string().min(3).max(500).describe("Why it's back with the user: what changed or what didn't work. They read this first."),
-        default_in_days: z.number().min(0.01).max(60).default(3).describe("When your default applies if they don't answer"),
+        default_in_days: z.number().min(0.01).max(60).default(3).describe("Days until your default_action applies, in projects that apply defaults"),
         agent: z.string().optional(),
       },
     }),
@@ -896,7 +910,7 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
     "projects",
     () => ({
       title: "List projects",
-      description: "Projects in Norte with how much is waiting, their stage (building or live), what agents may do without asking (merge, deploy, production data, spending) and guidelines. Follow them. Archived projects are not listed.",
+      description: "Projects in Norte with how much is waiting, their stage (building or live), what agents may do without asking (merge, deploy, production data, spending), what no answer means there, and guidelines. Follow them. Archived projects are not listed.",
       inputSchema: {},
       annotations: { readOnlyHint: true },
     }),
@@ -907,7 +921,7 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
           ? ps
               .map(
                 (p) =>
-                  `${p.id} — ${p.name} [${p.stage}${p.muted ? ", muted" : ""}]: ${p.waiting} waiting, ${p.answered} answered${p.repoUrl ? ` · ${p.repoUrl}` : ""}${p.aliases.length ? ` · old slugs, still working: ${p.aliases.join(", ")}` : ""}\n  ${STAGE_TEXT[p.stage]}\n  ${autonomyText(p)}${p.defaultWaitDays ? `\n  Cards default after ${p.defaultWaitDays} day(s) unless you set default_in_days.` : ""}${p.guidelines ? `\n  Guidelines: ${p.guidelines.replace(/\n/g, "\n  ")}` : ""}${p.settingsOwnerAt == null ? "\n  the user hasn't set stage or guidelines yet: propose them with set_project." : ""}`,
+                  `${p.id} — ${p.name} [${p.stage}${p.muted ? ", muted" : ""}]: ${p.waiting} waiting, ${p.answered} answered${p.repoUrl ? ` · ${p.repoUrl}` : ""}${p.aliases.length ? ` · old slugs, still working: ${p.aliases.join(", ")}` : ""}\n  ${STAGE_TEXT[p.stage]}\n  ${autonomyText(p)}\n  ${silenceText(p)}${p.guidelines ? `\n  Guidelines: ${p.guidelines.replace(/\n/g, "\n  ")}` : ""}${p.settingsOwnerAt == null ? "\n  the user hasn't set stage or guidelines yet: propose them with set_project." : ""}`,
               )
               .join("\n")
           : "No projects yet. They're created by `ask`.",
@@ -920,7 +934,7 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
     () => ({
       title: "Create or describe a project",
       description:
-        "Create a project or set its name, description and repo URL. `new_slug` renames the project's slug (its id, e.g. after the repo is renamed; owner only): every card, note and setting moves to it, and the old slug keeps working as an alias. For a project the user hasn't set up in the app yet, you may also propose its stage (building or live) and guidelines (Markdown: how autonomous agents are here, what needs a card). Once the user saves stage or guidelines in the app they are theirs: this tool then refuses those two fields, and you ask with a card instead. You may also set its image (`icon`: base64 plus content type, at most 64 KB; the repo's favicon or app icon) until the user uploads or removes one in the app. What agents may do alone (merge, deploy, production data, money) is set only in the app.",
+        "Create a project or set its name, description and repo URL. `new_slug` renames the project's slug (its id, e.g. after the repo is renamed; owner only): every card, note and setting moves to it, and the old slug keeps working as an alias. For a project the user hasn't set up in the app yet, you may also propose its stage (building or live) and guidelines (Markdown: how autonomous agents are here, what needs a card). Once the user saves stage or guidelines in the app they are theirs: this tool then refuses those two fields, and you ask with a card instead. You may also set its image (`icon`: base64 plus content type, at most 64 KB; the repo's favicon or app icon) until the user uploads or removes one in the app. What agents may do alone (merge, deploy, production data, money, going ahead without an answer) is set only in the app.",
       inputSchema: {
         project: z.string(),
         name: z.string().optional(),
@@ -938,7 +952,11 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
           .describe("The project's logo: the repo's favicon or app icon, the smallest square PNG or SVG, at most 64 KB (also WebP, JPEG). Only until the user uploads or removes one in the app."),
       },
     }),
-    async ({ project, name, description, repo_url, new_slug, stage, guidelines, icon }) => {
+    async ({ project, name, description, repo_url, new_slug, stage, guidelines, icon, ...rest }) => {
+      // Unknown fields reach here only for this tool (see `toolConfig`), so an attempt at an app-only setting is refused, not dropped.
+      const appOnly = Object.keys(rest).filter((k) => APP_ONLY.test(k))
+      if (appOnly.length)
+        return { ...text(`Nothing changed. ${appOnly.join(", ")}: only the user can set what agents may do alone and whether they go ahead without an answer, in the app. Don't work around it; ask with a card if it matters.`), isError: true }
       if (guidelines !== undefined && guidelines.trim().length > GUIDELINES_MAX)
         return text(`Nothing changed. Guidelines can be at most ${GUIDELINES_MAX} characters (this is ${guidelines.trim().length}). Link a doc for the rest.`)
       let iconBytes: Uint8Array | null = null

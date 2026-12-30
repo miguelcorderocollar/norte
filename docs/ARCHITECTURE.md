@@ -15,7 +15,7 @@ Updated 2026-12-13 to match v0 as built (in `app/`). How to run it: [RUNNING.md]
 | Voice | Browser records; the Worker sends the audio to OpenRouter (`openai/whisper-large-v3-turbo` by default) and returns text. Audio is never stored. |
 | Auth | App: Better Auth in the Worker. You sign in with GitHub (allow-listed login) or a magic link (allow-listed email, sent with Resend). Sessions are stored in D1 and last 90 days. Open in local dev. Agents: one bearer token per machine, stored hashed, revocable in Settings. |
 | Search | One SQLite FTS5 table (`search_index`, migration 0006) over projects, cards (ask, why, details, choices, answer, follow-ups) and feedback (threads, items, comments). Triggers keep it current on every insert and edit. `GET /api/search?q=` and the MCP `search` tool read it: porter stemming, last word as a prefix, bm25 with the title weighted 6x, snippets around the match. |
-| Scheduler | Cron every 15 minutes: apply expired defaults, then send a digest if one is due. |
+| Scheduler | Cron every 15 minutes: apply expired defaults (only in projects that turned them on), then send a digest if one is due. |
 | Event log | One append-only `events` table (migration 0026, #153): id (the cursor), person, project, kind (`card.answered`, `note.added`, ...), subject id, actor, time. Every card and note change writes one row in the same `DB.batch` as the change, so they can't drift. `GET /api/changes?after=<id>&limit=&project=&kind=` and MCP `check since` read it with one indexed query. The scheduler prunes rows older than 30 days in its defaults batch. `card_events` stays as each card's history. |
 
 ## One sentence
@@ -43,7 +43,7 @@ Agents put **cards** into an always-on **store** over MCP. Miguel answers them o
 ![Sequence](diagrams/sequence.svg)
 
 1. An agent reaches a decision it shouldn't make alone. It calls `ask` with a card.
-2. Norte stores it and replies with the card ID and a reminder: **carry on, your default applies if nobody answers**. The agent writes the card ID into its plan or notes and keeps working on something else, or ends.
+2. Norte stores it and replies with the card ID and a reminder: **carry on with other work, and leave this undone until it's answered**. Where the project lets agents go ahead without an answer, the reply gives the date and the default instead. The agent writes the card ID into its plan or notes and keeps working on something else, or ends.
 3. At digest time Norte pushes one calm summary.
 4. Miguel opens a door, sees one card, taps or talks. A voice note is transcribed.
 5. Later, an agent working on that project (same session or a new one, any machine) calls `check`, usually through the start hook.
@@ -61,7 +61,7 @@ Agents put **cards** into an always-on **store** over MCP. Miguel answers them o
 | `get_card`, `list_cards` | Read one card with its history; list cards by project, status or text. |
 | `search` | Full-text search over cards, feedback (threads, items, comments) and projects, with filters for type, project, status, tag, priority, card kind, created date (`after`/`before`) and shared-link `url`. With no `query` it lists cards and notes by filter, newest first, across threads and projects. One query on `search_meta` (scoped by person). Notes shared into Norte keep `source_url` and `source_title` (migration 0028); `feedback_read` shows them. |
 | `decisions` | What Miguel already answered or declined in a project. Read before asking. |
-| `update_card` | Add context, links, details or a note; change the default; snooze a waiting card (`snooze_until`). |
+| `update_card` | Add context, links, details or a note; change the agent's plan (`default_action`); snooze a waiting card (`snooze_until`). |
 | `reopen` | Put an answered, declined, defaulted or picked-up card back to waiting, with a reason; his answer stays in history. For a different question use `ask` with `follows`. |
 | `link` | Attach one issue, PR or page link to a card or feedback item, in any status. Same URL updates state. |
 | `upload_link` | One-time links to upload images from a shell, without a key. The ids then go in `attachment_ids`. |
@@ -75,12 +75,14 @@ Every reply ends with a 📬 line when something is waiting for agents in that p
 
 ## The card
 
-Required (7): **ask**, **why**, **project**, **choices + agent's pick**, **if no answer** (default + date), **reply-to**, **links**.
+Main fields: **ask**, **why**, **project**, **choices + agent's pick**, **reply-to**, **links**. **If no answer** (default + date) is required only in projects that go ahead without an answer.
+
+**No answer (#264).** A card waits until it's answered, declined or withdrawn. The owner can turn on "Go ahead if I don't answer" per project, only in the app (`projects.defaults_on_at`, the moment it was turned on). The date a default applies is worked out when it's read (`APPLIES_AT` in `worker/cards.ts`): the card's own date, or the moment the setting was turned on plus the card's wait, whichever is later. So no card is rewritten when the setting changes, and nothing fires at once. A card without a plan never defaults.
 Set by the agent: **kind** (direction · architecture · design & UI · review · ideas · only you), **effort** (tap · a minute · real thinking), **blocking**, **type** (question · offer · approval · task).
 
 **Two levels of context.** `why` is the first level: two lines, always shown. `details` is the second: as long as needed, behind a "More context" button. Agents write both when they ask, because it's cheap then.
 
-**Asking for more.** If that's still not enough, Miguel taps "Ask for more" and types or says what he needs. The card becomes **needs more context**, its default stops counting down, and `check` shows his question to agents on the project. One answers with `add_context`. The card goes back to waiting, with at least a day before its default, and appears in the next digest. Questions and answers stay on the card as follow-ups.
+**Asking for more.** If that's still not enough, Miguel taps "Ask for more" and types or says what he needs. The card becomes **needs more context**, its default (if the project has them on) stops counting down, and `check` shows his question to agents on the project. One answers with `add_context`. The card goes back to waiting, with at least a day before any default, and appears in the next digest. Questions and answers stay on the card as follow-ups.
 
 **Later: a follow-up agent.** When no project agent answers quickly, Norte could start a short-lived cloud agent with read-only GitHub access to answer from the repo, PRs and the card's history. It would only explain, never act. It's a card in round 2.
 Set by Norte: who asked (host, machine), created, status, answer, `person`.
@@ -89,13 +91,13 @@ Set by Norte: who asked (host, machine), created, status, answer, `person`.
 
 | Status | Means | Next |
 |---|---|---|
-| **waiting** | Asked, not answered. | answered · declined · deferred · needs more context · defaulted · withdrawn |
-| **needs more context** | Miguel asked a follow-up. Waiting on an agent's `add_context`. The default is paused. | waiting · answered |
+| **waiting** | Asked, not answered. | answered · declined · deferred · needs more context · withdrawn · defaulted (only if the project goes ahead without an answer) |
+| **needs more context** | Miguel asked a follow-up. Waiting on an agent's `add_context`. A default is paused. | waiting · answered |
 | **answered** | Miguel answered. Waiting for an agent to pick it up. | picked up |
 | **picked up** | An agent acted and said what it did. | (done) |
 | **declined** | Miguel said no, maybe with a reason. Goes on the project's no-list. Agents are told on `check`. | (done) |
 | **deferred** | "Not now." Hidden until a date or until he opens that project. | waiting |
-| **defaulted** | Expired; the agent's default applies. Agents are told on `check`. Miguel can still answer, which reopens it. | answered |
+| **defaulted** | No answer by the date, in a project that goes ahead without one: the agent's default applies. Agents are told on `check`. Miguel can still answer, which reopens it. | answered |
 | **withdrawn** | The agent no longer needs it. | (done) |
 
 Nothing is deleted. "I can come back to anything" (VISION.md) means every card is reachable in history and can be reopened.
@@ -127,7 +129,7 @@ Nothing is deleted. "I can come back to anything" (VISION.md) means every card i
 | Laptop asleep when answered | Answer waits; picked up on next `check`. | That's the design. |
 | Nobody ever returns to the project | Card stays "answered". It shows in history as "not picked up". | Nothing was really waiting. Possible later: a T3 adapter wakes the thread. |
 | Agent forgets to check | Piggyback catches most cases; a start hook would catch more. | Watched during local use; the hook comes if pickup is slow. |
-| Norte is down | `ask` fails; the skill says "use your default and note it". | Agents must never block on Norte. |
+| Norte is down | `ask` fails; the skill says to leave that undone, note it and carry on with other work. | Agents must never block on Norte. |
 | Too many cards | Budgets push decisions back to agents; expiry clears the pile. | The pile can't grow without limit. |
 | Wrong answer picked up by the wrong agent | Reply-to includes branch/thread; `ack` records who acted. Visible in the card. | Rare, and traceable. |
 

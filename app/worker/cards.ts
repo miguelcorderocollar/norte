@@ -52,8 +52,8 @@ export function rowToCard(r: Row): Card {
     followups: parseJson<Followup[]>(r.followups, []),
     choices: parseJson<string[]>(r.choices, []),
     recommended: (r.recommended as string) ?? null,
-    defaultAction: r.default_action as string,
-    defaultAt: r.default_at as number,
+    defaultAction: (r.default_action as string) || null,
+    defaultAt: (r.applies_at as number) ?? null,
     replyTo: parseJson<ReplyTo>(r.reply_to, {}),
     links: readLinks(parseJson<unknown>(r.links, [])),
     relations: [],
@@ -80,7 +80,16 @@ export function rowToCard(r: Row): Card {
 /** Sort key from PRIORITIES (first = most important); anything unknown sorts with Normal. */
 const PRIORITY_ORDER = `CASE c.priority ${PRIORITIES.map((p, i) => `WHEN '${p.id}' THEN ${i}`).join(" ")} ELSE ${PRIORITIES.findIndex((p) => p.id === DEFAULT_PRIORITY)} END`
 
-const CARD_SELECT = `SELECT c.*, p.name AS project_name, p.icon AS project_icon, p.accent AS project_accent, p.icon_image_at AS project_icon_image_at FROM cards c JOIN projects p ON p.id = c.project_id`
+/** How long a card waits. Cards from before the column (0034) kept only the date. */
+const WAIT_MS = `COALESCE(c.default_wait_ms, c.default_at - c.created_at)`
+/**
+ * When a card's default applies by itself (#264), or NULL: never. The project's setting is read here, each time,
+ * so no card is rewritten when it changes. A card that was already waiting when the user turned it on gets its
+ * whole wait from that moment. Needs `cards c` and `projects p`.
+ */
+const APPLIES_AT = `CASE WHEN p.defaults_on_at IS NOT NULL AND c.default_action != '' THEN MAX(c.default_at, p.defaults_on_at + ${WAIT_MS}) END`
+
+const CARD_SELECT = `SELECT c.*, ${APPLIES_AT} AS applies_at, p.name AS project_name, p.icon AS project_icon, p.accent AS project_accent, p.icon_image_at AS project_icon_image_at FROM cards c JOIN projects p ON p.id = c.project_id`
 
 export async function getCard(env: Env, id: number) {
   const r = await env.DB.prepare(`${CARD_SELECT} WHERE c.id = ? AND c.project_id IN ${VISIBLE_PROJECTS}`).bind(id, me(env)).first()
@@ -172,6 +181,7 @@ function rowToProject(r: Row, person: string): Project {
     spendCapUsd: (r.spend_cap_usd as number) ?? null,
     muted: !!r.muted,
     inCalls: r.in_calls == null ? true : !!r.in_calls,
+    applyDefaults: r.defaults_on_at != null,
     defaultWaitDays: (r.default_wait_days as number) ?? null,
     archivedAt: (r.archived_at as number) ?? null,
     createdAt: r.created_at as number,
@@ -284,6 +294,7 @@ export type ProjectPatch = {
   spendCapUsd?: number | null
   muted?: boolean
   inCalls?: boolean
+  applyDefaults?: boolean
   defaultWaitDays?: number | null
   archived?: boolean
 }
@@ -300,6 +311,7 @@ export async function updateProjectSettings(env: Env, id: string, patch: Project
   await env.DB.prepare(
     `UPDATE projects SET name = ?, description = ?, repo_url = ?, interrupt = ?, stage = ?, guidelines = ?, icon = ?, accent = ?,
        allow_merge = ?, allow_deploy = ?, allow_prod_data = ?, allow_spend = ?, spend_cap_usd = ?, muted = ?, in_calls = ?, default_wait_days = ?, archived_at = ?,
+       defaults_on_at = CASE ? WHEN 1 THEN COALESCE(defaults_on_at, ?) WHEN 0 THEN NULL ELSE defaults_on_at END,
        settings_owner_at = ? WHERE id = ? AND person = ?`,
   )
     .bind(
@@ -320,6 +332,9 @@ export async function updateProjectSettings(env: Env, id: string, patch: Project
       bit(patch.inCalls, p.inCalls),
       patch.defaultWaitDays !== undefined ? patch.defaultWaitDays : p.defaultWaitDays,
       patch.archived === undefined ? p.archivedAt : patch.archived ? (p.archivedAt ?? now()) : null,
+      // Decided in the SQL, not from the project read above: another save at the same moment can't turn it back on.
+      patch.applyDefaults === undefined ? null : patch.applyDefaults ? 1 : 0,
+      now(),
       ownerSets ? now() : p.settingsOwnerAt,
       p.id,
       me(env),
@@ -361,7 +376,7 @@ export async function proposeProjectSettings(
   return (await getProject(env, id)) ? "refused" : "not_found"
 }
 
-/** Archiving hides a project's cards, but waiting ones would still default unseen. So refuse while any wait. */
+/** Archiving hides a project's cards, so waiting ones would wait (or default) unseen. So refuse while any wait. */
 export async function archiveBlocker(env: Env, id: string): Promise<string | null> {
   const p = await getProject(env, id)
   if (!p || p.archivedAt) return null
@@ -402,7 +417,7 @@ export function parseProjectPatch(body: unknown): { ok: true; patch: Parameters<
     if (b.accent !== null && !(PROJECT_ACCENTS as readonly unknown[]).includes(b.accent)) return { ok: false, error: `accent must be one of ${PROJECT_ACCENTS.join(", ")}, or null.` }
     patch.accent = b.accent
   }
-  for (const k of ["allowMerge", "allowDeploy", "allowProdData", "allowSpend", "muted", "inCalls", "archived"] as const) if (b[k] !== undefined) {
+  for (const k of ["allowMerge", "allowDeploy", "allowProdData", "allowSpend", "muted", "inCalls", "applyDefaults", "archived"] as const) if (b[k] !== undefined) {
     if (typeof b[k] !== "boolean") return { ok: false, error: `${k} must be true or false.` }
     patch[k] = b[k]
   }
@@ -429,7 +444,8 @@ export type AskInput = {
   details?: string
   choices?: string[]
   recommended?: string
-  defaultAction: string
+  /** Needed only where the project applies defaults. */
+  defaultAction?: string
   defaultInDays?: number
   replyTo?: ReplyTo
   links?: LinkInput[]
@@ -451,12 +467,14 @@ export type AskOutcome =
   | { outcome: "declined_before"; card: Card }
   | { outcome: "answered_before"; card: Card }
   | { outcome: "archived"; project: Project }
+  | { outcome: "needs_default"; project: Project }
 
 export async function askCard(env: Env, input: AskInput): Promise<AskOutcome> {
   const settings = await getSettings(env)
   const project = await upsertProject(env, { project: input.project, name: input.projectName, repoUrl: input.repoUrl })
   const who = [input.askedBy?.agent, input.askedBy?.host, input.askedBy?.machine].filter(Boolean).join(" · ") || "agent"
   if (project.archivedAt) return { outcome: "archived", project }
+  if (project.applyDefaults && !input.defaultAction?.trim()) return { outcome: "needs_default", project }
 
   // A second round is meant to look like the first one: don't fold it into the old card.
   if (!input.force && !input.follows) {
@@ -492,11 +510,11 @@ export async function askCard(env: Env, input: AskInput): Promise<AskOutcome> {
   }
 
   const t = now()
-  const days = input.defaultInDays ?? project.defaultWaitDays ?? settings.defaultExpiryDays
+  const wait = Math.round(Math.max(0.01, input.defaultInDays ?? project.defaultWaitDays ?? settings.defaultExpiryDays) * DAY)
   const choices = (input.choices ?? []).map((c) => c.trim()).filter(Boolean).slice(0, 6)
   const insert = env.DB.prepare(
-    `INSERT INTO cards (person, project_id, type, ask, why, details, choices, recommended, default_action, default_at, reply_to, links, kind, effort, blocking, priority, asked_by, status, created_at, updated_at)
-     VALUES ((SELECT person FROM projects WHERE id = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'waiting', ?, ?)`,
+    `INSERT INTO cards (person, project_id, type, ask, why, details, choices, recommended, default_action, default_at, default_wait_ms, reply_to, links, kind, effort, blocking, priority, asked_by, status, created_at, updated_at)
+     VALUES ((SELECT person FROM projects WHERE id = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'waiting', ?, ?)`,
   )
     .bind(
       project.id,
@@ -507,8 +525,9 @@ export async function askCard(env: Env, input: AskInput): Promise<AskOutcome> {
       input.details?.trim() || null,
       JSON.stringify(choices),
       input.recommended?.trim() || null,
-      input.defaultAction.trim(),
-      t + Math.max(0.01, days) * DAY,
+      input.defaultAction?.trim() ?? "", // the column is NOT NULL; empty = no plan, and it never applies
+      t + wait,
+      wait,
       JSON.stringify(input.replyTo ?? {}),
       JSON.stringify(mergeLinks([], normalizeLinks(input.links))),
       input.kind,
@@ -555,6 +574,9 @@ export async function updateCardByAgent(
   const nextAsk = patch.ask?.trim() && patch.ask.trim() !== card.ask ? patch.ask.trim() : null
   const text = patch.why !== undefined || patch.details !== undefined || nextAsk
   const t = now()
+  const wait = patch.defaultInDays !== undefined ? Math.round(patch.defaultInDays * DAY) : null
+  // A card asked without a plan starts its wait when it gets one: its old date may have passed.
+  const firstPlan = !card.defaultAction && !!patch.defaultAction?.trim()
   const textStmt = env.DB.prepare(`UPDATE cards SET ask = ?, why = ?, details = ?, updated_at = ? WHERE id = ? AND ${OPEN}`).bind(
     nextAsk ?? card.ask,
     patch.why ?? card.why,
@@ -563,11 +585,14 @@ export async function updateCardByAgent(
     id,
   )
   const restStmt = env.DB.prepare(
-    `UPDATE cards SET links = ?, default_action = ?, default_at = ?, blocking = ?, priority = CASE WHEN ${OPEN} THEN ? ELSE priority END, updated_at = ? WHERE id = ?`,
+    `UPDATE cards AS c SET links = ?, default_action = ?, default_at = CASE WHEN ? THEN ? + COALESCE(?, ${WAIT_MS}) ELSE default_at END, default_wait_ms = COALESCE(?, default_wait_ms), blocking = ?, priority = CASE WHEN ${OPEN} THEN ? ELSE priority END, updated_at = ? WHERE id = ?`,
   ).bind(
     JSON.stringify(patch.links ? mergeLinks(card.links, normalizeLinks(patch.links)) : card.links),
-    patch.defaultAction ?? card.defaultAction,
-    patch.defaultInDays !== undefined ? t + patch.defaultInDays * DAY : card.defaultAt,
+    patch.defaultAction?.trim() ?? card.defaultAction ?? "",
+    wait !== null || firstPlan ? 1 : 0,
+    t,
+    wait,
+    wait,
     (patch.blocking ?? card.blocking) ? 1 : 0,
     patch.priority ?? card.priority,
     t,
@@ -739,10 +764,11 @@ export async function reopenCardByAgent(env: Env, id: number, reason: string, de
   const was =
     card.status === "declined" ? `declined${card.declineReason ? `: ${card.declineReason}` : ""}` : card.status === "defaulted" ? "defaulted" : `answered${card.answer ? `: ${[card.answer.choice, card.answer.text].filter(Boolean).join(" / ")}` : ""}`
   const t = now()
+  const wait = Math.round(defaultInDays * DAY)
   const [res] = await env.DB.batch([
     env.DB.prepare(
-      `UPDATE cards SET status = 'waiting', answer = NULL, answered_at = NULL, answered_by = NULL, answered_by_name = NULL, decline_reason = NULL, deferred_until = NULL, delivered_at = NULL, picked_up_at = NULL, picked_up_by = NULL, pickup_note = NULL, default_at = ?, notified_at = NULL, updated_at = ? WHERE id = ? AND status IN ('answered', 'declined', 'defaulted', 'picked_up')`,
-    ).bind(t + defaultInDays * DAY, t, id),
+      `UPDATE cards SET status = 'waiting', answer = NULL, answered_at = NULL, answered_by = NULL, answered_by_name = NULL, decline_reason = NULL, deferred_until = NULL, delivered_at = NULL, picked_up_at = NULL, picked_up_by = NULL, pickup_note = NULL, default_at = ?, default_wait_ms = ?, notified_at = NULL, updated_at = ? WHERE id = ? AND status IN ('answered', 'declined', 'defaulted', 'picked_up')`,
+    ).bind(t + wait, wait, t, id),
     eventStmt(env, "card.reopened", id, { actor: "agent", project: card.projectId, at: t, ifChanged: true }),
     cardEventStmt(env, id, "agent", "reopened", `${reason} (it was ${was})`, { actorName: by, at: t, ifChanged: true }),
     env.DB.prepare(`UPDATE projects SET last_activity_at = ? WHERE id = ? AND changes() > 0`).bind(t, card.projectId),
@@ -1093,22 +1119,24 @@ export async function homeSummary(env: Env): Promise<HomeSummary> {
 }
 
 /**
- * Cards past their "if no answer" date fall back to the agent's default. Nothing is deleted.
+ * Cards past their "if no answer" date fall back to the agent's default, in projects where the user turned that on (#264).
+ * Everywhere else a card waits until it's answered. Nothing is deleted.
  * The same batch prunes the event log (#153), so a scheduler run stays one round trip here.
  */
 export async function expireDefaults(env: Env) {
   const t = now()
+  const due = `id IN (SELECT c.id FROM projects p JOIN cards c ON c.project_id = p.id WHERE p.defaults_on_at IS NOT NULL AND c.status = 'waiting' AND ${APPLIES_AT} <= ?)`
   // One batch (a single transaction): log the events first, while the cards still match, then flip them.
   const [, , update] = await env.DB.batch([
     env.DB.prepare(
       `INSERT INTO card_events (card_id, at, actor, actor_name, type, body)
-       SELECT id, ?, 'norte', NULL, 'defaulted', ? FROM cards WHERE status = 'waiting' AND default_at <= ?`,
+       SELECT id, ?, 'norte', NULL, 'defaulted', ? FROM cards WHERE ${due}`,
     ).bind(t, "No answer by the date, so the agent's default applies.", t),
     env.DB.prepare(
       `INSERT INTO events (person, project_id, kind, subject_id, actor, at)
-       SELECT person, project_id, 'card.defaulted', id, 'norte', ? FROM cards WHERE status = 'waiting' AND default_at <= ?`,
+       SELECT person, project_id, 'card.defaulted', id, 'norte', ? FROM cards WHERE ${due}`,
     ).bind(t, t),
-    env.DB.prepare(`UPDATE cards SET status = 'defaulted', delivered_at = NULL, updated_at = ? WHERE status = 'waiting' AND default_at <= ?`).bind(t, t),
+    env.DB.prepare(`UPDATE cards SET status = 'defaulted', delivered_at = NULL, updated_at = ? WHERE ${due}`).bind(t, t),
     pruneEventsStmt(env, t),
   ])
   return update.meta.changes ?? 0

@@ -18,19 +18,19 @@ describe("project settings", () => {
     const { env } = setup()
     await askCard(env, { ...ask, project: "p" })
     const p = (await getProject(env, "p"))!
-    expect(p).toMatchObject({ allowMerge: true, allowDeploy: true, allowProdData: false, allowSpend: false, muted: false, inCalls: true, defaultWaitDays: null, archivedAt: null })
+    expect(p).toMatchObject({ allowMerge: true, allowDeploy: true, allowProdData: false, allowSpend: false, muted: false, inCalls: true, applyDefaults: false, defaultWaitDays: null, archivedAt: null })
   })
 
   it("uses the project's default wait unless the agent passes one", async () => {
     const { env } = setup()
     await askCard(env, { ...ask, project: "p" })
-    await updateProjectSettings(env, "p", { defaultWaitDays: 3 })
+    await updateProjectSettings(env, "p", { defaultWaitDays: 3, applyDefaults: true })
     const r = await askCard(env, { ...ask, project: "p", ask: "Another unrelated thing to decide today" })
     const r2 = await askCard(env, { ...ask, project: "p", ask: "Third unrelated topic about deployment", defaultInDays: 1 })
     if (r.outcome !== "created" || r2.outcome !== "created") throw new Error("expected created")
     const day = 86_400_000
-    expect(Math.round((r.card.defaultAt - r.card.createdAt) / day)).toBe(3)
-    expect(Math.round((r2.card.defaultAt - r2.card.createdAt) / day)).toBe(1)
+    expect(Math.round((r.card.defaultAt! - r.card.createdAt) / day)).toBe(3)
+    expect(Math.round((r2.card.defaultAt! - r2.card.createdAt) / day)).toBe(1)
   })
 
   it("won't archive a project that has waiting cards", async () => {

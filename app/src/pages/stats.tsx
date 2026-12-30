@@ -203,14 +203,14 @@ function Outcomes({ o }: { o: Stats["outcomes"] }) {
   const total = o.answered + o.defaulted + o.declined
   const parts = [
     { label: "Answered", n: o.answered, cls: "bg-primary" },
-    { label: "Default applied", n: o.defaulted, cls: "bg-muted-foreground/50" },
+    // Only for projects that go ahead without an answer (#264), and cards from before that was a choice.
+    ...(o.defaulted ? [{ label: "Went with default", n: o.defaulted, cls: "bg-muted-foreground/50" }] : []),
     { label: "Declined", n: o.declined, cls: "bg-border" },
   ]
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Answered or defaulted</CardTitle>
-        <CardDescription>How cards ended: you answered, or the agent went with its default.</CardDescription>
+        <CardTitle>How cards ended</CardTitle>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         {total === 0 ? (

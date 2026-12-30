@@ -8,10 +8,10 @@ Things I decided myself because they're cheap to undo, and things I assumed beca
 
 | Call | Why | To undo |
 |---|---|---|
-| Card has **7 required fields**: ask, why, project, choices + agent's pick, if no answer, reply-to, links | Smallest set that lets a card be answered without opening links and acted on by a different agent. | Drop or add a field in the tool schema. |
+| Card has **7 fields**: ask, why, project, choices + agent's pick, if no answer (only where the project goes ahead without an answer, #264), reply-to, links | Smallest set that lets a card be answered without opening links and acted on by a different agent. | Drop or add a field in the tool schema. |
 | **Kinds: 6.** direction · architecture · design & UI · review · ideas · only you | Miguel asked me to be critical. Added *direction* (what/why/scope: most of what agents should ask) and *review* (check something done). Left out "bug" (agents fix, not ask) and "urgent" (that's the blocking flag). On 2026-12-13 he folded *code* into *architecture*, and *practical* became *only you* (#12). | `KINDS` in `app/shared/model.ts`. Also a card in the app. |
 | **Effort** has three levels: tap · a minute · real thinking | Enough for a "something quick" door. | Edit the list. |
-| **Default expiry: 7 days** unless the agent sets a date | Long enough for a weekend; short enough that the pile clears. | One setting. |
+| **Default expiry: 7 days** unless the agent sets a date, only in projects that go ahead without an answer (off by default, #264) | Long enough for a weekend; short enough that the pile clears. | One setting. |
 | **No limit on open cards** (was 5 per project) | Miguel, 2026-12-13: "if you need 50 cards, we can have 50 cards." A limit made agents withdraw cards and keep things in chat. The limit is gone from the code and the app, so every card reaches Miguel. | Add it back in `askCard`. |
 | **Digests at 09:00 and 19:00**, Europe/Madrid, quiet 23:00–08:00 | Miguel chose digests by default. Every card, hourly, off and free windows are all in Settings. | Settings. |
 | **Offers** ("I could do X") are cards too, not a separate system | VISION.md asks for "work being offered to me"; same object, one more kind. | Split later if needed. |
@@ -31,7 +31,7 @@ Things I decided myself because they're cheap to undo, and things I assumed beca
 | **Magic links are sent from `norte@cancha.miguelcorderocollar.com`** | It's the only domain verified in Resend. A send-only key limited to that domain | Verify a `norte.` subdomain in Resend and change `EMAIL_FROM`. |
 | **workers.dev subdomain `mcc-apps`** | Neutral, doesn't expose the email handle. Applies to all Workers on the account | Change it in the dashboard. |
 | **Seed data**: round 1 as answered cards, round 2 as open cards, 3 labelled examples, one feedback thread | So every area has something real in it on day one. | `seed?reset=1`. |
-| Agents **never block** on Norte | If Norte is down or silent, use the default and note it. | Don't undo this one. |
+| Agents **never block** on Norte | If Norte is down or silent, carry on with other work and note what waits. | Don't undo this one. |
 | GitHub repo created **private**, as the brief said | — | `gh repo edit` |
 
 ## Assumptions (couldn't check, matter if wrong)

@@ -332,7 +332,7 @@ async function seedStates(env: Env, firstThreadId: number, origin?: string) {
   // Trailmap was renamed from "hike-planner" (#255): its old slug still reaches it.
   await env.DB.prepare(`INSERT OR IGNORE INTO project_aliases (alias, project_id, created_at) VALUES ('hike-planner', 'trailmap', ?)`).bind(Date.now()).run()
   await upsertProject(env, { project: "shop-api", name: "Shop API", description: "Orders and payments for the store." })
-  await updateProjectSettings(env, "shop-api", { icon: "shopping", accent: "chart-2", allowSpend: true, spendCapUsd: 20 })
+  await updateProjectSettings(env, "shop-api", { icon: "shopping", accent: "chart-2", allowSpend: true, spendCapUsd: 20, applyDefaults: true, defaultWaitDays: 3 })
   await upsertProject(env, { project: "old-blog", name: "Old blog", description: "Archived. Kept for its history." })
   await updateProjectSettings(env, "old-blog", { icon: "book", archived: true })
 
@@ -354,7 +354,7 @@ async function seedStates(env: Env, firstThreadId: number, origin?: string) {
   // Declined with a reason.
   const declined = await ask({ ...shop, type: "offer", ask: "Add a loyalty points system?", why: "Customers asked twice. About two days of work.", recommended: "Yes", defaultAction: "Leave it in the backlog.", kind: "ideas", effort: "minute", priority: "low" })
   await declineCard(env, declined, "Not this year. Payments first.")
-  // Went with the default: the deadline passed.
+  // Went with the default: Shop API lets agents go ahead without an answer, and the date passed. Everywhere else cards wait (#264).
   const defaulted = await ask({ ...shop, type: "question", ask: "Round prices to .99?", why: "Common in shops; some find it cheap-looking.", choices: ["Round to .99", "Keep exact prices"], recommended: "Keep exact prices", defaultAction: "Keep exact prices.", kind: "design", effort: "tap" })
   await env.DB.prepare(`UPDATE cards SET status = 'defaulted', default_at = ?, answered_at = ? WHERE id = ?`).bind(Date.now() - DAY, Date.now() - DAY, defaulted).run()
   // Withdrawn by the agent.

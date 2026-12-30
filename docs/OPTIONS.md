@@ -106,7 +106,7 @@ The question isn't *whether* to protect Miguel's attention but *how hard*.
 **Recommendation: B.** The specific things that stop it becoming a chore:
 
 1. **No unread count, no badge.** Ever. A number going up is the chore.
-2. **Every card has a default and an expiry.** Unanswered cards resolve themselves to the agent's default. The pile can't grow forever. They stay in history, so nothing is lost.
+2. **Every card has a default and an expiry.** (Changed in #264: opt-in per project, off by default.) Unanswered cards resolve themselves to the agent's default. The pile can't grow forever. They stay in history, so nothing is lost.
 3. **"Go with yours"** answers any card in one tap. Plus "go with yours on all quick ones" in one tap.
 4. **Budgets.** Each project gets a soft limit on open cards (start at 5). Past it, Norte tells the agent "decide yourself, using your default" instead of creating a card.
 5. **"You said no before."** Declines are remembered per project. A matching ask gets the earlier answer back instead of a new card.
