@@ -2,7 +2,7 @@ import { Mark } from "@/components/logo"
 import { PRIVACY_PATH } from "@/lib/entry"
 import { cn } from "@/lib/utils"
 import { COPY } from "./promo-copy"
-import { Cta, PageFooter, PageHeader, useStartAtTop, WRAP, type PageProps } from "./promo-parts"
+import { Cta, FOCUS, PageFooter, PageHeader, useStartAtTop, WRAP, type PageProps } from "./promo-parts"
 
 /**
  * The promo page (#201, docs/promo-page.md): `/` for a signed-out visitor, `/about` for everyone.
@@ -95,6 +95,15 @@ export function PromoPage({ signedIn, go }: PageProps) {
               <Cta {...cta} />
               {!signedIn && <p className="max-w-xs text-sm text-muted-foreground">{COPY.closing.invite}</p>}
             </div>
+            {!signedIn && (
+              <p className="mt-5 text-sm text-muted-foreground">
+                {COPY.closing.selfHost.lead}{" "}
+                <a href={COPY.closing.selfHost.href} className={cn(FOCUS, "rounded-sm font-bold text-foreground underline underline-offset-4")}>
+                  {COPY.closing.selfHost.label}
+                </a>
+                .
+              </p>
+            )}
           </div>
         </section>
       </main>

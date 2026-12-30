@@ -59,10 +59,11 @@ Status: **reviewed by Miguel** (card 84). His two changes are in: the headline i
 - **Title:** Agents get lost. This is the direction.
 - **Button:** Sign in (signed out) · Open app (signed in)
 - **Under the button, signed out only:** Access is by invite. Sign in with the email or GitHub account your invite was sent to.
+- **Below that, signed out only:** No invite? Norte is open source: **host your own** (opens the self-host steps in the README).
 
 ### Footer
 
-- © the year, Norte. Link: **Privacy** (on the privacy page: **About**).
+- © the year, Norte. Links: **GitHub** (the repository), **Privacy** (on the privacy page: **About**).
 
 ### Privacy page
 
@@ -73,7 +74,7 @@ Status: **reviewed by Miguel** (card 84). His two changes are in: the headline i
 ### Things the page does not say
 
 - No sign-up, no waiting list, no prices.
-- No names, emails or links to a person. The repository is private, so there is no GitHub link.
+- No names, emails or links to a person. The GitHub links go to the repository.
 
 ## Flow
 

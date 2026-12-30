@@ -61,15 +61,22 @@ export function PageHeader({ signedIn, go }: PageProps) {
   )
 }
 
-/** The year and the one other page. */
+const FOOTER_LINK = "rounded-md px-2 py-2 font-bold text-foreground underline-offset-4 hover:underline"
+
+/** The year, the source and the one other page. */
 export function PageFooter({ go, link }: { go: Go; link: { href: string; label: string } }) {
   return (
     <footer className="border-t">
       <div className={cn(WRAP, "flex h-16 items-center justify-between text-sm text-muted-foreground")}>
         <span>© {new Date().getFullYear()} Norte</span>
-        <PageLink href={link.href} go={go} className="-mx-2 rounded-md px-2 py-2 font-bold text-foreground underline-offset-4 hover:underline">
-          {link.label}
-        </PageLink>
+        <div className="-mr-2 flex items-center gap-2">
+          <a href={COPY.source.href} className={cn(FOCUS, FOOTER_LINK)}>
+            {COPY.source.label}
+          </a>
+          <PageLink href={link.href} go={go} className={FOOTER_LINK}>
+            {link.label}
+          </PageLink>
+        </div>
       </div>
     </footer>
   )
