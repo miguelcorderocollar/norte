@@ -276,6 +276,7 @@ export async function removePerson(env: Env, userId: string): Promise<{ ok: true
       `DELETE FROM invites WHERE email = ? OR account_id IN (SELECT accountId FROM account WHERE userId = ? AND providerId = 'github')`,
     ).bind(p.email.toLowerCase(), userId),
     env.DB.prepare(`UPDATE tokens SET revoked_at = ? WHERE person = ? AND revoked_at IS NULL`).bind(t, person),
+    env.DB.prepare(`DELETE FROM upload_links WHERE person = ?`).bind(person),
     env.DB.prepare(`DELETE FROM push_subscriptions WHERE person = ?`).bind(person),
     // Their settings go too, so the scheduler stops working through them.
     env.DB.prepare(`DELETE FROM settings WHERE person = ?`).bind(person),

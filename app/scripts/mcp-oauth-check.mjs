@@ -1,6 +1,6 @@
 // Walks the whole MCP OAuth flow against a running Norte, the way Claude.ai does:
 // discovery, dynamic client registration, sign in, authorize with PKCE, consent, token, then a tool call.
-// Then it refreshes, revokes the connection, checks the revoked token is refused, and reconnects with
+// It also uploads a screenshot with a one-time link (#262). Then it refreshes, revokes the connection, checks the revoked token is refused, and reconnects with
 // fewer scopes to check an old token is narrowed.
 //
 // Usage (local, DEV_MODE=false in .dev.vars, ALLOWED_EMAILS=tester@example.com):
@@ -8,8 +8,10 @@
 //   node scripts/mcp-oauth-check.mjs http://localhost:5199 dev.log tester@example.com
 //
 // The magic link is read from the dev server's log (it's printed when RESEND_API_KEY is empty).
+import { execFile } from "node:child_process"
 import { createHash, randomBytes } from "node:crypto"
 import { readFileSync } from "node:fs"
+import { promisify } from "node:util"
 
 const [base = "http://localhost:5173", logFile = "dev.log", email = "tester@example.com"] = process.argv.slice(2)
 const redirect = "https://claude.ai/api/mcp/auth_callback" // what Claude.ai registers; the script never fetches it
@@ -133,6 +135,30 @@ const checkTool = await rpc(tokenRes.access_token, "tools/call", { name: "check"
 ok(checkTool.status === 200 && !checkTool.body?.result?.isError, "tool in scope (check, read) works", JSON.stringify(checkTool.body).slice(0, 300))
 const askTool = await rpc(tokenRes.access_token, "tools/call", { name: "feedback_threads", arguments: {} }, 3)
 ok(askTool.body?.result?.isError === true && /\\"feedback\\" scope/.test(JSON.stringify(askTool.body)), "tool out of scope (feedback_threads) is refused with a clear error", JSON.stringify(askTool.body).slice(0, 300))
+
+// 8b. A real screenshot with no key (#262): ask for a link, run the skill's script with it, attach the id, read it back.
+const callTool = async (name, args = {}) => (await rpc(tokenRes.access_token, "tools/call", { name, arguments: args }, 4)).body?.result
+const sh = promisify(execFile)
+const script = new URL("../../skills/norte/scripts/norte-upload.sh", import.meta.url).pathname
+const shot = new URL("../public/og.png", import.meta.url).pathname
+const noKey = { PATH: process.env.PATH, HOME: "/nonexistent" } // no config to find a key in
+const linkReply = (await callTool("upload_link")).content[0].text
+const upload = linkReply.match(/--link '([^']+)'/)?.[1]
+ok(!!upload, "upload_link gives a link", linkReply)
+const imageId = (await sh(script, [shot, "--link", upload], { env: noKey })).stdout.trim()
+ok(/^[0-9a-f-]{36}$/.test(imageId), "norte-upload.sh uploads a PNG with it and prints the id", imageId)
+const reused = await sh(script, [shot, "--link", upload], { env: noKey }).catch((e) => e)
+ok(/refused \(401\).*already used/.test(reused.stderr), "the same link is refused the second time", reused.stderr)
+const asked = await callTool("ask", { project: "oauth-check", ask: "Is this screenshot right?", why: "Checks uploads over the sign-in.", default_action: "Nothing", kind: "review", effort: "tap", force: true, attachment_ids: [imageId] })
+ok(/1 image attached/.test(asked.content[0].text), "ask attaches it to a card", asked.content[0].text)
+const image = (await callTool("get_attachment", { id: imageId })).content[0]
+ok(image.type === "image" && Buffer.from(image.data, "base64").length > 1000, "get_attachment reads the image back", JSON.stringify(image).slice(0, 200))
+const [, raceUrl, raceToken] = (await callTool("upload_link")).content[0].text.match(/--link '([^#']+)#([^']+)'/)
+const send = () => fetch(raceUrl, { method: "POST", headers: { authorization: `Bearer ${raceToken}`, "content-type": "application/octet-stream" }, body: readFileSync(shot) })
+const raced = (await Promise.all(Array.from({ length: 8 }, send))).map((r) => r.status)
+ok(raced.filter((x) => x === 200).length === 1 && raced.filter((x) => x === 401).length === 7, "eight uploads at once with one link: one gets in", raced.join(" "))
+const log = readFileSync(logFile, "utf8")
+ok(!log.includes("nup_"), "no upload link in the server's log")
 
 // 9. Refresh
 const refreshed = await (

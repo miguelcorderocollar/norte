@@ -97,7 +97,17 @@ Miguel: "build the plugin as one install".
 - **No version number:** every commit on `main` is an update, like the app itself.
 - **No session-start hook in it,** because the hook needs a key. The setup script still offers it.
 - **No Codex plugin:** Codex can't ask for an address at install, so the plugin couldn't carry the server. Codex keeps two steps: add the server, copy the skill.
-- **Image uploads still need a key.** Letting them work with the sign-in is a separate piece of work.
+- **Image uploads work with the sign-in** since #262, below.
+
+## Image uploads without a key (2026-12-30, #262)
+
+Miguel: "can't image upload be added to mcp?" and "research best practices and implement". The sources are in the PR.
+
+- **A one-time upload link.** The MCP tool `upload_link` gives it, the agent sends the file from its shell, and gets the image id. The bytes never pass through the model.
+- **The secret travels in a header, not in the address.** The link is `…/api/attachments#nup_…`: programs never send the part after `#`, and the helper moves it to the `Authorization` header. So it can't reach a request log.
+- **It is only a credential.** The upload goes to the same `POST /api/attachments` with the same checks. The Worker still handles every byte: no presigned R2 URLs, because they skip the caps, can be used again until they expire, and need S3 keys.
+- **Not the MCP files extension yet.** It is still an experiment, and Claude only uses it for connectors listed in its directory at a fixed address. Everyone runs their own Norte, so it can't apply. Look again when it is stable and open to any server.
+- **Made on my own (easy to change):** 10 minutes, 60 links an hour per person, up to 10 links per call, and a refused upload uses the link up.
 
 ## Status: v0 built, running locally (2026-12-13)
 

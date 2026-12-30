@@ -64,6 +64,7 @@ Agents put **cards** into an always-on **store** over MCP. Miguel answers them o
 | `update_card` | Add context, links, details or a note; change the default; snooze a waiting card (`snooze_until`). |
 | `reopen` | Put an answered, declined, defaulted or picked-up card back to waiting, with a reason; his answer stays in history. For a different question use `ask` with `follows`. |
 | `link` | Attach one issue, PR or page link to a card or feedback item, in any status. Same URL updates state. |
+| `upload_link` | One-time links to upload images from a shell, without a key. The ids then go in `attachment_ids`. |
 | `withdraw` | Take back a card that's no longer needed. |
 | `projects`, `set_project` | List projects; create one or set its name, description and repo. Projects are also created by `ask`. `set_project` also takes stage and guidelines until Miguel saves them in the app (`settings_owner_at`); the "agents may" toggles are app-only. |
 | `feedback_threads`, `feedback_read` | List threads; read one. New items are marked, and reading marks them seen. |

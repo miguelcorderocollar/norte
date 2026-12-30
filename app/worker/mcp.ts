@@ -73,10 +73,11 @@ import { MoveRefusedError, moveItem } from "./routing"
 import { changesForAgent, type AgentChange } from "./events"
 import { hasFilter, search } from "./search"
 import { renameProjectSlug } from "./project-slug"
-import { slugify } from "./util"
+import { now, slugify } from "./util"
 import { addRelation, parseTarget, withRelations } from "./relations"
 import { ATTACHMENT_TYPES, RELATION_KINDS, relationLabel, type Attachment, type AttachmentTarget, type Relation } from "@shared/model"
 import { UPLOADS_OFF, attachPending, checkImage, checkPending, decodeImageBase64, uploadAttachment, visibleAttachment, withAttachments } from "./attachments"
+import { createUploadLinks, LINKS_PER_HOUR, LINK_TTL_MS, type Grant } from "./upload-links"
 import { MAX_FILE_BYTES, MAX_PER_TARGET, fmtBytes, quotaRefusalFor, readQuota, uploadsEnabled } from "./attachments-quota"
 import { isAdminPerson } from "./admin"
 import { LINK_KINDS, LINK_PROVIDERS, LINK_STATES, linkIdentity, linkLabel, normalizeLink, type Link } from "@shared/links"
@@ -205,8 +206,8 @@ const linkInput = z
   .refine((v) => normalizeLink(v) !== null, "Links must be http(s) URLs")
 
 const IMAGES_HELP = `Up to ${MAX_PER_TARGET} in all (with attachment_ids), each at most ${MAX_FILE_BYTES / 1024 / 1024} MB. PNG, JPEG, WebP or GIF; the bytes are checked. Uploads have daily and monthly limits. Attach the fewest images that let the user decide: usually one, at most three.`
-/** How an agent should send an image: upload the file over HTTP, then pass its id. Base64 in the call is a fallback. */
-const UPLOAD_HOW = `Preferred: upload the file first with the norte skill's helper (\`scripts/norte-upload.sh shot.png\`, in the skill's folder, prints an id; it resizes to about 1600 px WebP and needs a Norte key, not a sign-in), or POST the raw bytes to /api/attachments with your bearer token and the image's Content-Type, then pass the ids in \`attachment_ids\`. Uploads not attached within a day are removed.`
+/** How an agent should send an image: a one-time link (#262), then its id. Base64 in the call is a fallback. */
+const UPLOAD_HOW = "To upload: call `upload_link`, run the command it returns, and pass the printed ids here. Uploads not attached within a day are removed."
 // Cap the base64 text before it is decoded: 3 MB of bytes is about 4 MB of base64, plus room for a data: prefix and line breaks.
 const MAX_BASE64_CHARS = Math.ceil(((MAX_FILE_BYTES * 4) / 3) * 1.05) + 256
 const imagesInput = z
@@ -215,10 +216,10 @@ const imagesInput = z
   .optional()
   .describe(`Images as base64 in the call: for tiny images only (writing out base64 is slow and costly). Prefer attachment_ids. ${IMAGES_HELP}`)
 const attachmentIdsInput = z
-  .array(z.string().regex(/^[0-9a-f-]{36}$/, "An attachment id is the id POST /api/attachments (or norte-upload.sh) returned."))
+  .array(z.string().regex(/^[0-9a-f-]{36}$/, "An attachment id is the id an upload printed (see upload_link)."))
   .max(MAX_PER_TARGET)
   .optional()
-  .describe(`Ids of images you uploaded (POST /api/attachments or norte-upload.sh) and haven't attached yet. The preferred way to add images. ${UPLOAD_HOW}`)
+  .describe(`Ids of images you uploaded and haven't attached yet. The preferred way to add images. ${UPLOAD_HOW}`)
 
 /** Quick notes land in the Inbox until they are filed to a project. Agents see them, marked, since the feedback is for them. */
 const INBOX_NOTE = " (Inbox: not filed to a project yet)"
@@ -303,11 +304,11 @@ function cacheToolList(server: McpServer) {
 }
 
 /** Who is calling: a machine with a bearer key (every scope) or an app signed in with OAuth (the scopes the user approved). */
-export type McpClient = { name: string; scopes: ReadonlySet<string>; /** This Norte's address, for absolute attachment URLs. */ origin?: string }
+export type McpClient = { name: string; scopes: ReadonlySet<string>; /** This Norte's address, for absolute attachment URLs. */ origin?: string; /** What the caller signed in with: its upload links belong to it (#262). */ grant?: Grant }
 
 /** What an app gets back for a tool it has no scope for. Names the scope so the person knows what to grant. */
-export const missingScopeText = (tool: string, scope: McpScope) =>
-  `This connection can't use ${tool}: it needs the "${scope}" scope, and the user didn't grant it. Disconnect Norte in your app and connect it again, and tick "${scope}" when asked. Nothing was changed.`
+export const missingScopeText = (tool: string, scopes: McpScope[]) =>
+  `This connection can't use ${tool}: it needs the ${scopes.map((s) => `"${s}"`).join(" or ")} scope, and the user didn't grant it. Disconnect Norte in your app and connect it again, and tick ${scopes.map((s) => `"${s}"`).join(" or ")} when asked. Nothing was changed.`
 
 /**
  * One MCP server for one request. `only` names the one tool a `tools/call` request needs: the others
@@ -332,10 +333,10 @@ export function buildServer(env: Env, client: McpClient, ctx: ExecutionContext, 
   // the connection has no scope for answers with an error that names the scope, before any handler runs.
   const register = server.registerTool.bind(server) as (name: string, config: unknown, cb: (...args: unknown[]) => unknown) => unknown
   server.registerTool = ((name: string, config: unknown, cb: (...args: unknown[]) => unknown) => {
-    const scope = TOOL_SCOPE[name]
-    if (!scope) throw new Error(`MCP tool "${name}" has no scope in TOOL_SCOPE (shared/model.ts)`)
+    const scopes = [TOOL_SCOPE[name] ?? []].flat()
+    if (!scopes.length) throw new Error(`MCP tool "${name}" has no scope in TOOL_SCOPE (shared/model.ts)`)
     return register(name, config, async (...args: unknown[]) => {
-      if (!client.scopes.has(scope)) return { isError: true, content: [{ type: "text", text: missingScopeText(name, scope) }] }
+      if (!scopes.some((s) => client.scopes.has(s))) return { isError: true, content: [{ type: "text", text: missingScopeText(name, scopes) }] }
       try {
         return await cb(...args)
       } catch (e) {
@@ -1025,6 +1026,38 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
   )
 
   tool(
+    "upload_link",
+    () => ({
+      title: "Get a link to upload an image",
+      description:
+        "Upload an image file (a screenshot) without a key or base64. Returns one-time links and the shell command to run; each link takes one image within 10 minutes. The command prints an id for `attachment_ids`. Without a shell, only a tiny image fits, as base64 in `attachments`.",
+      inputSchema: { count: z.number().int().min(1).max(MAX_PER_TARGET).default(1).describe("How many images: one link each") },
+    }),
+    async ({ count }) => {
+      const no = (t: string) => ({ ...text(`${t} No link was made.`), isError: true })
+      // Say now what the upload would say, before the agent runs anything. The upload checks it all again.
+      if (!uploadsEnabled(env)) return no(UPLOADS_OFF)
+      const refused = quotaRefusalFor(await readQuota(env), Array<number>(count).fill(1), await isAdminPerson(env, me(env)))
+      if (refused) return no(refused.error)
+      const t = now()
+      const tokens = await createUploadLinks(env, client.grant ?? {}, client.scopes, count, t)
+      if (!tokens) return no(`That's over ${LINKS_PER_HOUR} upload links in an hour, the limit. Try again later, or go on without the image.`)
+      const url = `${client.origin ?? ""}/api/attachments`
+      const many = count > 1
+      const files = many ? tokens.map((_, i) => `shot${i + 1}.png`).join(" ") : "shot.png"
+      return text(`${many ? `${count} upload links, one image each` : "One upload link, for one image"}. ${many ? "Each works" : "It works"} once, until ${fmtDate(t + LINK_TTL_MS)}. Treat it as a secret: don't put it in cards, files or commits.
+
+With the norte skill's helper (resizes, then prints ${many ? "one id per line" : "the id"}):
+<norte skill folder>/scripts/norte-upload.sh ${files} ${tokens.map((k) => `--link '${url}#${k}'`).join(" ")}
+
+Without it (at most ${MAX_FILE_BYTES / 1024 / 1024} MB; the reply has the \`id\`)${many ? ", once per image, each with its own token" : ""}:
+curl -sS '${url}' -H 'Authorization: Bearer ${tokens[0]}' -H 'Content-Type: application/octet-stream' --data-binary @shot.png
+
+Then pass \`attachment_ids: ["<id>"]\` to ask, update_card or feedback_reply. If an upload is refused, its link is used up: fix the cause and ask for a new one. No shell, or it can't reach Norte? Send a tiny image as base64 in \`attachments\`, or go on without it.`)
+    },
+  )
+
+  tool(
     "feedback_read",
     () => ({
       title: "Read a notes thread (feedback)",
@@ -1060,7 +1093,7 @@ Norte targets: pass \`url=card:12\` or \`url=feedback:7\` to tie it to another c
     "feedback_reply",
     () => ({
       title: "Reply on a feedback item",
-      description: `Comment on an item (a question back, or what you did). The user sees agent comments highlighted. \`attachment_ids\` adds images you uploaded, e.g. one screenshot of the fix. Attach only what is needed: usually one, at most three. ${UPLOAD_HOW}`,
+      description: `Comment on an item (a question back, or what you did). The user sees agent comments highlighted. \`attachment_ids\` adds images you uploaded, e.g. one screenshot of the fix. Attach only what is needed: usually one, at most three.`,
       inputSchema: {
         item_id: z.number().int(),
         body: z.string().min(1),

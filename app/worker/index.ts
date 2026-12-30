@@ -73,6 +73,7 @@ import { MEMBER_AI_DAILY, takeAiCall } from "./ai-usage"
 import { isAdmin, isAdminPerson, needsAdmin } from "./admin"
 import { UPLOADS_OFF, attachPending, checkPending, serveAttachment, sweepAttachments, uploadAttachment, visibleAttachment, withAttachments } from "./attachments"
 import { ADMIN_DAILY_UPLOADS, MAX_FILE_BYTES, MEMBER_DAILY_UPLOADS, MONTHLY_UPLOADS_CAP, STORAGE_CAP_BYTES, readQuota, uploadsEnabled } from "./attachments-quota"
+import { isUploadToken, redeemUploadLink, sweepUploadLinks } from "./upload-links"
 import { createVoiceSession, endVoiceCall, listVoiceCalls, recordVoiceAction, removeVoiceAction, voiceUsage } from "./voice"
 
 /** Image ids sent with a note, comment or answer: a list of strings, or nothing. null: not a list of ids. */
@@ -191,7 +192,7 @@ app.all("/mcp", async (c) => {
   const token = header.replace(/^Bearer\s+/i, "")
   // A key acts as the person who made it, on their projects and those shared with them (#88).
   const key = token ? await verifyToken(c.env, token, c.executionCtx) : null
-  if (key) return handleMcp(c.req.raw, asPerson(c.env, { person: key.person, userId: null }), { name: key.name, scopes: ALL_SCOPES }, c.executionCtx as ExecutionContext)
+  if (key) return handleMcp(c.req.raw, asPerson(c.env, { person: key.person, userId: null }), { name: key.name, scopes: ALL_SCOPES, grant: { keyId: key.id } }, c.executionCtx as ExecutionContext)
 
   // Not one of our keys: it's an OAuth access token, or nothing. With nothing, the client gets the 401 and
   // `WWW-Authenticate` that starts its sign-in. An ordinary or expired access token, or none, is handled here
@@ -211,7 +212,7 @@ app.all("/mcp", async (c) => {
       })
     }
     // Token scopes narrowed to what the consent holds now: reconnecting with fewer scopes narrows old tokens too.
-    return handleMcp(req, asPerson(c.env, { person: conn.person, userId }), { name: conn.name, scopes: effectiveScopes(claims.scope, conn.scopes) }, c.executionCtx as ExecutionContext)
+    return handleMcp(req, asPerson(c.env, { person: conn.person, userId }), { name: conn.name, scopes: effectiveScopes(claims.scope, conn.scopes), grant: { userId, clientId } }, c.executionCtx as ExecutionContext)
   }
   const quick = await quickAccessToken(c.env, c.req.header("Authorization") ?? null, { issuer: authIssuer(c.env, origin), audience: resource })
   if (quick && "claims" in quick) return onToken(c.req.raw, quick.claims)
@@ -255,6 +256,18 @@ async function attachmentCaller(c: Context<App>, next: Next) {
   return next()
 }
 
+/** Who is uploading: as above, or a one-time link from `upload_link` (#262), which works here only and is used up by this request. */
+async function uploadCaller(c: Context<App>, next: Next) {
+  const token = (c.req.header("Authorization") ?? "").replace(/^Bearer\s+/i, "")
+  if (!isUploadToken(token)) return attachmentCaller(c, next)
+  const link = await redeemUploadLink(c.env, token)
+  if (!link) return c.json({ error: "This upload link was already used, has expired or isn't valid. Ask for a new one with the upload_link tool." }, 401)
+  c.env = link.env
+  c.set("scopes", link.scopes)
+  c.set("agent", link.name)
+  return next()
+}
+
 app.get("/api/attachments/:aid", attachmentCaller, async (c) => {
   const a = await visibleAttachment(c.env, c.req.param("aid") ?? "")
   if (!a) return c.json({ error: "Not found" }, 404)
@@ -267,7 +280,7 @@ app.get("/api/attachments/:aid", attachmentCaller, async (c) => {
 // Upload one image (#91): raw bytes in the body, the type in Content-Type. It waits, unattached and visible
 // only to its uploader, until a note, comment, card or answer names its id (agents: `attachment_ids` on
 // `ask`, `update_card` or `feedback_reply`). Every cap is checked here, before R2.
-app.post("/api/attachments", attachmentCaller, async (c) => {
+app.post("/api/attachments", uploadCaller, async (c) => {
   // An OAuth app can upload only if it can attach somewhere: "write" (cards) or "feedback" (replies), like the tools.
   const scopes = c.get("scopes")
   if (scopes && !scopes.has("write") && !scopes.has("feedback"))
@@ -811,6 +824,8 @@ export default {
   async scheduled(_event, env, ctx) {
     ctx.waitUntil(
       ensureMigrated(env)
+        // First and on its own: a failure in any other step must not leave expired links behind, or the other way round.
+        .then(() => sweepUploadLinks(env).catch((e) => console.warn("upload link sweep failed:", e instanceof Error ? e.message : e)))
         .then(() => runScheduler(env))
         .then(() => sweepUnusedClients(env))
         .then(() => sweepAttachments(env).catch((e) => console.warn("attachment sweep failed:", e instanceof Error ? e.message : e)))

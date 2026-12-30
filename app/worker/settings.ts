@@ -57,11 +57,18 @@ export async function createToken(env: Env, name: string) {
 }
 
 export async function revokeToken(env: Env, id: number) {
-  await env.DB.prepare(`UPDATE tokens SET revoked_at = ? WHERE id = ? AND person = ?`).bind(now(), id, me(env)).run()
+  await env.DB.batch([
+    env.DB.prepare(`UPDATE tokens SET revoked_at = ? WHERE id = ? AND person = ?`).bind(now(), id, me(env)),
+    env.DB.prepare(`DELETE FROM upload_links WHERE key_id = ? AND person = ?`).bind(id, me(env)),
+  ])
 }
 
-/** For a valid token: the machine name and the person who made it (the key acts as them, #88). Else null. */
-export async function verifyToken(env: Env, token: string, ctx?: { waitUntil(p: Promise<unknown>): void }): Promise<{ name: string; person: string } | null> {
+/** A key that still works, by its row id: for an upload link it asked for (#262). */
+export const tokenById = (env: Env, id: number) =>
+  env.DB.prepare(`SELECT name, person FROM tokens WHERE id = ? AND revoked_at IS NULL`).bind(id).first<{ name: string; person: string }>()
+
+/** For a valid token: its row id (none for the dev key), the machine name and the person who made it (the key acts as them, #88). Else null. */
+export async function verifyToken(env: Env, token: string, ctx?: { waitUntil(p: Promise<unknown>): void }): Promise<{ id?: number; name: string; person: string } | null> {
   if (env.DEV_MODE === "true" && env.DEV_MCP_TOKEN && token === env.DEV_MCP_TOKEN) return { name: "dev", person: OWNER_PERSON }
   const r = await env.DB.prepare(`SELECT id, name, person, last_used_at FROM tokens WHERE token_hash = ? AND revoked_at IS NULL`)
     .bind(await sha256Hex(token))
@@ -74,5 +81,5 @@ export async function verifyToken(env: Env, token: string, ctx?: { waitUntil(p: 
     if (ctx) ctx.waitUntil(write.catch(() => undefined))
     else await write
   }
-  return { name: r.name, person: r.person }
+  return { id: r.id, name: r.name, person: r.person }
 }
