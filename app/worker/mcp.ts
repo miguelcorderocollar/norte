@@ -206,7 +206,7 @@ const linkInput = z
 
 const IMAGES_HELP = `Up to ${MAX_PER_TARGET} in all (with attachment_ids), each at most ${MAX_FILE_BYTES / 1024 / 1024} MB. PNG, JPEG, WebP or GIF; the bytes are checked. Uploads have daily and monthly limits. Attach the fewest images that let the user decide: usually one, at most three.`
 /** How an agent should send an image: upload the file over HTTP, then pass its id. Base64 in the call is a fallback. */
-const UPLOAD_HOW = `Preferred: upload the file first with the norte skill's helper (\`~/.agents/skills/norte/scripts/norte-upload.sh shot.png\` prints an id; it resizes to about 1600 px WebP and uses your Norte key), or POST the raw bytes to /api/attachments with your bearer token and the image's Content-Type, then pass the ids in \`attachment_ids\`. Uploads not attached within a day are removed.`
+const UPLOAD_HOW = `Preferred: upload the file first with the norte skill's helper (\`scripts/norte-upload.sh shot.png\`, in the skill's folder, prints an id; it resizes to about 1600 px WebP and needs a Norte key, not a sign-in), or POST the raw bytes to /api/attachments with your bearer token and the image's Content-Type, then pass the ids in \`attachment_ids\`. Uploads not attached within a day are removed.`
 // Cap the base64 text before it is decoded: 3 MB of bytes is about 4 MB of base64, plus room for a data: prefix and line breaks.
 const MAX_BASE64_CHARS = Math.ceil(((MAX_FILE_BYTES * 4) / 3) * 1.05) + 256
 const imagesInput = z

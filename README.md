@@ -73,31 +73,40 @@ The MCP server has a few tools: `ask`, `check`, `ack`, `get_card`, `list_cards`,
 
 Use the address of your own Norte (see [Self-host](#self-host-on-cloudflare)). Agents connect by sign-in (OAuth), and you choose what each one may do: read, write, notes.
 
-**Claude Code**
+### Claude Code: install the plugin
+
+The plugin has two parts. The **MCP server** connects the agent to your Norte. The **`norte` skill** teaches it when to ask you and when to check for answers.
+
+Run these in your terminal, with your own address:
 
 ```bash
-claude mcp add --scope user --transport http norte https://<your-norte>/mcp
-# then, in Claude Code: /mcp → norte → Authenticate
+claude plugin install norte --marketplace miguelcorderocollar/norte --config url=https://<your-norte>
+claude mcp login plugin:norte:norte
 ```
 
-**Codex**
+The second command opens Norte in your browser: sign in and allow access. Then start a new Claude Code session and say "check Norte".
+
+- **Inside Claude Code instead:** `/plugin install norte --marketplace miguelcorderocollar/norte`. It asks for the address. Then `/mcp` → `plugin:norte:norte` → Authenticate.
+- **Images:** agents can only upload screenshots with a key, because the upload helper can't use the sign-in. Everything else works without one. [How to add a key](docs/RUNNING.md#images-with-the-plugin).
+- **Already set Norte up another way?** [Move over](docs/RUNNING.md#moving-to-the-plugin) so you don't end up with it twice.
+
+### Codex
+
+Codex plugins can't ask for your address, so the server and the skill are added separately. The first command opens Norte's sign-in; the rest copy the skill.
 
 ```bash
 codex mcp add norte --url https://<your-norte>/mcp
-codex mcp login norte
+git clone --depth 1 https://github.com/miguelcorderocollar/norte.git
+mkdir -p ~/.agents/skills && cp -r norte/skills/norte ~/.agents/skills/
 ```
+
+### Other agents
 
 **Claude, ChatGPT and any other MCP client:** add a custom connector with the URL `https://<your-norte>/mcp`. The client finds the rest and opens Norte's sign-in.
 
-**Agents that can't sign in** use a key: create one in Settings → Agents and send it as an `Authorization: Bearer <key>` header.
+**Agents that can't sign in** use a key: create one in Settings → Agents and send it as an `Authorization: Bearer <key>` header. To set up Claude Code and Codex with a key and the skill in one go, run `scripts/install-agent-setup.sh https://<your-norte> <key>` from a clone. It only prints what it would do until you add `--apply`. Don't use it together with the plugin.
 
-To install the skill as well, run this from a clone. It adds the MCP server (with a key) and the skill for Claude Code and Codex. Without `--apply` it only prints what it would do.
-
-```bash
-scripts/install-agent-setup.sh https://<your-norte> <key> --apply
-```
-
-More detail: [Connecting MCP clients](docs/RUNNING.md#connecting-claudeai-chatgpt-and-other-remote-mcp-clients-oauth-85).
+More detail: [the plugin](docs/RUNNING.md#the-claude-code-plugin-260) and [connecting MCP clients](docs/RUNNING.md#connecting-claudeai-chatgpt-and-other-remote-mcp-clients-oauth-85).
 
 ## Self-host on Cloudflare
 

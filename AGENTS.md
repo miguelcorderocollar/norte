@@ -5,7 +5,8 @@ Norte is a phone-first place where agents' questions wait for Miguel and his ans
 ## Layout
 
 - `app/`: the whole product. React + Vite front end in `app/src`, Cloudflare Worker (Hono, D1, MCP) in `app/worker`, shared types in `app/shared`, migrations in `app/migrations` (they apply themselves, in name order).
-- `skills/norte/`: the agent skill. Installed copies live in `~/.agents/skills/norte`; re-run `scripts/install-agent-setup.sh` after changing it.
+- `skills/norte/`: the agent skill, and the folder the Claude Code plugin installs. The plugin has no version number: every push to `main` counts as a new version. Copies made by `scripts/install-agent-setup.sh` live in `~/.agents/skills/norte`; re-run it after changing the skill.
+- `.claude-plugin/marketplace.json`: the plugin (MCP server and skill). Check it with `claude plugin validate .`.
 - `docs/`: decisions, architecture, assumptions, running notes. `docs/brand.md` once branding lands.
 
 ## Commands (from `app/`)
