@@ -89,6 +89,16 @@ Miguel's test (note 80): a call stops hearing him once the Android screen is loc
 - **Reads resolve aliases inside their own query** (an alias is never also a project id, so "the alias's project, else the slug itself" is right). No extra D1 round trip for `check`, `list_cards`, `search` and the like (#83).
 - **A live alias is taken**: no new project and no rename can use it. The owner sees old slugs in settings and can remove one; then it is free again. Taking back the project's own old slug just swaps them.
 
+## The plugin (2026-12-30, #260)
+
+Miguel: "build the plugin as one install".
+
+- **Claude Code gets a plugin** with the MCP server and the `norte` skill. This repo is the marketplace. People type their own address once and sign in; there is no default address and no key.
+- **No version number:** every commit on `main` is an update, like the app itself.
+- **No session-start hook in it,** because the hook needs a key. The setup script still offers it.
+- **No Codex plugin:** Codex can't ask for an address at install, so the plugin couldn't carry the server. Codex keeps two steps: add the server, copy the skill.
+- **Image uploads still need a key.** Letting them work with the sign-in is a separate piece of work.
+
 ## Status: v0 built, running locally (2026-12-13)
 
 Every area works on your laptop: Home (doors), one-card focus, Cards (was Browse; search, project, kind, effort, status), card detail with history, Projects (per-project stage, guidelines and interrupt), Notes (was Feedback; threads, with a General thread per project that quick notes land in), Settings (notifications, push, voice, agent keys, theme). The MCP server has 18 tools. Search is in the header on every screen (also `/` or Ctrl/Cmd+K) and each feedback page has a filter box. The agent skill and an install script are in the repo. How to run it: [RUNNING.md](RUNNING.md).

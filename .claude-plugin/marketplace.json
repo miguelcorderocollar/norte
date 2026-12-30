@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-marketplace.json",
+  "name": "norte",
+  "description": "Connect an agent to your own Norte.",
+  "owner": { "name": "Miguel Cordero Collar" },
+  "plugins": [
+    {
+      "name": "norte",
+      "displayName": "Norte",
+      "source": "./skills/norte",
+      "description": "Your agent asks through Norte and picks up your answers. Adds the MCP server (the connection) and the norte skill (when to ask, when to check).",
+      "author": { "name": "Miguel Cordero Collar" },
+      "homepage": "https://github.com/miguelcorderocollar/norte#connect-your-agent",
+      "repository": "https://github.com/miguelcorderocollar/norte",
+      "license": "MIT",
+      "userConfig": {
+        "url": {
+          "type": "string",
+          "title": "Your Norte address",
+          "description": "The address you open Norte at, like https://norte.example.workers.dev. No / at the end, and no /mcp.",
+          "required": true
+        }
+      },
+      "mcpServers": {
+        "norte": {
+          "type": "http",
+          "url": "${user_config.url}/mcp"
+        }
+      }
+    }
+  ]
+}

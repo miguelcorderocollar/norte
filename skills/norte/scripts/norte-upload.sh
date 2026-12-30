@@ -10,15 +10,17 @@
 # - Key: $NORTE_KEY, else the Authorization header of the `norte` MCP server in
 #   ~/.claude.json (Claude Code) or ~/.codex/config.toml (Codex), as
 #   scripts/install-agent-setup.sh writes them. The key is never printed; curl
-#   reads it from stdin, so it doesn't show in `ps` either.
-# - Norte's address: --base, else $NORTE_URL, else that same config.
+#   reads it from stdin, so it doesn't show in `ps` either. A sign-in (OAuth, as
+#   the Claude Code plugin uses) leaves no key here: set NORTE_KEY.
+# - Norte's address: --base, else $NORTE_URL, else that same config, else the
+#   address given to the Claude Code plugin.
 # - --json prints the whole answer ({ id, url, width, height, size }) instead of the id.
 # Uploads not attached within a day are removed.
 set -euo pipefail
 # Never trace this script: the key passes through variables below.
 { set +x; } 2>/dev/null
 
-usage() { sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//' >&2; exit "${1:-1}"; }
+usage() { sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//' >&2; exit "${1:-1}"; }
 die() { echo "norte-upload: $*" >&2; exit 1; }
 
 FILES=()
@@ -58,6 +60,11 @@ if [[ ( -z "$AUTH" || -z "$BASE" ) && -r "$CLAUDE_CFG" ]] && command -v jq >/dev
     CFG_URL="$(printf '%s' "$SERVER" | jq -r '.url // empty')"
   fi
 fi
+# With NORTE_KEY set, the Claude Code plugin's address (its `url` option).
+CLAUDE_SETTINGS="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"
+if [[ -n "$AUTH" && -z "$BASE$CFG_URL" && -r "$CLAUDE_SETTINGS" ]] && command -v jq >/dev/null; then
+  CFG_URL="$(jq -r '.pluginConfigs["norte@norte"].options.url // empty' "$CLAUDE_SETTINGS" 2>/dev/null || true)"
+fi
 # Codex: [mcp_servers.norte] with url = "…" and http_headers = { Authorization = "Bearer …" }.
 CODEX_CFG="${CODEX_HOME:-$HOME/.codex}/config.toml"
 if [[ ( -z "$AUTH" || -z "$CFG_URL$BASE" ) && -r "$CODEX_CFG" ]]; then
@@ -65,7 +72,7 @@ if [[ ( -z "$AUTH" || -z "$CFG_URL$BASE" ) && -r "$CODEX_CFG" ]]; then
   [[ -n "$AUTH" ]] || AUTH="$(printf '%s\n' "$SECTION" | sed -n 's/.*Authorization *= *"\([^"]*\)".*/\1/p' | head -n1)"
   [[ -n "$CFG_URL" ]] || CFG_URL="$(printf '%s\n' "$SECTION" | sed -n 's/^url *= *"\([^"]*\)".*/\1/p' | head -n1)"
 fi
-[[ -n "$AUTH" ]] || die "no key. Set NORTE_KEY to an agent key (Norte → Settings → Agents → Keys), or connect Norte with scripts/install-agent-setup.sh."
+[[ -n "$AUTH" ]] || die "no key. A sign-in (OAuth) can't be used here: set NORTE_KEY to an agent key (Norte → Settings → Agents → Keys)."
 case "$AUTH" in *$'\n'* | *'"'* | *\\*) die "the key in the config has characters it can't send." ;; esac
 [[ -n "$BASE" ]] || BASE="${CFG_URL%/}"
 BASE="${BASE%/}"

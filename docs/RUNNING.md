@@ -112,7 +112,7 @@ Open that URL on the Android phone in Chrome, then **Add to Home screen**, then 
 
 **Redeploy:** `cd app && npx cf deploy --provision`. Secrets persist between deploys. To change some, add `--secrets-file <json>` with just those keys; it updates only the keys it contains. Check with `npx cf workers secrets list`. The very first deploy had to run in a terminal, because `cf` registers the workers.dev subdomain through an interactive prompt.
 
-**After signing in:** Settings → Agents → **Create key** for each machine, then `scripts/install-agent-setup.sh https://norte.mcc-apps.workers.dev <key> --apply`.
+**After signing in:** [connect your agent](../README.md#connect-your-agent). Agents that can't sign in need a key: Settings → Agents → **Create key**, one per machine, then `scripts/install-agent-setup.sh https://<your-worker> <key> --apply`.
 
 The `cf` CLI and `cloudflare.config.ts` are new (late 2026) and replace `wrangler.jsonc`. If a step above has drifted, `npx cf --help` is the source of truth.
 
@@ -122,7 +122,7 @@ Images on notes, comments, cards and answers live in the private R2 bucket `nort
 
 - **Upload (app):** `POST /api/attachments` with the bytes and their `Content-Type`. The phone resizes first (`src/lib/attachments.ts`). The answer is the image, not yet attached; a note (`POST /api/feedback/:id/items`), comment or answer then passes `attachments: [ids]`. A note can be images only.
 - **Upload (agents):** the same `POST /api/attachments` with `Authorization: Bearer <agent key or OAuth access token>` (as for `/mcp`; an OAuth app needs `write` or `feedback`). Every check above still runs, the `Content-Length` limit before the body is read. The answer is `{ id, url, width, height, size, contentType }`, pending like the app's. Then `ask`, `update_card` or `feedback_reply` take `attachment_ids: [ids]` (only the caller's own pending uploads; checked before anything is created or changed). Base64 `attachments: [{ data, content_type }]` still works, for tiny images.
-- **Helper:** `skills/norte/scripts/norte-upload.sh <file>… [--base <url>] [--json]` (also linked as `scripts/norte-upload.sh`) resizes to about 1600 px WebP with `magick` or `ffmpeg` (else sends the file as is, if under 3 MB), uploads it and prints the id. The key comes from `NORTE_KEY`, else the `norte` server's `Authorization` header in `~/.claude.json` or `~/.codex/config.toml`; the address from `--base`, `NORTE_URL` or that config. It never prints the key. `scripts/install-agent-setup.sh --apply` copies the skill, scripts included, to `~/.agents/skills/norte`, so agents in any project run `~/.agents/skills/norte/scripts/norte-upload.sh`. Re-run it after the skill changes.
+- **Helper:** `skills/norte/scripts/norte-upload.sh <file>… [--base <url>] [--json]` (also linked as `scripts/norte-upload.sh`) resizes to about 1600 px WebP with `magick` or `ffmpeg` (else sends the file as is, if under 3 MB), uploads it and prints the id. The key comes from `NORTE_KEY`, else the `norte` server's `Authorization` header in `~/.claude.json` or `~/.codex/config.toml`; the address from `--base`, `NORTE_URL`, that config or, with `NORTE_KEY` set, the Claude Code plugin's settings. A sign-in (OAuth) gives it no key: see [Images with the plugin](#images-with-the-plugin). It never prints the key. `scripts/install-agent-setup.sh --apply` copies the skill, scripts included, to `~/.agents/skills/norte`, so agents in any project run `~/.agents/skills/norte/scripts/norte-upload.sh`. Re-run it after the skill changes.
 - **Read:** `GET /api/attachments/:id` with the session cookie, an agent key or an OAuth access token (`Authorization: Bearer …`, the same as `/mcp`). It answers 404 for anything the caller can't see. OAuth apps need `read` for card images and `feedback` for note images. `get_card`, `check` and `feedback_read` list each image's id and absolute URL; `get_attachment` returns it as MCP image content.
 
 ### Cost guard (images and R2)
@@ -157,9 +157,43 @@ Norte can count which features get used, with PostHog (EU cloud, `eu.i.posthog.c
 - **Off switch:** Settings → Usage analytics. It is stored on the device (localStorage `norte.analytics`), and when off nothing loads or is sent.
 - **Code:** everything goes through `track(event, props)` in `app/src/lib/analytics.ts`. `posthog-js` is a dynamic import, so the main chunk doesn't carry it.
 
+## The Claude Code plugin (#260)
+
+One install adds two things: the MCP server, which connects the agent to Norte, and the `norte` skill, which teaches it when to ask and when to check. The steps are in the [README](../README.md#connect-your-agent).
+
+- **Files:** only `.claude-plugin/marketplace.json`. This repo is the marketplace, and its one entry points at `skills/norte`, so the skill has one source and only that folder is installed. There is no `plugin.json`: inside `skills/norte` it would be copied by the setup script to `~/.claude/skills`, where Claude Code would load it as a second plugin.
+- **Address:** the `url` option, without `/mcp` and without a `/` at the end. It has no default. Claude Code keeps it in `settings.json` and adds `/mcp`. To change it: `/plugin configure norte@norte` in Claude Code. "Failed to connect" in `claude mcp list` usually means the address has a `/` or `/mcp` too many.
+- **Sign-in:** OAuth, as [below](#connecting-claudeai-chatgpt-and-other-remote-mcp-clients-oauth-85). The plugin holds no key.
+- **Names:** the server is `plugin:norte:norte`, the skill is `norte:norte`, and tools are `mcp__plugin_norte_norte__ask` and so on. Permission rules written for `mcp__norte__…` need the new names.
+- **Versions:** none is set, so every commit on `main` counts as a new version. Updates aren't automatic by default. Run `claude plugin update norte@norte` and restart Claude Code, or turn on auto-update for the marketplace in `/plugin` → Marketplaces.
+- **Older Claude Code:** `--marketplace` in the terminal needs 2.1.292. Before that, run `claude plugin marketplace add miguelcorderocollar/norte`, then `claude plugin install norte@norte --config url=https://<your-norte>`.
+- **No session-start hook:** the hook calls Norte with a key from `~/.claude.json`, and a sign-in leaves none there. With the plugin, the skill tells the agent to check at the start of a session.
+- **Codex** can read this marketplace, but don't install the plugin there: Codex has no way to ask for the address, so the server gets a broken URL, and it doesn't find the skill. Use the README steps.
+- **Try a change:** `claude plugin validate .`, then install from your checkout with a throwaway config: `CLAUDE_CONFIG_DIR=$(mktemp -d) claude plugin install norte --marketplace "$PWD" --config url=http://localhost:5173`.
+
+### Images with the plugin
+
+The image helper sends files straight to Norte with an agent key. It can't use the plugin's sign-in, so without a key agents send cards without screenshots (very small images still fit in the call itself). To turn uploads on, create a key in Settings → Agents → Keys and set it as `NORTE_KEY` in the environment you start Claude Code from. The helper takes the address from the plugin. The key acts as you, so keep it out of repos.
+
+### Moving to the plugin
+
+For anyone who used `scripts/install-agent-setup.sh` or `claude mcp add`. Remove the old parts first:
+
+```bash
+claude mcp remove norte -s user     # the old server, and the key in it
+rm ~/.claude/skills/norte           # a link to the skill; the copy in ~/.agents/skills stays for Codex
+```
+
+1. If you used `--with-hook`: delete `~/.claude/hooks/norte-session-start.sh` and its `SessionStart` entry in `~/.claude/settings.json`.
+2. Install the plugin and sign in ([README](../README.md#connect-your-agent)).
+3. Check: `claude mcp list` shows `plugin:norte:norte` and no plain `norte`, and `/skills` shows one Norte skill.
+4. Revoke the old key in Settings → Agents, unless Codex, T3 Code or image uploads still use it.
+
+If you skip the removal, Claude Code keeps using the old server with its key, hides the plugin's, and lists the skill twice. Codex isn't affected: leave its setup as it is. Don't run the setup script with `--apply` again on that machine, because it adds the Claude Code parts back. To update the skill for Codex, copy `skills/norte` to `~/.agents/skills/` again.
+
 ## Connecting Claude.ai, ChatGPT and other remote MCP clients (OAuth, #85)
 
-Sign-in (OAuth) is the main way to connect an agent, and the one the welcome tour and Settings → Agents show first (#210). Claude Code: `claude mcp add --scope user --transport http norte https://<your-worker>/mcp`, then `/mcp` → norte → Authenticate. Codex: `codex mcp add norte --url https://<your-worker>/mcp`, then `codex mcp login norte`. Bearer keys (Settings → Agents → Keys) still work, for agents that can't sign in.
+Sign-in (OAuth) is the main way to connect an agent, and the one the welcome tour and Settings → Agents show first (#210). Claude Code: [the plugin](#the-claude-code-plugin-260), or only the server with `claude mcp add --scope user --transport http norte https://<your-worker>/mcp`, then `/mcp` → norte → Authenticate. Codex: `codex mcp add norte --url https://<your-worker>/mcp`, then `codex mcp login norte`. Bearer keys (Settings → Agents → Keys) still work, for agents that can't sign in.
 
 **Connect:** in the app, add a custom connector with `https://<your-worker>/mcp` (no key). The app discovers the rest, registers itself, and opens Norte's sign-in (the same GitHub or magic-link sign-in, so `ALLOWED_GITHUB` and `ALLOWED_EMAILS` still decide who gets in). Then a consent screen asks which of three scopes to grant:
 
