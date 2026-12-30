@@ -50,6 +50,9 @@ LONG_EDGE=1600
 
 # The secret travels with the request: plain http only to this machine.
 check_base() {
+  # "http://localhost:80@other.example" is other.example: refuse a user name or a backslash before the path.
+  local host="${1#*://}"; host="${host%%[/?#]*}"
+  case "$host" in *@* | *\\*) die "$2 must not contain @ or \\ before the path" ;; esac
   case "$1" in https://* | http://localhost | http://localhost:* | http://127.0.0.1 | http://127.0.0.1:*) ;; *) die "$2 must be https:// (http:// only for localhost)" ;; esac
 }
 

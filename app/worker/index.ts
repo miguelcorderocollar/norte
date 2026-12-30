@@ -824,10 +824,11 @@ export default {
   async scheduled(_event, env, ctx) {
     ctx.waitUntil(
       ensureMigrated(env)
+        // First and on its own: a failure in any other step must not leave expired links behind, or the other way round.
+        .then(() => sweepUploadLinks(env).catch((e) => console.warn("upload link sweep failed:", e instanceof Error ? e.message : e)))
         .then(() => runScheduler(env))
         .then(() => sweepUnusedClients(env))
         .then(() => sweepAttachments(env).catch((e) => console.warn("attachment sweep failed:", e instanceof Error ? e.message : e)))
-        .then(() => sweepUploadLinks(env))
         .then(() => undefined),
     )
   },
