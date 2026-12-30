@@ -96,9 +96,9 @@ Open that URL on the Android phone in Chrome, then **Add to Home screen**, then 
 
 ## Deploying to Cloudflare
 
-**Live:** https://norte.mcc-apps.workers.dev. The account's workers.dev subdomain is `mcc-apps` (changeable in the dashboard).
+**Live (Miguel's own, by invite):** https://norte.mcc-apps.workers.dev. To run yours, start with [Self-host on Cloudflare](../README.md#self-host-on-cloudflare) and use your own address wherever this page has that one. The account's workers.dev subdomain is `mcc-apps` (changeable in the dashboard).
 
-**Sign-in** is Better Auth inside the Worker, with no Cloudflare Access and no card on file:
+**Sign-in** is Better Auth inside the Worker, with no Cloudflare Access:
 - **GitHub:** the logins in `ALLOWED_GITHUB` (in `cloudflare.config.ts`), plus anyone the admin invited by GitHub login. An invite is tied to the GitHub account that first uses it, so a renamed login can't be reused by someone else. GitHub isn't a trusted provider for account linking: a GitHub sign-in joins an existing account only when GitHub says that email is verified. The OAuth app "Norte" lives under GitHub → Settings → Developer settings → OAuth Apps. Its callback is `<origin>/api/auth/callback/github`.
 - **Magic link:** addresses in the `ALLOWED_EMAILS` secret, plus anyone the admin invited by email. Sent with Resend, using a send-only key limited to one domain. Anyone else gets the same "check your email" answer, but no email.
 - **Sessions** last 90 days and are stored in D1. The Better Auth tables are created by `migrations/0003_auth.sql` (regenerate with `node scripts/auth-schema.mjs`).

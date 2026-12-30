@@ -28,6 +28,8 @@ Coding agents stop to ask things. The question sits in a terminal, a thread or a
 
 Nothing has to stay running. The agent asks and carries on with other work. Every card says what the agent will do if you don't answer, so an unanswered question never stops anything for good.
 
+> **Want to use it?** Norte is open source, and you [run your own](#self-host-on-cloudflare) on Cloudflare. The one I run is personal, and access is by invite. If you'd like to try it before setting up yours, [get in touch](https://miguelcorderocollar.com/#contact).
+
 ## What it does
 
 <p align="center">
@@ -99,10 +101,13 @@ More detail: [Connecting MCP clients](docs/RUNNING.md#connecting-claudeai-chatgp
 
 ## Self-host on Cloudflare
 
-Norte is one Cloudflare Worker with a D1 database. It runs on the free plan, with no card on file. Each person or team runs their own.
+Norte is one Cloudflare Worker with a D1 database and an R2 bucket for images. It is built to stay within Cloudflare's free plan. Each person or team runs their own, with their own data and keys.
 
-1. **Set who may sign in.** In [`app/cloudflare.config.ts`](app/cloudflare.config.ts), put your GitHub login in `ALLOWED_GITHUB`.
-2. **Create a GitHub OAuth app** (GitHub → Settings → Developer settings → OAuth Apps). Its callback is `https://<your-norte>/api/auth/callback/github`.
+1. **Make the config yours.** In [`app/cloudflare.config.ts`](app/cloudflare.config.ts):
+   - `ALLOWED_GITHUB`: your GitHub login. It has mine, so change it, or you can't sign in and I can.
+   - `EMAIL_FROM`: a sender on your own domain, if you want sign-in by email.
+   - `ATTACHMENTS`: images need R2, and Cloudflare asks for a payment method to turn it on, even for free use. To skip images, delete this line.
+2. **Create a GitHub OAuth app** (GitHub → Settings → Developer settings → OAuth Apps). Its callback is `https://<your-norte>/api/auth/callback/github`. Your address is `norte.<your-subdomain>.workers.dev`; the subdomain is in the Cloudflare dashboard, under Workers.
 3. **Collect the secrets** in a JSON file that you keep out of git:
 
    | Secret | What it is |
