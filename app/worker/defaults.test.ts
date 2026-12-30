@@ -162,7 +162,75 @@ describe("switching", () => {
   })
 })
 
+/** The scheduler's statements in the Worker before 0034, word for word. */
+const oldScheduler = (db: ReturnType<typeof setup>["db"], t: number) => {
+  db.prepare(`INSERT INTO card_events (card_id, at, actor, actor_name, type, body)
+       SELECT id, ?, 'norte', NULL, 'defaulted', ? FROM cards WHERE status = 'waiting' AND default_at <= ?`).run(t, "No answer by the date, so the agent's default applies.", t)
+  db.prepare(`INSERT INTO events (person, project_id, kind, subject_id, actor, at)
+       SELECT person, project_id, 'card.defaulted', id, 'norte', ? FROM cards WHERE status = 'waiting' AND default_at <= ?`).run(t, t)
+  return db.prepare(`UPDATE cards SET status = 'defaulted', delivered_at = NULL, updated_at = ? WHERE status = 'waiting' AND default_at <= ?`).run(t, t).changes
+}
+
+describe("the Worker before this one, on the new schema (a deploy or a rollback)", () => {
+  it("can't default a card where the setting is off, and leaves no trace; where it's on it still can", async () => {
+    const { db, env, ask, status } = setup()
+    const off = await ask()
+    const on = await ask({ project: "other" })
+    await updateProjectSettings(env, "other", { applyDefaults: true })
+    later(10)
+    const count = () => db.prepare(`SELECT (SELECT COUNT(*) FROM card_events) + (SELECT COUNT(*) FROM events) AS n`).get() as { n: number }
+    const before = count().n
+    expect(Number(oldScheduler(db, Date.now()))).toBe(1)
+    expect([await status(off), await status(on)]).toEqual(["waiting", "defaulted"])
+    expect(count().n).toBe(before + 2)
+    expect((await getEvents(env, off)).map((e) => e.type)).toEqual(["asked"])
+    // Answering is untouched.
+    await answerCard(env, off, { choice: "x", via: "tap" })
+    expect(await status(off)).toBe("answered")
+    expect((await getEvents(env, off)).map((e) => e.type)).toEqual(["asked", "answered"])
+  })
+})
+
 describe("what agents are told", () => {
+  it("a card that defaulted earlier isn't an instruction once the setting is off", async () => {
+    const { db, env, ask, tick, turn, call } = setup()
+    // Defaulted before 0034, in a project that never had it on.
+    db.exec(`INSERT INTO projects (id, name, created_at, last_activity_at) VALUES ('old', 'Old', 1, 1)`)
+    db.exec(`INSERT INTO cards (id, project_id, type, ask, why, default_action, default_at, kind, effort, status, created_at, updated_at) VALUES (90, 'old', 'question', 'Old one?', 'w', 'Use blue.', 5, 'ideas', 'tap', 'defaulted', 1, 1)`)
+    // Defaulted while on, then switched off.
+    await ask({ ask: "First" })
+    await turn(true)
+    const id = await ask()
+    later(4)
+    await tick()
+    const texts = async (project: string, card: number) => {
+      const out = []
+      for (const compact of [false, true]) {
+        db.exec(`UPDATE cards SET delivered_at = NULL`)
+        out.push((await call("check", { project, compact })).text, (await call("list_cards", { project, status: ["defaulted"], compact })).text)
+      }
+      return [...out, (await call("get_card", { card_id: card })).text]
+    }
+    for (const t of await texts("p", id)) expect(t).toMatch(/Go ahead with the default: Use blue|no answer, default: Use blue/)
+    await turn(false)
+    for (const t of [...(await texts("p", id)), ...(await texts("old", 90))]) {
+      expect(t).toContain("default no longer applies")
+      expect(t).not.toMatch(/Go ahead with the default|no answer, default:/)
+    }
+    expect((await getCard(env, id))!.status).toBe("defaulted")
+  })
+
+  it("a near-duplicate ask gets the same line about no answer", async () => {
+    const { call, turn } = setup()
+    const args = { project: "p", ask: "Which colour for the header?", why: "It shows.", kind: "design", effort: "minute", default_action: "Agent picks blue.", default_in_days: 2 }
+    await call("ask", args)
+    const off = (await call("ask", args)).text
+    expect(off).toContain("already waiting")
+    expect(off).toContain("no answer is not a yes")
+    await turn(true)
+    expect((await call("ask", args)).text).toContain("the default applies: Agent picks blue.")
+  })
+
   const card = { project: "p", ask: "Which colour?", why: "It shows everywhere.", kind: "design", effort: "minute" }
 
   it("off: ask works with or without default_action, and says to keep waiting", async () => {
@@ -201,13 +269,13 @@ describe("what agents are told", () => {
   it("an agent can't turn it on: the try is refused, and nothing else in the call is saved", async () => {
     const { env, ask, call } = setup()
     await ask()
-    for (const key of ["applyDefaults", "apply_defaults", "default_wait_days", "go_ahead_if_no_answer", "allow_merge"]) {
+    for (const key of ["applyDefaults", "apply_defaults", "default_wait_days", "go_ahead_if_no_answer", "allow_merge", "spend_cap_usd"]) {
       const r = await call("set_project", { project: "p", name: "Renamed", [key]: true })
       expect(r).toMatchObject({ isError: true })
       expect(r.text).toContain("only the user")
     }
     expect(await getProject(env, "p")).toMatchObject({ applyDefaults: false, name: "p" })
-    expect((await call("set_project", { project: "p", name: "Renamed", agent: "x" })).isError).toBe(false)
+    expect((await call("set_project", { project: "p", name: "Renamed", agent: "x", default_branch: "main" })).isError).toBe(false)
   })
 
   it("the app's setting must be true or false", () => {

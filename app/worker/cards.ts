@@ -54,6 +54,7 @@ export function rowToCard(r: Row): Card {
     recommended: (r.recommended as string) ?? null,
     defaultAction: (r.default_action as string) || null,
     defaultAt: (r.applies_at as number) ?? null,
+    projectAppliesDefaults: r.project_defaults_on_at != null,
     replyTo: parseJson<ReplyTo>(r.reply_to, {}),
     links: readLinks(parseJson<unknown>(r.links, [])),
     relations: [],
@@ -89,7 +90,7 @@ const WAIT_MS = `COALESCE(c.default_wait_ms, c.default_at - c.created_at)`
  */
 const APPLIES_AT = `CASE WHEN p.defaults_on_at IS NOT NULL AND c.default_action != '' THEN MAX(c.default_at, p.defaults_on_at + ${WAIT_MS}) END`
 
-const CARD_SELECT = `SELECT c.*, ${APPLIES_AT} AS applies_at, p.name AS project_name, p.icon AS project_icon, p.accent AS project_accent, p.icon_image_at AS project_icon_image_at FROM cards c JOIN projects p ON p.id = c.project_id`
+const CARD_SELECT = `SELECT c.*, ${APPLIES_AT} AS applies_at, p.defaults_on_at AS project_defaults_on_at, p.name AS project_name, p.icon AS project_icon, p.accent AS project_accent, p.icon_image_at AS project_icon_image_at FROM cards c JOIN projects p ON p.id = c.project_id`
 
 export async function getCard(env: Env, id: number) {
   const r = await env.DB.prepare(`${CARD_SELECT} WHERE c.id = ? AND c.project_id IN ${VISIBLE_PROJECTS}`).bind(id, me(env)).first()

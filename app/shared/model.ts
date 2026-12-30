@@ -119,6 +119,8 @@ export type Card = {
   defaultAction: string | null
   /** When that applies by itself. null: never (the project doesn't apply defaults, #264, or there's no plan). */
   defaultAt: number | null
+  /** The project's setting now (#264). Off: a card that went with its default earlier is history, not an instruction. */
+  projectAppliesDefaults: boolean
   replyTo: ReplyTo
   links: Link[]
   /** Cards and feedback this one is tied to. Filled when one card is read, empty in lists. */

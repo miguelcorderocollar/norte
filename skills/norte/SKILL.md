@@ -113,7 +113,7 @@ If `check` is long, pass `compact: true` for one line per card (id, title, the a
 
 Outcomes:
 - **declined**: drop it. Don't re-ask unless something big changed.
-- **defaulted** (only where the project goes ahead without an answer): go ahead with your `default_action`, then `ack`.
+- **defaulted** (only where the project goes ahead without an answer): go ahead with your `default_action`, then `ack`. If the reply says the default no longer applies, leave it undone, or `reopen` the card to ask again.
 
 **The user wants more context.** If they tap "Ask for more", `check` lists the card under "needs more context" with their question. If it's about your work, answer it with `add_context` in plain words; you can also replace `details`. If your answer changes your pick, pass `recommended` (and `choices` if they changed); the card shows the new pick and notes the change. The card goes back to them. If you can't answer, say what you'd need. Don't leave it silent.
 

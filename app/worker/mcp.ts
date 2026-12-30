@@ -113,15 +113,15 @@ export function priorityLine(priority: Priority) {
 }
 
 /** Field names an agent might try on `set_project` for settings that are the user's alone (#264). */
-const APP_ONLY = /^allow|spend|default|answer|silence|go_?ahead/i
+const APP_ONLY = /^(allow_?(merge|deploy|prod|spend|default)\w*|spend(_?(cap|money)\w*)?|(apply_?)?defaults?(_?(wait|action|in_days|on)\w*)?|go_?ahead\w*|(if_?)?(no|without)_?answer\w*)$/i
 
 function fmtDate(ms: number) {
   return new Date(ms).toISOString().slice(0, 16).replace("T", " ") + " UTC"
 }
 
-/** What happens if nobody answers, for the `ask` reply. */
+/** What happens if nobody answers, for the `ask` reply. A default is paused while the user waits for more context. */
 const noAnswerLine = (c: Card) =>
-  c.defaultAt !== null
+  c.defaultAt !== null && c.status === "waiting"
     ? `If nobody answers by ${fmtDate(c.defaultAt)}, the default applies: ${c.defaultAction}`
     : "It waits until the user answers: no answer is not a yes, so leave what you asked undone."
 
@@ -143,7 +143,8 @@ export function cardText(c: Card, detail = false) {
   if (c.type === "task" && c.answer?.choice === TASK_DONE) lines.push(`Task outcome: ${c.answeredBy ?? "The user"} did it.`)
   if (c.type === "task" && c.answer?.choice === TASK_CANT) lines.push(`Task outcome: ${c.answeredBy ?? "The user"} can't do it. Read the note, then adjust or pick another route.`)
   if (c.status === "declined") lines.push(`${c.answeredBy ? `${c.answeredBy} (a member of this shared project, not the owner)` : "The user"} said no${c.declineReason ? `: "${c.declineReason}"` : "."} Don't ask this again; it is remembered.`)
-  if (c.status === "defaulted") lines.push(`No answer by the date. Go ahead with the default: ${c.defaultAction}`)
+  if (c.status === "defaulted")
+    lines.push(c.projectAppliesDefaults ? `No answer by the date. Go ahead with the default: ${c.defaultAction}` : "Nobody answered, and its default no longer applies: the user wants agents to wait here. Leave it undone, or `reopen` it to ask again.")
   if (c.status === "waiting" && c.defaultAt !== null) lines.push(`If no answer by ${fmtDate(c.defaultAt)}: ${c.defaultAction}`)
   else if (c.status === "waiting") lines.push(`No answer yet: it keeps waiting.${detail && c.defaultAction ? ` The agent's plan, not to be started without an answer: ${c.defaultAction}` : ""}`)
   if (detail || c.status === "answered" || c.status === "defaulted") {
@@ -240,7 +241,7 @@ export function cardLine(c: Card) {
   let tail: string
   if (c.status === "answered" || c.status === "picked_up") tail = [a?.choice && `chose "${a.choice}"`, a?.text && `said "${a.text}"`].filter(Boolean).join(" and ") || "answered"
   else if (c.status === "declined") tail = `declined${c.declineReason ? `: ${c.declineReason}` : ""}`
-  else if (c.status === "defaulted") tail = `no answer, default: ${c.defaultAction}`
+  else if (c.status === "defaulted") tail = c.projectAppliesDefaults ? `no answer, default: ${c.defaultAction}` : "no answer, and its default no longer applies: leave it undone, or `reopen` it"
   else if (c.status === "needs_info") tail = `asks: ${c.followups.findLast((f) => !f.a)?.q ?? "for more context"}`
   else tail = AGENT_STATUS[c.status]
   if (c.type === "task" && a?.choice === TASK_DONE) tail = "done"
@@ -508,7 +509,7 @@ If the user already declined or answered something similar, you get that back in
         case "needs_default":
           return { ...text(`Nothing was created. In "${r.project.id}" the user lets agents go ahead when nobody answers, so say what you'll do: send it again with default_action.`), isError: true }
         case "merged":
-          msg = `A similar card is already waiting: #${r.card.id} "${r.card.ask}". Your ask was added to it. Carry on.`
+          msg = `A similar card is already waiting: #${r.card.id} "${r.card.ask}". Your ask was added to it. Carry on with other work. ${noAnswerLine(r.card)}`
           break
         case "declined_before":
           msg = `${r.card.answeredBy ? `${r.card.answeredBy} (a member of this shared project, not the owner)` : "The user"} already said no to something similar:\n${canRead ? show(r.card, true) : `#${r.card.id} (reading it needs the "read" scope)`}\nDon't ask again. Leave it, or find another way. If it's genuinely different, ask again with force=true.`

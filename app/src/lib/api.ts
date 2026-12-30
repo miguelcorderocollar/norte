@@ -954,6 +954,7 @@ export function useSaveProjectIcon() {
 }
 
 export function useSaveProject() {
+  const qc = useQueryClient()
   return useOptimistic<
     {
       id: string
@@ -979,6 +980,7 @@ export function useSaveProject() {
     Project
   >({
     failTitle: "Project not saved",
+    scope: "project-settings", // in order: a quick on and off must not reach the server as off, on
     touches: [["project"], ["projects"]],
     mutationFn: (v) => api<Project>(`/projects/${v.id}`, { method: "PATCH", json: v }),
     apply: (qc, v) => {
@@ -993,8 +995,9 @@ export function useSaveProject() {
       qc.setQueryData<Project[]>(["projects"], (l) => l?.map((p) => (p.id === id ? merge(p) : p)).filter((p) => !p.archivedAt))
       qc.setQueryData<Project[]>(["projects", "all"], (l) => l?.map((p) => (p.id === id ? merge(p) : p)))
     },
-    // Whether a card shows "If you don't answer by…" comes from the project (#264).
-    refresh: (v) => [["project"], ["projects"], ...(v.applyDefaults === undefined ? [] : [["cards"], ["card"]])],
+    // The last save in line refetches: an earlier one would show the server's older value over a newer tap.
+    // Cards too: whether one shows "If you don't answer by…" comes from the project (#264).
+    refresh: () => (qc.isMutating({ predicate: (m) => m.options.scope?.id === "project-settings" }) > 1 ? [] : [["project"], ["projects"], ["cards"], ["card"]]),
   })
 }
 
