@@ -4,6 +4,7 @@ export const COPY = {
   openApp: "Open app",
   about: "About",
   privacy: "Privacy",
+  source: { label: "GitHub", href: "https://github.com/miguelcorderocollar/norte" },
   invite: "Access is by invite.",
   hero: {
     ask: "Your agents ask.",
@@ -49,5 +50,6 @@ export const COPY = {
   closing: {
     title: "Agents get lost. This is the direction.",
     invite: "Access is by invite. Sign in with the email or GitHub account your invite was sent to.",
+    selfHost: { lead: "No invite? Norte is open source:", label: "host your own", href: "https://github.com/miguelcorderocollar/norte#self-host-on-cloudflare" },
   },
 } as const
